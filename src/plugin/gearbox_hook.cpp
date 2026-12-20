@@ -143,6 +143,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
                      s.manual.load(kRelaxed) && s.vehicle() != InVehicle::No && is_sane(b) && b.count <= kMaxGears;
     const auto* table = act ? field<const float*>(gearbox, gb::kRatios) : nullptr;
     if (table == nullptr || !pointer_ok(reinterpret_cast<std::uintptr_t>(table) & ~std::uintptr_t{7})) {
+        if (player) s.reverse_held.store(false, kRelaxed);
         g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
         clutch_after(gearbox, key);
         return;
@@ -151,12 +152,17 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     std::array<float, kMaxGears> ratios{};
     std::copy_n(table, b.count, ratios.begin());
     const std::int32_t pending = s.pending.exchange(0, kRelaxed);
+    const bool reverse_gear = config().reverse_gear;
+    // Into reverse only when (nearly) stopped; 0 = speed unknown, allowed.
+    const bool reverse_ok = s.road_speed.load() < game::kReverseMaxSpeed;
     const GearChoice c = decide(b, s.held.load(kRelaxed), pending, config().over_rev_limit,
-                                std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e);
+                                std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e,
+                                reverse_gear, reverse_ok);
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
     s.held.store(c.gear, kRelaxed);
+    s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
 
-    const GearLimits limits = limits_for(b, c.gear);
+    const GearLimits limits = limits_for(b, c.gear, reverse_gear);
     set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, limits.lowest);
     g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
@@ -197,7 +203,8 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
                 static_cast<unsigned long long>(s.player.load(kRelaxed)), g_reading.count.load(kRelaxed));
     }
     if (const auto r = s.refused.load(kRelaxed); r != g_seen.refused) {
-        MT_INFO("downshift refused (over-rev), held gear index %d", s.held.load(kRelaxed));
+        MT_INFO("downshift refused (over-rev, or into reverse while moving), held gear index %d",
+                s.held.load(kRelaxed));
         g_seen.refused = r;
     }
     const bool driving = s.driving(now_ms());
@@ -216,7 +223,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const float top = g_reading.top.load();
     const float speed = g_reading.speed.load();
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
-            "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d",
+            "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d rev_swap=%d",
             static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
@@ -227,7 +234,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
             static_cast<double>(speed_in(config().speed_unit, s.road_speed.load())),
             static_cast<int>(speed_unit_name(config().speed_unit).size()), speed_unit_name(config().speed_unit).data(),
             s.clutch.load(kRelaxed),
-            static_cast<int>(s.vehicle()));
+            static_cast<int>(s.vehicle()), static_cast<int>(s.reverse_held.load(kRelaxed)));
 }
 
 }  // namespace

@@ -43,7 +43,8 @@ std::string_view button_name(std::uint32_t bit);
 // buttons the game never gets (guide, paddles, misc) and anything out of range.
 std::uint32_t sdl_button_bit(int sdl_button);
 
-// SDL3's SDL_GamepadAxis for the right trigger (0..32767).
+// SDL3's SDL_GamepadAxis for the triggers (0..32767).
+inline constexpr int kSdlAxisLeftTrigger = 4;
 inline constexpr int kSdlAxisRightTrigger = 5;
 
 }  // namespace mt

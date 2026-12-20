@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -30,7 +31,7 @@ std::uint64_t now_ms() {
 }
 
 std::optional<std::string> read_text_file(const std::wstring& path) {
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(std::filesystem::path(path), std::ios::binary);
     if (!file) return std::nullopt;
     std::stringstream text;
     text << file.rdbuf();

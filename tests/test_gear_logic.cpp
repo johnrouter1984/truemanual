@@ -152,3 +152,50 @@ TEST_CASE("the driver's gear: R, N, then 1..") {
     b.engaged = 0;
     CHECK(driver_gear(b) == 0);  // below first, not reverse: neutral
 }
+
+// ---- reverse_gear: reverse below first, LT never reverses --------------------
+
+TEST_CASE("reverse_gear: down from first is reverse, up from reverse is first") {
+    const auto b = gearbox();
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    CHECK(decide(b, 1, -1, kLimit, free, true) == GearChoice{0, 0});
+    CHECK(decide(b, 0, 1, kLimit, free, true) == GearChoice{1, 0});
+    CHECK(decide(b, 0, 2, kLimit, free, true) == GearChoice{2, 0});
+    CHECK(decide(b, 0, -1, kLimit, free, true) == GearChoice{0, 0});  // nothing below reverse
+    CHECK(decide(b, 3, -5, kLimit, free, true) == GearChoice{0, 0});
+    // Held reverse stays reverse.
+    CHECK(decide(b, 0, 0, kLimit, free, true) == GearChoice{0, 0});
+    // Switching to manual while the game is in reverse: starts in reverse.
+    auto r = b;
+    r.engaged = 0;
+    CHECK(decide(r, -1, 0, kLimit, free, true) == GearChoice{0, 0});
+    // Off: first is the bottom, as stock.
+    CHECK(decide(b, 1, -1, kLimit, free, false) == GearChoice{1, 0});
+}
+
+TEST_CASE("reverse_gear: into reverse is refused while moving") {
+    const auto b = gearbox();
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    CHECK(decide(b, 1, -1, kLimit, free, true, false) == GearChoice{1, 1});
+    // Out of reverse is always allowed.
+    CHECK(decide(b, 0, 1, kLimit, free, true, false) == GearChoice{1, 0});
+}
+
+TEST_CASE("reverse_gear: no reverse in the gearbox, first is the bottom") {
+    auto b = gearbox();
+    b.reverse = -1;
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    CHECK(decide(b, 1, -1, kLimit, free, true) == GearChoice{1, 0});
+    CHECK(limits_for(b, 1, true) == GearLimits{1, 1});
+}
+
+TEST_CASE("reverse_gear: limits never open reverse from first; held reverse is locked in") {
+    const auto b = gearbox();
+    CHECK(limits_for(b, 1, true) == GearLimits{1, 1});
+    CHECK(limits_for(b, 3, true) == GearLimits{3, 3});
+    CHECK(limits_for(b, 0, true) == GearLimits{0, 0});
+    // The game forbids reverse (lowest above it): first instead.
+    auto capped = b;
+    capped.lowest = 1;
+    CHECK(limits_for(capped, 0, true) == GearLimits{1, 1});
+}

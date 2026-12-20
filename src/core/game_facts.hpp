@@ -61,4 +61,9 @@ inline constexpr std::uint64_t kGetFrameCount = 0x030EFF3E882056A7ull;  // MISC:
 // ---- Tuning from Manual-6 ----------------------------------------------------
 inline constexpr float kOverRevLimit = 1.15f;  // refuse a downshift above 115% of top speed (xmm3, the redline)
 
+// ---- Not in Manual-6 ---------------------------------------------------------
+// reverse_gear: a shift down from first into reverse is refused above this road
+// speed (m/s, GET_ENTITY_SPEED; about 4.5 mph / 7 km/h).
+inline constexpr float kReverseMaxSpeed = 2.0f;
+
 }  // namespace mt::game

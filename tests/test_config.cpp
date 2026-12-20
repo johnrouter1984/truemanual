@@ -151,3 +151,10 @@ TEST_CASE("gauge_toggle on the hands_off button turns it off") {
     CHECK(r.warnings.size() == 1);
     CHECK(r.config.gauge_toggle == 0u);
 }
+
+TEST_CASE("reverse_gear: on by default, off on request") {
+    CHECK(parse_config("").config.reverse_gear);
+    const auto r = parse_config("reverse_gear = false\n");
+    CHECK(r.warnings.empty());
+    CHECK_FALSE(r.config.reverse_gear);
+}

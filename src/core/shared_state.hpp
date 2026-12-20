@@ -83,6 +83,7 @@ struct SharedState {
     std::atomic<std::uint64_t> player{0};          // the player's gearbox (its address), 0 = none
     std::atomic<std::uint64_t> player_seen_ms{0};  // when it was last updated
     std::atomic<std::int32_t> held{-1};            // gear index held in manual, -1 = none yet
+    std::atomic<bool> reverse_held{false};         // manual holds reverse (reverse_gear): the triggers swap
     std::atomic<std::int32_t> gear{0};             // the player's driver gear (-1 R, 0 N, 1..), for the HUD
     AtomicFloat rpm;                               // the player's engine speed, rpm, for the HUD
     AtomicFloat top_rpm;                           // the player's limiter (top speed), rpm, for the HUD
@@ -108,6 +109,7 @@ struct SharedState {
     void toggle() {
         manual.store(!manual.load(std::memory_order_relaxed), std::memory_order_relaxed);
         held.store(-1, std::memory_order_relaxed);
+        reverse_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         toggles.fetch_add(1, std::memory_order_relaxed);
     }
@@ -116,6 +118,7 @@ struct SharedState {
     void new_player(std::uint64_t gearbox) {
         player.store(gearbox, std::memory_order_relaxed);
         held.store(-1, std::memory_order_relaxed);
+        reverse_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         players_found.fetch_add(1, std::memory_order_relaxed);
     }

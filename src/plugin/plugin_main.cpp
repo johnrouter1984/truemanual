@@ -94,6 +94,7 @@ void load_config() {
 
 // Compares game memory without faulting if it isn't readable.
 // (SEH needs a function without C++ objects that unwind.)
+#ifdef _MSC_VER
 bool bytes_match(const void* at, const void* expected, std::size_t len) {
     __try {
         return std::memcmp(at, expected, len) == 0;
@@ -101,6 +102,23 @@ bool bytes_match(const void* at, const void* expected, std::size_t len) {
         return false;
     }
 }
+#else
+// No SEH outside MSVC: check every page of the range is committed and readable first.
+bool bytes_match(const void* at, const void* expected, std::size_t len) {
+    auto p = reinterpret_cast<std::uintptr_t>(at);
+    const std::uintptr_t end = p + len;
+    while (p < end) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<const void*>(p), &mbi, sizeof(mbi)) == 0) return false;
+        constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                                    PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        if (mbi.State != MEM_COMMIT || (mbi.Protect & kReadable) == 0 || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            return false;
+        p = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+    }
+    return std::memcmp(at, expected, len) == 0;
+}
+#endif
 
 bool has_capability(std::string_view name) {
     int32_t present = 0;

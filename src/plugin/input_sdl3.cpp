@@ -88,10 +88,20 @@ bool button_detour(void* gamepad, int sdl_button) {
 
 std::int16_t axis_detour(void* gamepad, int axis) {
     const std::int16_t v = g_axis_original(gamepad, axis);
+    if (axis != kSdlAxisRightTrigger && axis != kSdlAxisLeftTrigger) return v;
     // Claims the pad too: with input = keyboard and no pad button watched, this is
     // the only way the player's pad is found (and the trigger finds their car).
-    if (axis == kSdlAxisRightTrigger && is_player_pad(gamepad, now_ms()))
-        shared().rt.store(v > 0 ? static_cast<float>(v) / 32767.0f : 0.0f);
+    const std::uint64_t now = now_ms();
+    if (!is_player_pad(gamepad, now)) return v;
+    SharedState& s = shared();
+    // The pad's own RT, whatever the game gets: the gearbox throttle follows it
+    // in reverse too (the game's LT is the pad's RT then).
+    if (axis == kSdlAxisRightTrigger) s.rt.store(v > 0 ? static_cast<float>(v) / 32767.0f : 0.0f);
+    // reverse_gear, manual, in reverse: the game backs up on its LT and brakes
+    // on its RT, so it gets the triggers swapped: RT drives backwards, LT brakes.
+    if (s.reverse_held.load(std::memory_order_relaxed) && s.manual.load(std::memory_order_relaxed) &&
+        s.driving(now))
+        return g_axis_original(gamepad, axis == kSdlAxisRightTrigger ? kSdlAxisLeftTrigger : kSdlAxisRightTrigger);
     return v;
 }
 
