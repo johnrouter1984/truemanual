@@ -177,10 +177,13 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
     s.held.store(c.gear, kRelaxed);
     s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
-    s.neutral_held.store(c.gear == kNeutral, kRelaxed);
-    s.gear.store(shown_gear(b, c.gear), kRelaxed);
-
     const GearLimits limits = limits_for(b, c.gear, reverse_gear);
+    // The gear the gearbox is really sent to (the game may forbid the one held).
+    const std::int32_t target = c.gear == kNeutral ? kNeutral : limits.highest;
+    const bool neutral = in_neutral(b, target, s.neutral_held.load(kRelaxed));
+    s.neutral_held.store(neutral, kRelaxed);
+    s.gear.store(shown_gear(b, neutral), kRelaxed);
+
     set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, limits.lowest);
     g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);

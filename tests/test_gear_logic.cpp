@@ -238,8 +238,31 @@ TEST_CASE("neutral holds first, reverse closed; the gauge shows N") {
     CHECK(limits_for(b, kNeutral, true) == GearLimits{1, 1});
     CHECK(limits_for(b, kNeutral, false) == GearLimits{1, 1});
     b.engaged = 1;
-    CHECK(shown_gear(b, kNeutral) == 0);
-    CHECK(shown_gear(b, 1) == 1);
+    CHECK(shown_gear(b, in_neutral(b, kNeutral, false)) == 0);
+    CHECK(shown_gear(b, in_neutral(b, 1, false)) == 1);
     b.engaged = 0;
-    CHECK(shown_gear(b, 0) == -1);
+    CHECK(shown_gear(b, in_neutral(b, 0, false)) == -1);
+}
+
+TEST_CASE("N to R stays neutral until reverse is in: no flash of 1") {
+    auto b = gearbox();
+    b.engaged = 1;  // neutral holds first
+    bool n = in_neutral(b, kNeutral, false);
+    REQUIRE(n);
+    n = in_neutral(b, 0, n);  // R asked for, the gearbox still in first
+    CHECK(n);
+    CHECK(shown_gear(b, n) == 0);
+    n = in_neutral(b, 0, n);
+    CHECK(n);
+    b.engaged = 0;  // reverse in
+    n = in_neutral(b, 0, n);
+    CHECK_FALSE(n);
+    CHECK(shown_gear(b, n) == -1);
+}
+
+TEST_CASE("N to 1 is first at once; a gear in first without neutral before is first") {
+    auto b = gearbox();
+    b.engaged = 1;
+    CHECK_FALSE(in_neutral(b, 1, true));
+    CHECK_FALSE(in_neutral(b, 0, false));  // 1 to R straight (neutral_gear off): no N shown
 }

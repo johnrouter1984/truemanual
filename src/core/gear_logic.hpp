@@ -120,11 +120,17 @@ GearChoice decide(const GearboxView& b, std::int32_t held, std::int32_t pending,
 GearChoice decide(const GearboxView& b, std::int32_t held, std::int32_t pending, float over_rev_limit,
                   std::span<const float> ratios, const EngineReading& e, const GearOptions& opt = {});
 
-// The driver's gear for the gauge while `held` is held: N for neutral, else
-// the gear actually in (driver_gear).
-inline std::int32_t shown_gear(const GearboxView& b, std::int32_t held) {
-    return held == kNeutral ? 0 : driver_gear(b);
+// Whether the car is in neutral now: neutral held, or just left for a gear
+// other than first (reverse) and that gear not in yet. Neutral holds first, so
+// until the shift is done the gearbox is still in first: the drive stays cut
+// and the gauge keeps N rather than flashing 1. `was_neutral`: the last step's answer.
+inline bool in_neutral(const GearboxView& b, std::int32_t held, bool was_neutral) {
+    if (held == kNeutral) return true;
+    return was_neutral && held != b.first && b.engaged == b.first;
 }
+
+// The driver's gear for the gauge: N in neutral, else the gear actually in (driver_gear).
+inline std::int32_t shown_gear(const GearboxView& b, bool neutral) { return neutral ? 0 : driver_gear(b); }
 
 struct GearLimits {
     std::int32_t highest = 0;
