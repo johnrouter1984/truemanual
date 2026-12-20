@@ -1,9 +1,14 @@
 ![Eq's Transmission Control Mod: the rev counter gauge beside the minimap, in a Pfister Comet S2](media/banner.jpg)
 
-# Manual Transmission (VISE plugin)
+# Manual Transmission (VISE plugin): true brake fork
+
+> **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control)
+> with a more realistic brake and reverse gear: in manual, **reverse is a gear you shift into** and drive with the
+> right trigger, and the **left trigger only ever brakes**. See [Reverse and the brake](#reverse-and-the-brake-this-fork).
 
 **[⬇ Download the latest release](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest)**
-(`ManualTransmission.asi` + `ManualTransmission.ini`; see [Install](#install))
+(`ManualTransmission.asi` + `ManualTransmission.ini`; see [Install](#install)). That release is the original mod,
+without this fork's reverse and brake: for those, build from this repository (see [Building](#building)).
 
 A drop-in manual gearbox for GTA VI (Xbox Series build **1.0.2.1**) on PC runners, played with a controller, with a
 rev counter on screen.
@@ -41,6 +46,24 @@ With `input = gamepad` they are on the controller instead:
 | X / B (hold) | The game's own action, as normal |
 | **Hold DPAD DOWN** | Every button is the game's again (the game's map and camera view) |
 | **Hold DPAD DOWN, press B** | Hide or show the gauge; a "CAR GAUGE" row shows in that view |
+
+### Reverse and the brake (this fork)
+
+In manual mode (`reverse_gear = true`, the default):
+
+| Control (in a car, manual) | Does |
+|---|---|
+| **Shift down from 1st** | Into reverse (R), only below about 4.5 mph |
+| **Shift up from R** | Back to 1st |
+| **RT in R** | Drives backwards in reverse gear |
+| **LT, any gear** | Brakes only: never backs the car up and never revs the engine |
+
+- The gauge shows **R** while reverse is in, and stays on the gear the car is really in.
+- At a standstill (below about 2 mph) LT does nothing, because there the game would turn it into "drive the other
+  way". So the brake lights don't show while stopped, and on a slope the car can roll once below that speed.
+- The handbrake is never pressed for you: it stays on A, as the game has it.
+- Automatic mode is the game's own. `reverse_gear = false` gives the original behaviour (stop in 1st and hold LT
+  to back up).
 
 Every key and button can be changed in the ini. I did my best to get hot reloading to work, as a result you should be able
 to make changes to the .ini file while the game is running, and VICE should pick them up basically instantly. 
