@@ -6,8 +6,7 @@
 > with a more realistic brake, reverse and neutral: in manual, **reverse and neutral are gears you shift into**,
 > reverse is driven with the right trigger, and the **left trigger only ever brakes**. See [Reverse, neutral and the brake](#reverse-neutral-and-the-brake-this-fork).
 
-**[⬇ Download the latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest)**
-(`ManualTransmission.asi` + `ManualTransmission.ini`; see [Install](#install)). The original mod, without this
+The original mod, without this
 fork's reverse and brake, is on [MonolithBI's releases page](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
 
 A drop-in manual gearbox for GTA VI (Xbox Series build **1.0.2.1**) on PC runners, played with a controller, with a
