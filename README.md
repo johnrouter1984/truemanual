@@ -6,9 +6,9 @@
 > with a more realistic brake and reverse gear: in manual, **reverse is a gear you shift into** and drive with the
 > right trigger, and the **left trigger only ever brakes**. See [Reverse and the brake](#reverse-and-the-brake-this-fork).
 
-**[⬇ Download the latest release](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest)**
-(`ManualTransmission.asi` + `ManualTransmission.ini`; see [Install](#install)). That release is the original mod,
-without this fork's reverse and brake: for those, build from this repository (see [Building](#building)).
+**[⬇ Download the latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest)**
+(`ManualTransmission.asi` + `ManualTransmission.ini`; see [Install](#install)). The original mod, without this
+fork's reverse and brake, is on [MonolithBI's releases page](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
 
 A drop-in manual gearbox for GTA VI (Xbox Series build **1.0.2.1**) on PC runners, played with a controller, with a
 rev counter on screen.
@@ -91,7 +91,7 @@ It should show only while you drive, and you can toggle it.
 ## Install
 
 1. Download `ManualTransmission.asi` and `ManualTransmission.ini` from the
-   [latest release](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
+   [latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest).
 2. Drag both files into VISE's `plugins\` folder, next to your runner (for VODKA: the folder holding `vodka.exe`).
 3. Open `ManualTransmission.ini` and set any options you want (keys, buttons, kmh/mph, ...). Each one is explained there.
 4. Start the game, get in a car and press **=** (or **X + B** with `input = gamepad`) to switch to manual.
