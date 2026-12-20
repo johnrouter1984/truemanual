@@ -35,6 +35,8 @@ struct Config {
     // Manual: reverse is a gear below first, driven with RT; LT only ever brakes.
     // false: stock (LT brakes, then reverses once stopped in first).
     bool reverse_gear = true;
+    // Manual: neutral is a gear just below first (R, N, 1, ...): the engine revs free and the car coasts.
+    bool neutral_gear = true;
     bool hud = true;                        // on-screen gauge
     float hud_size = 150.0f;                // the gauge's dial in pixels on a 1080p screen (scales with height)
     float hud_x = 18.5f;                    // the gauge's left edge, % of the screen's width (beside the minimap)

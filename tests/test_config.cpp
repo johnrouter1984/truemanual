@@ -158,3 +158,8 @@ TEST_CASE("reverse_gear: on by default, off on request") {
     CHECK(r.warnings.empty());
     CHECK_FALSE(r.config.reverse_gear);
 }
+
+TEST_CASE("neutral_gear: on by default, off on request") {
+    CHECK(parse_config("").config.neutral_gear);
+    CHECK_FALSE(parse_config("neutral_gear = off\n").config.neutral_gear);
+}

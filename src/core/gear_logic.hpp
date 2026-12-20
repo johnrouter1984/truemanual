@@ -55,37 +55,55 @@ struct GearChoice {
 // Whether reverse can be picked as a gear in manual: the gearbox has one, below first.
 inline bool has_reverse_gear(const GearboxView& b) { return b.reverse >= 0 && b.reverse < b.first; }
 
+// A held "gear" that is no gear index: neutral (neutral_gear). The gearbox is
+// held in first and the drive to the wheels is cut, as with the clutch held.
+inline constexpr std::int32_t kNeutral = -2;
+
+struct GearOptions {
+    bool reverse_gear = false;  // reverse is a gear of its own, below first (or below neutral)
+    bool reverse_ok = true;     // going down into reverse is allowed (the car is slow enough)
+    bool neutral_gear = false;  // neutral is a gear of its own, just below first
+};
+
 // The gear to hold after `pending` shifts (+ up, - down). `held` is the gear
-// held so far, or anything outside [first, top] (and not reverse) for none
-// (then the engaged gear: reverse if in reverse, else at least first). Up stops
-// at top, down at first; a downshift landing above `over_rev_limit` x top revs
-// is refused. `revs(g)` gives gear g's revs share (std::optional<float>,
-// nullopt = unknown = allowed).
-// With `reverse_gear`, reverse is one step below first (down from first, up
-// back to first); going down into it is refused unless `reverse_ok` (the car
-// is slow enough).
+// held so far (kNeutral for neutral), or anything else outside [first, top]
+// (and not reverse) for none: then the engaged gear (reverse if in reverse,
+// else at least first). Up stops at top; a downshift landing above
+// `over_rev_limit` x top revs is refused. `revs(g)` gives gear g's revs share
+// (std::optional<float>, nullopt = unknown = allowed).
+// The order below first: R, N, 1 with both options; N or R alone with one;
+// with neither, down stops at first. Into reverse is refused unless reverse_ok.
 template <class RevsFn>
 GearChoice decide(const GearboxView& b, std::int32_t held, std::int32_t pending, float over_rev_limit,
-                  RevsFn&& revs, bool reverse_gear = false, bool reverse_ok = true) {
-    const bool rev = reverse_gear && has_reverse_gear(b);
+                  RevsFn&& revs, const GearOptions& opt = {}) {
+    const bool rev = opt.reverse_gear && has_reverse_gear(b);
+    const bool neu = opt.neutral_gear;
     GearChoice c;
-    if ((held >= b.first && held <= b.top()) || (rev && held == b.reverse)) {
+    if ((held >= b.first && held <= b.top()) || (rev && held == b.reverse) || (neu && held == kNeutral)) {
         c.gear = held;
     } else if (rev && b.engaged == b.reverse) {
         c.gear = b.reverse;
     } else {
         c.gear = b.engaged > b.first ? b.engaged : b.first;
     }
+    auto into_reverse = [&] {
+        if (opt.reverse_ok) c.gear = b.reverse;
+        else ++c.refused;
+    };
     for (; pending > 0; --pending) {
-        if (rev && c.gear == b.reverse) c.gear = b.first;
+        if (rev && c.gear == b.reverse) c.gear = neu ? kNeutral : b.first;
+        else if (c.gear == kNeutral) c.gear = b.first;
         else if (c.gear < b.top()) ++c.gear;
     }
     for (; pending < 0; ++pending) {
         if (rev && c.gear == b.reverse) continue;
+        if (c.gear == kNeutral) {
+            if (rev) into_reverse();
+            continue;
+        }
         if (c.gear <= b.first) {
-            if (!rev) continue;
-            if (reverse_ok) c.gear = b.reverse;
-            else ++c.refused;
+            if (neu) c.gear = kNeutral;
+            else if (rev) into_reverse();
             continue;
         }
         const std::optional<float> r = revs(c.gear - 1);
@@ -100,8 +118,13 @@ GearChoice decide(const GearboxView& b, std::int32_t held, std::int32_t pending,
 
 // decide() with revs predicted from the ratio table and engine reading.
 GearChoice decide(const GearboxView& b, std::int32_t held, std::int32_t pending, float over_rev_limit,
-                  std::span<const float> ratios, const EngineReading& e, bool reverse_gear = false,
-                  bool reverse_ok = true);
+                  std::span<const float> ratios, const EngineReading& e, const GearOptions& opt = {});
+
+// The driver's gear for the gauge while `held` is held: N for neutral, else
+// the gear actually in (driver_gear).
+inline std::int32_t shown_gear(const GearboxView& b, std::int32_t held) {
+    return held == kNeutral ? 0 : driver_gear(b);
+}
 
 struct GearLimits {
     std::int32_t highest = 0;
@@ -115,6 +138,7 @@ struct GearLimits {
 // backing up on LT work as stock.
 // With `reverse_gear`: reverse is never reachable from a forward gear (LT only
 // brakes); held reverse is locked in, unless the game itself forbids it (then first).
+// Neutral (kNeutral) holds first, with reverse closed.
 GearLimits limits_for(const GearboxView& b, std::int32_t gear, bool reverse_gear = false);
 
 }  // namespace mt

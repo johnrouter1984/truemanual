@@ -3,8 +3,8 @@
 # Manual Transmission (VISE plugin): true brake fork
 
 > **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control)
-> with a more realistic brake and reverse gear: in manual, **reverse is a gear you shift into** and drive with the
-> right trigger, and the **left trigger only ever brakes**. See [Reverse and the brake](#reverse-and-the-brake-this-fork).
+> with a more realistic brake, reverse and neutral: in manual, **reverse and neutral are gears you shift into**,
+> reverse is driven with the right trigger, and the **left trigger only ever brakes**. See [Reverse, neutral and the brake](#reverse-neutral-and-the-brake-this-fork).
 
 **[⬇ Download the latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest)**
 (`ManualTransmission.asi` + `ManualTransmission.ini`; see [Install](#install)). The original mod, without this
@@ -47,14 +47,15 @@ With `input = gamepad` they are on the controller instead:
 | **Hold DPAD DOWN** | Every button is the game's again (the game's map and camera view) |
 | **Hold DPAD DOWN, press B** | Hide or show the gauge; a "CAR GAUGE" row shows in that view |
 
-### Reverse and the brake (this fork)
+### Reverse, neutral and the brake (this fork)
 
-In manual mode (`reverse_gear = true`, the default):
+In manual mode (`reverse_gear = true` and `neutral_gear = true`, the defaults) the gears go **R, N, 1, 2, ...**:
 
 | Control (in a car, manual) | Does |
 |---|---|
-| **Shift down from 1st** | Into reverse (R), only below about 4.5 mph |
-| **Shift up from R** | Back to 1st |
+| **Shift down from 1st** | Into neutral (N): the engine revs free and the car coasts |
+| **Shift down from N** | Into reverse (R), only below about 4.5 mph |
+| **Shift up from R / N** | To N / to 1st |
 | **RT in R** | Drives backwards in reverse gear |
 | **LT, any gear** | Brakes only: never backs the car up and never revs the engine |
 
@@ -63,7 +64,7 @@ In manual mode (`reverse_gear = true`, the default):
   way". So the brake lights don't show while stopped, and on a slope the car can roll once below that speed.
 - The handbrake is never pressed for you: it stays on A, as the game has it.
 - Automatic mode is the game's own. `reverse_gear = false` gives the original behaviour (stop in 1st and hold LT
-  to back up).
+  to back up); `neutral_gear = false` takes N out (down from 1st goes straight to R).
 
 Every key and button can be changed in the ini. Most changes to the ini apply while the game is running: VISE picks
 them up almost at once.

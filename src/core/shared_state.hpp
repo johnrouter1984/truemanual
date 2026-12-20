@@ -86,6 +86,7 @@ struct SharedState {
     std::atomic<std::uint64_t> player_seen_ms{0};  // when it was last updated
     std::atomic<std::int32_t> held{-1};            // gear index held in manual, -1 = none yet
     std::atomic<bool> reverse_held{false};         // manual holds reverse (reverse_gear): the triggers swap
+    std::atomic<bool> neutral_held{false};         // manual holds neutral (neutral_gear): the drive is cut
 
     // Input thread → input thread and the log (reverse_gear's trigger mapping).
     AtomicFloat pad_lt, game_lt, game_rt;  // the pad's LT and what the game got, for the log
@@ -123,6 +124,7 @@ struct SharedState {
         manual.store(!manual.load(std::memory_order_relaxed), std::memory_order_relaxed);
         held.store(-1, std::memory_order_relaxed);
         reverse_held.store(false, std::memory_order_relaxed);
+        neutral_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         toggles.fetch_add(1, std::memory_order_relaxed);
     }
@@ -132,6 +134,7 @@ struct SharedState {
         player.store(gearbox, std::memory_order_relaxed);
         held.store(-1, std::memory_order_relaxed);
         reverse_held.store(false, std::memory_order_relaxed);
+        neutral_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         players_found.fetch_add(1, std::memory_order_relaxed);
     }

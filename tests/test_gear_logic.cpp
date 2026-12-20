@@ -158,34 +158,34 @@ TEST_CASE("the driver's gear: R, N, then 1..") {
 TEST_CASE("reverse_gear: down from first is reverse, up from reverse is first") {
     const auto b = gearbox();
     auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
-    CHECK(decide(b, 1, -1, kLimit, free, true) == GearChoice{0, 0});
-    CHECK(decide(b, 0, 1, kLimit, free, true) == GearChoice{1, 0});
-    CHECK(decide(b, 0, 2, kLimit, free, true) == GearChoice{2, 0});
-    CHECK(decide(b, 0, -1, kLimit, free, true) == GearChoice{0, 0});  // nothing below reverse
-    CHECK(decide(b, 3, -5, kLimit, free, true) == GearChoice{0, 0});
+    CHECK(decide(b, 1, -1, kLimit, free, GearOptions{true}) == GearChoice{0, 0});
+    CHECK(decide(b, 0, 1, kLimit, free, GearOptions{true}) == GearChoice{1, 0});
+    CHECK(decide(b, 0, 2, kLimit, free, GearOptions{true}) == GearChoice{2, 0});
+    CHECK(decide(b, 0, -1, kLimit, free, GearOptions{true}) == GearChoice{0, 0});  // nothing below reverse
+    CHECK(decide(b, 3, -5, kLimit, free, GearOptions{true}) == GearChoice{0, 0});
     // Held reverse stays reverse.
-    CHECK(decide(b, 0, 0, kLimit, free, true) == GearChoice{0, 0});
+    CHECK(decide(b, 0, 0, kLimit, free, GearOptions{true}) == GearChoice{0, 0});
     // Switching to manual while the game is in reverse: starts in reverse.
     auto r = b;
     r.engaged = 0;
-    CHECK(decide(r, -1, 0, kLimit, free, true) == GearChoice{0, 0});
+    CHECK(decide(r, -1, 0, kLimit, free, GearOptions{true}) == GearChoice{0, 0});
     // Off: first is the bottom, as stock.
-    CHECK(decide(b, 1, -1, kLimit, free, false) == GearChoice{1, 0});
+    CHECK(decide(b, 1, -1, kLimit, free, GearOptions{}) == GearChoice{1, 0});
 }
 
 TEST_CASE("reverse_gear: into reverse is refused while moving") {
     const auto b = gearbox();
     auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
-    CHECK(decide(b, 1, -1, kLimit, free, true, false) == GearChoice{1, 1});
+    CHECK(decide(b, 1, -1, kLimit, free, GearOptions{true, false}) == GearChoice{1, 1});
     // Out of reverse is always allowed.
-    CHECK(decide(b, 0, 1, kLimit, free, true, false) == GearChoice{1, 0});
+    CHECK(decide(b, 0, 1, kLimit, free, GearOptions{true, false}) == GearChoice{1, 0});
 }
 
 TEST_CASE("reverse_gear: no reverse in the gearbox, first is the bottom") {
     auto b = gearbox();
     b.reverse = -1;
     auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
-    CHECK(decide(b, 1, -1, kLimit, free, true) == GearChoice{1, 0});
+    CHECK(decide(b, 1, -1, kLimit, free, GearOptions{true}) == GearChoice{1, 0});
     CHECK(limits_for(b, 1, true) == GearLimits{1, 1});
 }
 
@@ -198,4 +198,48 @@ TEST_CASE("reverse_gear: limits never open reverse from first; held reverse is l
     auto capped = b;
     capped.lowest = 1;
     CHECK(limits_for(capped, 0, true) == GearLimits{1, 1});
+}
+
+// ---- neutral_gear: R, N, 1 ----------------------------------------------------
+
+TEST_CASE("neutral_gear: down from first is N, then R; up from R is N, then first") {
+    const auto b = gearbox();
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    const GearOptions both{true, true, true};
+    CHECK(decide(b, 1, -1, kLimit, free, both) == GearChoice{kNeutral, 0});
+    CHECK(decide(b, kNeutral, -1, kLimit, free, both) == GearChoice{0, 0});
+    CHECK(decide(b, 0, 1, kLimit, free, both) == GearChoice{kNeutral, 0});
+    CHECK(decide(b, kNeutral, 1, kLimit, free, both) == GearChoice{1, 0});
+    CHECK(decide(b, 0, 2, kLimit, free, both) == GearChoice{1, 0});
+    CHECK(decide(b, 3, -5, kLimit, free, both) == GearChoice{0, 0});
+    CHECK(decide(b, kNeutral, 0, kLimit, free, both) == GearChoice{kNeutral, 0});  // held
+}
+
+TEST_CASE("neutral_gear: N is always allowed; N into R only when slow") {
+    const auto b = gearbox();
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    const GearOptions moving{true, false, true};
+    CHECK(decide(b, 1, -1, kLimit, free, moving) == GearChoice{kNeutral, 0});
+    CHECK(decide(b, kNeutral, -1, kLimit, free, moving) == GearChoice{kNeutral, 1});
+}
+
+TEST_CASE("neutral_gear without reverse_gear: N is the bottom") {
+    const auto b = gearbox();
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    const GearOptions neutral_only{false, true, true};
+    CHECK(decide(b, 1, -2, kLimit, free, neutral_only) == GearChoice{kNeutral, 0});
+    CHECK(decide(b, kNeutral, 1, kLimit, free, neutral_only) == GearChoice{1, 0});
+    // Off: neutral held is no gear, start from the gear in.
+    CHECK(decide(b, kNeutral, 0, kLimit, free, GearOptions{}) == GearChoice{2, 0});
+}
+
+TEST_CASE("neutral holds first, reverse closed; the gauge shows N") {
+    auto b = gearbox();
+    CHECK(limits_for(b, kNeutral, true) == GearLimits{1, 1});
+    CHECK(limits_for(b, kNeutral, false) == GearLimits{1, 1});
+    b.engaged = 1;
+    CHECK(shown_gear(b, kNeutral) == 0);
+    CHECK(shown_gear(b, 1) == 1);
+    b.engaged = 0;
+    CHECK(shown_gear(b, 0) == -1);
 }

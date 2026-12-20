@@ -90,11 +90,11 @@ bool observe(std::uintptr_t key, float throttle, float rt, bool cut, std::uint64
     return player;
 }
 
-// After the update: the clutch held takes the torque off the wheels for the
-// rest of this step (the drivetrain after the update reads the drive state).
+// After the update: the clutch held, or neutral, takes the torque off the wheels
+// for the rest of this step (the drivetrain after the update reads the drive state).
 void clutch_after(void* gearbox, std::uintptr_t key) {
     SharedState& s = shared();
-    if (!s.clutch.load(kRelaxed) || s.player.load(kRelaxed) != key) return;
+    if (!(s.clutch.load(kRelaxed) || s.neutral_held.load(kRelaxed)) || s.player.load(kRelaxed) != key) return;
     const auto own = field<std::int32_t>(gearbox, gb::kDriveState);
     if (!clutch_may_replace(own)) return;
     g_saved_drive.store(own, kRelaxed);
@@ -148,7 +148,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         g_reading.throttle.store(throttle);
         g_reading.top.store(top);
         g_reading.speed.store(speed);
-        s.gear.store(driver_gear(b), kRelaxed);
+        s.gear.store(s.neutral_held.load(kRelaxed) ? 0 : driver_gear(b), kRelaxed);
         s.rpm.store(speed * kRadPerSecToRpm);
         s.top_rpm.store(top * kRadPerSecToRpm);
     }
@@ -157,7 +157,10 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
                      s.manual.load(kRelaxed) && s.vehicle() != InVehicle::No && is_sane(b) && b.count <= kMaxGears;
     const auto* table = act ? field<const float*>(gearbox, gb::kRatios) : nullptr;
     if (table == nullptr || !pointer_ok(reinterpret_cast<std::uintptr_t>(table) & ~std::uintptr_t{7})) {
-        if (player) s.reverse_held.store(false, kRelaxed);
+        if (player) {
+            s.reverse_held.store(false, kRelaxed);
+            s.neutral_held.store(false, kRelaxed);
+        }
         g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
         clutch_after(gearbox, key);
         return;
@@ -168,13 +171,14 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     const std::int32_t pending = s.pending.exchange(0, kRelaxed);
     const bool reverse_gear = config().reverse_gear;
     // Into reverse only when (nearly) stopped; 0 = speed unknown, allowed.
-    const bool reverse_ok = s.road_speed.load() < game::kReverseMaxSpeed;
+    const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, config().neutral_gear};
     const GearChoice c = decide(b, s.held.load(kRelaxed), pending, config().over_rev_limit,
-                                std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e,
-                                reverse_gear, reverse_ok);
+                                std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e, opt);
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
     s.held.store(c.gear, kRelaxed);
     s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
+    s.neutral_held.store(c.gear == kNeutral, kRelaxed);
+    s.gear.store(shown_gear(b, c.gear), kRelaxed);
 
     const GearLimits limits = limits_for(b, c.gear, reverse_gear);
     set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
