@@ -13,18 +13,18 @@ fork's reverse and brake, is on [MonolithBI's releases page](https://github.com/
 A drop-in manual gearbox for GTA VI (Xbox Series build **1.0.2.1**) on PC runners, played with a controller, with a
 rev counter on screen.
 
-This is a port of **[Manual-6](https://github.com/jackonick/Manual-6) by jackonick**: the same idea, behaviour and
-game research, rebuilt as a standalone plugin. Manual-6 is a *source mod* compiled into a VIctory-family runner; 
-
-this is my attempt of both rewriting it so it works with Vodka, and turn it into just a drag & drop install. 
-so now it's one `.asi` file you drop into **VISE**'s `plugins` folder, with no runner rebuild.
+The original mod, by **[MonolithBI](https://github.com/MonolithBI)**, is a port of
+**[Manual-6](https://github.com/jackonick/Manual-6) by jackonick**: the same idea, behaviour and game research,
+rebuilt as a standalone plugin. Manual-6 is a *source mod* compiled into a VIctory-family runner; the port rewrote it
+to work with VODKA and as a drag & drop install: one `.asi` file you drop into **VISE**'s `plugins` folder, with no
+runner rebuild.
 
 > **Status: early.** Tested on VODKA only, so far. LarpCity and CNF-Larp use the same input path and should work,
 > but haven't been tried yet.
 
 ## What it does
 
-Same as the Manual-6 mod, this one 'hijacks' the native gearing system of the game and gives you control over it.
+Like Manual-6, it takes over the game's own gearbox and gives you control of it.
 
 By default the controls are **PC keys** (`input = keyboard`), meant to be put on spare buttons of your
 controller (Steam Input, back paddles), so every controller button keeps its normal job:
@@ -65,28 +65,26 @@ In manual mode (`reverse_gear = true`, the default):
 - Automatic mode is the game's own. `reverse_gear = false` gives the original behaviour (stop in 1st and hold LT
   to back up).
 
-Every key and button can be changed in the ini. I did my best to get hot reloading to work, as a result you should be able
-to make changes to the .ini file while the game is running, and VICE should pick them up basically instantly. 
-Somewhere in the future i'd like to move this to a nicer options menu, similar to the new LarpCity settings menu. 
+Every key and button can be changed in the ini. Most changes to the ini apply while the game is running: VISE picks
+them up almost at once.
 
-**The gauge itself:** a rev counter beside the minimap with gear and road speed in kmh (can switch to mph in config) 
-green gear number in manual, yellow with the clutch pressed inin, white in automatic mode. 
-It should show only while you drive, and you can toggle it. 
+**The gauge:** a rev counter beside the minimap with the gear and road speed (km/h, or mph in the ini). The gear
+number is green in manual, yellow with the clutch pressed in, and white in automatic. It shows only while you drive,
+and you can hide it.
 
 ## Requirements
 
 - A runner VISE supports, such as **VODKA**, **LarpCity** or **CNF-Larp**
   ([VISE's list](https://github.com/letilav0/VISE#install-30-seconds)).
 - **[VISE](https://github.com/letilav0/VISE/releases/latest)**, the latest release, installed beside the runner exe.
-  This plugin follows VISE's newest version; older ones aren't supported. (as far as i am aware off, i didn't bother testing
-  and tbh, since currently most runners and VISE are getting almost daily updates, just update your stuff dude.) 
+  This plugin follows VISE's newest version; older ones haven't been tested. Runners and VISE update often, so keep
+  both up to date.
 - Game build 1.0.2.1. On any other build the plugin logs a warning and does nothing.
 - For the gauge: `enable_overlay = true` in `vise.ini`. Without it the gearbox works and there is no gauge.
 
 > **Known issue: VISE's overlay with the Steam overlay.** With both on, the game can hang on the loading screen
 > (VISE's and Steam's `Present` hooks call each other). Until VISE has a fix, turn the Steam overlay off for the game,
 > or leave `enable_overlay = false` and play without the gauge.
-> (i fixed this bug in VISE myself, and will offer a PR to VISE soon after i clean that up...)
 
 ## Install
 
@@ -117,6 +115,7 @@ at configure time.
 
 ## License and credits
 
-GPL-3.0-or-later, the same as Manual-6, whose design, game research and SPEC this project is based on.
-See [CREDITS.md](CREDITS.md). No game files or game code are included.
+GPL-3.0-or-later, the same as Manual-6, whose design, game research and SPEC this project is based on. The VISE
+plugin port is by [MonolithBI](https://github.com/MonolithBI/Eq-Transmission-control); this fork adds the reverse
+gear and brake. See [CREDITS.md](CREDITS.md). No game files or game code are included.
 portwatch-verify-9s0wttzjfg9k
