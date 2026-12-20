@@ -41,7 +41,9 @@ float ped_speed(std::uint64_t lo, std::uint64_t hi) {
     c.args[1] = hi;
     if (!call(native::kGetEntitySpeed, c) || c.return_count < 1) return 0.0f;
     const float v = std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
-    return v >= 0.0f && v < 1000.0f ? v : 0.0f;
+    if (!(v >= 0.0f && v < 1000.0f)) return 0.0f;
+    shared().road_speed_ms.store(now_ms(), std::memory_order_relaxed);
+    return v;
 }
 
 // A native with no arguments that returns a bool; false when the call fails.

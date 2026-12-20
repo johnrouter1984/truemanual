@@ -29,6 +29,10 @@ public:
     // throttle shut itself (see throttle_may_be_cut). Whether it is the player's.
     bool observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now_ms);
 
+    // No evidence either way: `gearbox` was updated at `now` (so it isn't forgotten)
+    // and keeps its score and place. Whether it is the player's.
+    bool keep(std::uint64_t gearbox, std::uint64_t now_ms);
+
     std::uint64_t player() const { return player_; }
 
 private:

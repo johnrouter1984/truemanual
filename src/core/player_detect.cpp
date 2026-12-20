@@ -65,6 +65,13 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
     return player_ == gearbox;
 }
 
+bool PlayerDetect::keep(std::uint64_t gearbox, std::uint64_t now) {
+    for (auto& c : candidates_) {
+        if (c.gearbox == gearbox) c.seen = now;
+    }
+    return player_ == gearbox;
+}
+
 bool throttle_may_be_cut(const GearboxView& b, const EngineReading& e) {
     return b.engaged != b.wanted || (e.top > 0.0f && e.speed >= 0.95f * e.top);
 }

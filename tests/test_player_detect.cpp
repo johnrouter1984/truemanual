@@ -98,3 +98,13 @@ TEST_CASE("the throttle may be cut while shifting or at the limiter") {
     b.wanted = 2;
     CHECK(throttle_may_be_cut(b, {0.0f, 78.54f, 628.3f, 600.0f}));
 }
+
+TEST_CASE("keep: a found player is not forgotten while no evidence is taken") {
+    mt::PlayerDetect d;
+    std::uint64_t t = 1;
+    for (int i = 0; i < 30; ++i) d.observe(0x1000, 0.5f, 0.5f, false, t++);
+    REQUIRE(d.player() == 0x1000);
+    t += 10;
+    for (int i = 0; i < 100; ++i, t += 100) CHECK(d.keep(0x1000, t));  // 10 s with no evidence
+    CHECK(d.observe(0x1000, 0.0f, 0.0f, false, t));
+}

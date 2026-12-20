@@ -9,6 +9,7 @@
 
 #include "core/pad.hpp"
 #include "core/shift_input.hpp"
+#include "core/triggers.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
 
@@ -86,6 +87,11 @@ bool button_detour(void* gamepad, int sdl_button) {
     return down && (out & bit) != 0;
 }
 
+float trigger_share(std::int16_t v) { return v > 0 ? static_cast<float>(v) / 32767.0f : 0.0f; }
+std::int16_t trigger_value(float share) {
+    return static_cast<std::int16_t>(share <= 0.0f ? 0 : share >= 1.0f ? 32767 : share * 32767.0f + 0.5f);
+}
+
 std::int16_t axis_detour(void* gamepad, int axis) {
     const std::int16_t v = g_axis_original(gamepad, axis);
     if (axis != kSdlAxisRightTrigger && axis != kSdlAxisLeftTrigger) return v;
@@ -94,15 +100,22 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     const std::uint64_t now = now_ms();
     if (!is_player_pad(gamepad, now)) return v;
     SharedState& s = shared();
-    // The pad's own RT, whatever the game gets: the gearbox throttle follows it
-    // in reverse too (the game's LT is the pad's RT then).
-    if (axis == kSdlAxisRightTrigger) s.rt.store(v > 0 ? static_cast<float>(v) / 32767.0f : 0.0f);
-    // reverse_gear, manual, in reverse: the game backs up on its LT and brakes
-    // on its RT, so it gets the triggers swapped: RT drives backwards, LT brakes.
-    if (s.reverse_held.load(std::memory_order_relaxed) && s.manual.load(std::memory_order_relaxed) &&
-        s.driving(now))
-        return g_axis_original(gamepad, axis == kSdlAxisRightTrigger ? kSdlAxisLeftTrigger : kSdlAxisRightTrigger);
-    return v;
+    s.axis_reads.fetch_add(1, std::memory_order_relaxed);
+    if (axis == kSdlAxisRightTrigger) s.rt.store(trigger_share(v));
+
+    const bool mapped = config().reverse_gear && s.manual.load(std::memory_order_relaxed) && s.driving(now) &&
+                        s.vehicle() != InVehicle::No;
+    if (!mapped) return v;
+    // Both triggers, read now: the game may read them in either order.
+    const std::int16_t other =
+        g_axis_original(gamepad, axis == kSdlAxisRightTrigger ? kSdlAxisLeftTrigger : kSdlAxisRightTrigger);
+    const float lt = trigger_share(axis == kSdlAxisLeftTrigger ? v : other);
+    const float rt = trigger_share(axis == kSdlAxisRightTrigger ? v : other);
+    const TriggersOut o = map_triggers({lt, rt, s.reverse_held.load(std::memory_order_relaxed), s.stopped(now)});
+    s.pad_lt.store(lt);
+    s.game_lt.store(o.lt);
+    s.game_rt.store(o.rt);
+    return trigger_value(axis == kSdlAxisLeftTrigger ? o.lt : o.rt);
 }
 
 }  // namespace

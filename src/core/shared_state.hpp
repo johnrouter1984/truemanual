@@ -8,6 +8,8 @@
 #include <bit>
 #include <cstdint>
 
+#include "core/triggers.hpp"
+
 namespace mt {
 
 // The game's word on whether the player sits in a vehicle (spike S4), or
@@ -84,6 +86,10 @@ struct SharedState {
     std::atomic<std::uint64_t> player_seen_ms{0};  // when it was last updated
     std::atomic<std::int32_t> held{-1};            // gear index held in manual, -1 = none yet
     std::atomic<bool> reverse_held{false};         // manual holds reverse (reverse_gear): the triggers swap
+
+    // Input thread → input thread and the log (reverse_gear's trigger mapping).
+    AtomicFloat pad_lt, game_lt, game_rt;  // the pad's LT and what the game got, for the log
+    std::atomic<std::uint32_t> axis_reads{0};  // trigger reads by the game, for the log
     std::atomic<std::int32_t> gear{0};             // the player's driver gear (-1 R, 0 N, 1..), for the HUD
     AtomicFloat rpm;                               // the player's engine speed, rpm, for the HUD
     AtomicFloat top_rpm;                           // the player's limiter (top speed), rpm, for the HUD
@@ -91,6 +97,7 @@ struct SharedState {
     // Script tick → everyone.
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), 0 when unknown
+    std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
     std::atomic<bool> screen_hidden{false};  // a loading screen is up or the screen is faded out
 
     // Event counters for the log (the script tick logs what changed).
@@ -99,6 +106,12 @@ struct SharedState {
     std::atomic<std::uint32_t> players_found{0};
 
     InVehicle vehicle() const { return static_cast<InVehicle>(in_vehicle.load(std::memory_order_relaxed)); }
+
+    // The road speed, if read recently (else nothing is known).
+    bool stopped(std::uint64_t now_ms) const {
+        const std::uint64_t at = road_speed_ms.load(std::memory_order_relaxed);
+        return at != 0 && now_ms >= at && now_ms - at < 1000 && road_speed.load() < kStoppedSpeed;
+    }
 
     bool driving(std::uint64_t now_ms) const {
         return is_driving(vehicle(), player.load(std::memory_order_relaxed),

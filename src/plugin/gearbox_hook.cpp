@@ -77,6 +77,12 @@ void note_thread() {
     }
 }
 
+void keep(std::uintptr_t key, std::uint64_t now) {
+    if (g_detect_busy.test_and_set(std::memory_order_acquire)) return;
+    g_detect.keep(key, now);
+    g_detect_busy.clear(std::memory_order_release);
+}
+
 bool observe(std::uintptr_t key, float throttle, float rt, bool cut, std::uint64_t now) {
     if (g_detect_busy.test_and_set(std::memory_order_acquire)) return shared().player.load(kRelaxed) == key;
     const bool player = g_detect.observe(key, throttle, rt, cut, now);
@@ -121,7 +127,15 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     SharedState& s = shared();
     const std::uint64_t now = now_ms();
 
-    const bool player = observe(key, throttle, s.rt.load(), throttle_may_be_cut(b, e), now);
+    // reverse_gear: in reverse the game's throttle follows the pad's LT, not its RT,
+    // so finding the car by RT would lose it; the car found stays the player's
+    // (and no other takes its place) until reverse is left or the car goes quiet.
+    if (s.reverse_held.load(kRelaxed) && now - s.player_seen_ms.load(kRelaxed) >= kPlayerFreshMs)
+        s.reverse_held.store(false, kRelaxed);
+    const bool frozen = s.reverse_held.load(kRelaxed);
+    const bool player = frozen ? s.player.load(kRelaxed) == key
+                               : observe(key, throttle, s.rt.load(), throttle_may_be_cut(b, e), now);
+    if (frozen && player) keep(key, now);
     if (player) {
         if (s.player.load(kRelaxed) != key) s.new_player(key);
         s.player_seen_ms.store(now, kRelaxed);
@@ -223,7 +237,8 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const float top = g_reading.top.load();
     const float speed = g_reading.speed.load();
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
-            "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d rev_swap=%d",
+            "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d reverse=%d pad_lt=%.2f game_lt=%.2f game_rt=%.2f "
+            "stopped=%d trigger_reads=%u",
             static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
@@ -234,7 +249,10 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
             static_cast<double>(speed_in(config().speed_unit, s.road_speed.load())),
             static_cast<int>(speed_unit_name(config().speed_unit).size()), speed_unit_name(config().speed_unit).data(),
             s.clutch.load(kRelaxed),
-            static_cast<int>(s.vehicle()), static_cast<int>(s.reverse_held.load(kRelaxed)));
+            static_cast<int>(s.vehicle()), static_cast<int>(s.reverse_held.load(kRelaxed)),
+            static_cast<double>(s.pad_lt.load()), static_cast<double>(s.game_lt.load()),
+            static_cast<double>(s.game_rt.load()),
+            static_cast<int>(s.stopped(now_ms())), s.axis_reads.exchange(0, kRelaxed));
 }
 
 }  // namespace

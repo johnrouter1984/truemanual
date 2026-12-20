@@ -81,7 +81,8 @@ add_library(mt_core STATIC
     src/core/keyboard.cpp
     src/core/pad.cpp
     src/core/player_detect.cpp
-    src/core/shift_input.cpp)
+    src/core/shift_input.cpp
+    src/core/triggers.cpp)
 target_include_directories(mt_core PUBLIC src)
 target_link_libraries(mt_core PRIVATE mt_warnings)
 
@@ -137,7 +138,8 @@ if(MT_BUILD_TESTS)
         tests/test_pad.cpp
         tests/test_player_detect.cpp
         tests/test_shared_state.cpp
-        tests/test_shift_input.cpp)
+        tests/test_shift_input.cpp
+        tests/test_triggers.cpp)
     target_link_libraries(mt_tests PRIVATE mt_core doctest::doctest mt_warnings)
     add_test(NAME core COMMAND mt_tests)
 endif()
