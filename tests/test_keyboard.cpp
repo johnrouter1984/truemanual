@@ -97,7 +97,8 @@ TEST_CASE("ini: keyboard input with [ ] - = 0 by default") {
     CHECK(r.config.input == InputMode::Keyboard);
     CHECK(r.config.keys.up == key::kLBracket);
     CHECK(r.config.keys.down == key::kRBracket);
-    CHECK(r.config.keys.clutch == key::kMinus);
+    CHECK(r.config.keys.clutch == 0);  // this fork: no clutch unless use_clutch = true
+    CHECK(parse_config("use_clutch = true\n").config.keys.clutch == key::kMinus);
     CHECK(r.config.keys.toggle == key::kEquals);
     CHECK(r.config.keys.gauge == key::k0);
 }
@@ -121,7 +122,7 @@ TEST_CASE("ini: input mode and keys") {
 
 TEST_CASE("ini: keys that share a key fall back to [ ] - = 0") {
     for (const char* text : {"key_up = ]\n", "key_clutch = [\n", "key_toggle = -\n", "key_gauge = =\n"}) {
-        const auto r = parse_config(text);
+        const auto r = parse_config(std::string("use_clutch = true\n") + text);
         CHECK(r.warnings.size() == 1);
         CHECK(r.config.keys.up == key::kLBracket);
         CHECK(r.config.keys.down == key::kRBracket);

@@ -94,6 +94,7 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "shift_up") set_button(r.config.shift_up, false);
         else if (key == "shift_down") set_button(r.config.shift_down, false);
         else if (key == "clutch") set_button(r.config.clutch, true);
+        else if (key == "use_clutch") set_bool(r.config.use_clutch);
         else if (key == "hands_off") set_button(r.config.hands_off, true);
         else if (key == "hud") set_bool(r.config.hud);
         else if (key == "reverse_gear") set_bool(r.config.reverse_gear);
@@ -124,6 +125,12 @@ ConfigResult parse_config(std::string_view text) {
         } else {
             r.warnings.push_back(where + "unknown key '" + key + "'");
         }
+    }
+
+    // No clutch: its button and key are the game's / unused.
+    if (!r.config.use_clutch) {
+        r.config.clutch = 0;
+        r.config.keys.clutch = 0;
     }
 
     if (r.config.shift_up == r.config.shift_down) {

@@ -11,7 +11,9 @@ TEST_CASE("empty text gives the Manual-6 defaults") {
     CHECK_FALSE(r.config.start_manual);
     CHECK(r.config.shift_up == button::kX);
     CHECK(r.config.shift_down == button::kB);
-    CHECK(r.config.clutch == button::kLB);
+    CHECK_FALSE(r.config.use_clutch);  // this fork: no clutch unless asked for
+    CHECK(r.config.clutch == 0u);
+    CHECK(r.config.keys.clutch == 0);
     CHECK(r.config.hands_off == button::kDown);
     CHECK(r.config.over_rev_limit == doctest::Approx(1.15f));
 }
@@ -58,7 +60,7 @@ TEST_CASE("hands_off takes a button or off") {
 }
 
 TEST_CASE("hands_off on a shift or clutch button turns it off") {
-    for (const char* text : {"hands_off = X\n", "hands_off = b\n", "hands_off = LB\n"}) {
+    for (const char* text : {"hands_off = X\n", "hands_off = b\n", "use_clutch = true\nhands_off = LB\n"}) {
         const auto r = parse_config(text);
         CHECK(r.warnings.size() == 1);
         CHECK(r.config.hands_off == 0u);
@@ -162,4 +164,17 @@ TEST_CASE("reverse_gear: on by default, off on request") {
 TEST_CASE("neutral_gear: on by default, off on request") {
     CHECK(parse_config("").config.neutral_gear);
     CHECK_FALSE(parse_config("neutral_gear = off\n").config.neutral_gear);
+}
+
+TEST_CASE("use_clutch: off by default; on, the clutch button and key are LB and -") {
+    const auto on = parse_config("use_clutch = true\n");
+    CHECK(on.warnings.empty());
+    CHECK(on.config.clutch == button::kLB);
+    CHECK(on.config.keys.clutch != 0);
+    CHECK(parse_config("use_clutch = true\nclutch = RB\n").config.clutch == button::kRB);
+    // Off wins over a clutch button set: no clutch, and LB is free for hands_off.
+    const auto off = parse_config("clutch = RB\nhands_off = LB\n");
+    CHECK(off.warnings.empty());
+    CHECK(off.config.clutch == 0u);
+    CHECK(off.config.hands_off == button::kLB);
 }

@@ -32,7 +32,7 @@ controller (Steam Input, back paddles), so every controller button keeps its nor
 |---|---|
 | **=** | Switch manual ⇄ automatic |
 | **[** / **]** | Shift up / down (manual) |
-| **- (hold)** | Clutch (manual) |
+| **- (hold)** | Clutch (manual, with `use_clutch = true`) |
 | **0** | Hide or show the gauge |
 
 With `input = gamepad` they are on the controller instead:
@@ -41,7 +41,7 @@ With `input = gamepad` they are on the controller instead:
 |---|---|
 | **X + B together** | Switch manual ⇄ automatic |
 | **X (tap)** / **B (tap)** | Shift up / down (manual) |
-| **LB (hold)** | Clutch (manual) |
+| **LB (hold)** | Clutch (manual, with `use_clutch = true`) |
 | X / B (hold) | The game's own action, as normal |
 | **Hold DPAD DOWN** | Every button is the game's again (the game's map and camera view) |
 | **Hold DPAD DOWN, press B** | Hide or show the gauge; a "CAR GAUGE" row shows in that view |
@@ -64,6 +64,9 @@ In manual mode (`reverse_gear = true` and `neutral_gear = true`, the defaults) t
 - The handbrake is never pressed for you: it stays on A, as the game has it.
 - Automatic mode is the game's own. `reverse_gear = false` gives the original behaviour (stop in 1st and hold LT
   to back up); `neutral_gear = false` takes N out (down from 1st goes straight to R).
+
+The clutch is off by default in this fork (`use_clutch = false`): LB and the - key keep their normal jobs. Set
+`use_clutch = true` in the ini to have one.
 
 Every key and button can be changed in the ini. Most changes to the ini apply while the game is running: VISE picks
 them up almost at once.

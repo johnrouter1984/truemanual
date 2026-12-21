@@ -30,6 +30,7 @@ struct Config {
     std::uint32_t shift_up = button::kX;    // VICTORY_MANUAL_KEYS=up,down (Manual-6: B up, X down)
     std::uint32_t shift_down = button::kB;
     std::uint32_t clutch = button::kLB;     // VICTORY_MANUAL_CLUTCH; 0 = off
+    bool use_clutch = false;                // false: no clutch at all (clutch and key_clutch are off)
     std::uint32_t hands_off = button::kDown;  // held: all buttons are the game's; 0 = off (not in Manual-6)
     float over_rev_limit = game::kOverRevLimit;  // Manual-6 hard-codes 115%
     // Manual: reverse is a gear below first, driven with RT; LT only ever brakes.
