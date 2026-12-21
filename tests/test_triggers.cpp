@@ -20,3 +20,13 @@ TEST_CASE("reverse: RT backs up (the game's LT), LT brakes, never drives forward
     CHECK(map_triggers({0.5f, 0.0f, true, true}) == TriggersOut{0.0f, 0.0f});
 }
 
+
+TEST_CASE("brake and throttle together: the brake holds, stopped or not (donuts, burnouts)") {
+    CHECK(map_triggers({1.0f, 1.0f, false, true}) == TriggersOut{1.0f, 1.0f});
+    CHECK(map_triggers({0.6f, 0.8f, false, false}) == TriggersOut{0.6f, 0.8f});
+    // In reverse, swapped: the game's LT backs up, its RT brakes.
+    CHECK(map_triggers({1.0f, 1.0f, true, true}) == TriggersOut{1.0f, 1.0f});
+    CHECK(map_triggers({0.7f, 0.3f, true, true}) == TriggersOut{0.3f, 0.7f});
+    // A barely touched throttle is no throttle: the brake alone is cut, stopped.
+    CHECK(map_triggers({0.8f, 0.02f, false, true}) == TriggersOut{0.0f, 0.02f});
+}

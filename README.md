@@ -59,8 +59,10 @@ In manual mode (`reverse_gear = true` and `neutral_gear = true`, the defaults) t
 | **LT, any gear** | Brakes only: never backs the car up and never revs the engine |
 
 - The gauge shows **R** while reverse is in, and stays on the gear the car is really in.
-- At a standstill (below about 2 mph) LT does nothing, because there the game would turn it into "drive the other
-  way". So the brake lights don't show while stopped, and on a slope the car can roll once below that speed.
+- At a standstill (below about 2 mph) LT on its own does nothing, because there the game would turn it into "drive
+  the other way". So the brake lights don't show while stopped, and on a slope the car can roll once below that speed.
+- LT and RT together always brake, stopped or not: the brake holds the car while the wheels spin, for burnouts and
+  donuts.
 - The handbrake is never pressed for you: it stays on A, as the game has it.
 - Automatic mode is the game's own. `reverse_gear = false` gives the original behaviour (stop in 1st and hold LT
   to back up); `neutral_gear = false` takes N out (down from 1st goes straight to R).
