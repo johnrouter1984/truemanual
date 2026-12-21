@@ -1,4 +1,4 @@
-![Eq's Transmission Control Mod: the rev counter gauge beside the minimap, in a Pfister Comet S2](media/banner.jpg)
+
 
 # Manual Transmission (VISE plugin): true brake fork
 
