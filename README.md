@@ -1,6 +1,6 @@
 
 
-# Manual Transmission (VISE plugin): true brake fork
+# True Manual Transmission (VISE plugin):
 
 > **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control)
 > with a more realistic brake and reverse gear, and adds a neutral gear. Should feel more like sim games gearbox style.
