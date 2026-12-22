@@ -3,30 +3,13 @@
 # Manual Transmission (VISE plugin): true brake fork
 
 > **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control)
-> with a more realistic brake, reverse and neutral: in manual, **reverse and neutral are gears you shift into**,
-> reverse is driven with the right trigger, and the **left trigger only ever brakes**. See [Reverse, neutral and the brake](#reverse-neutral-and-the-brake-this-fork).
+> with a more realistic brake and reverse gear, and adds a neutral gear. Should feel more like sim games gearbox style.
 
-The original mod, without this
-fork's reverse and brake, is on [MonolithBI's releases page](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
+The original mod is on [MonolithBI's releases page](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
 
-A drop-in manual gearbox for GTA VI (Xbox Series build **1.0.2.1**) on PC runners, played with a controller, with a
-rev counter on screen.
+A drop-in manual gearbox for GTA VI
 
-The original mod, by **[MonolithBI](https://github.com/MonolithBI)**, is a port of
-**[Manual-6](https://github.com/jackonick/Manual-6) by jackonick**: the same idea, behaviour and game research,
-rebuilt as a standalone plugin. Manual-6 is a *source mod* compiled into a VIctory-family runner; the port rewrote it
-to work with VODKA and as a drag & drop install: one `.asi` file you drop into **VISE**'s `plugins` folder, with no
-runner rebuild.
 
-> **Status: early.** Tested on VODKA only, so far. LarpCity and CNF-Larp use the same input path and should work,
-> but haven't been tried yet.
-
-## What it does
-
-Like Manual-6, it takes over the game's own gearbox and gives you control of it.
-
-By default the controls are **PC keys** (`input = keyboard`), meant to be put on spare buttons of your
-controller (Steam Input, back paddles), so every controller button keeps its normal job:
 
 | Key (in a car) | Does |
 |---|---|
@@ -37,7 +20,7 @@ controller (Steam Input, back paddles), so every controller button keeps its nor
 
 With `input = gamepad` they are on the controller instead:
 
-| Button (controller, in a car) | Does |
+| Button | Does |
 |---|---|
 | **X + B together** | Switch manual ⇄ automatic |
 | **X (tap)** / **B (tap)** | Shift up / down (manual) |
@@ -46,7 +29,7 @@ With `input = gamepad` they are on the controller instead:
 | **Hold DPAD DOWN** | Every button is the game's again (the game's map and camera view) |
 | **Hold DPAD DOWN, press B** | Hide or show the gauge; a "CAR GAUGE" row shows in that view |
 
-### Reverse, neutral and the brake (this fork)
+### Reverse, neutral and the brake
 
 In manual mode (`reverse_gear = true` and `neutral_gear = true`, the defaults) the gears go **R, N, 1, 2, ...**:
 
@@ -58,25 +41,6 @@ In manual mode (`reverse_gear = true` and `neutral_gear = true`, the defaults) t
 | **RT in R** | Drives backwards in reverse gear |
 | **LT, any gear** | Brakes only: never backs the car up and never revs the engine |
 
-- The gauge shows **R** while reverse is in, and stays on the gear the car is really in.
-- At a standstill (below about 2 mph) LT on its own does nothing, because there the game would turn it into "drive
-  the other way". So the brake lights don't show while stopped, and on a slope the car can roll once below that speed.
-- LT and RT together always brake, stopped or not: the brake holds the car while the wheels spin, for burnouts and
-  donuts.
-- The handbrake is never pressed for you: it stays on A, as the game has it.
-- Automatic mode is the game's own. `reverse_gear = false` gives the original behaviour (stop in 1st and hold LT
-  to back up); `neutral_gear = false` takes N out (down from 1st goes straight to R).
-
-The clutch is off by default in this fork (`use_clutch = false`): LB and the - key keep their normal jobs. Set
-`use_clutch = true` in the ini to have one.
-
-Every key and button can be changed in the ini. Most changes to the ini apply while the game is running: VISE picks
-them up almost at once.
-
-**The gauge:** a rev counter beside the minimap: a segmented band that fills with the revs and ends in a red zone, with
-the gear in a box and the road speed (km/h, or mph in the ini) in the middle. The gear's box is yellow in manual, green
-with the clutch pressed in, and white in automatic. It shows only while you drive, and you can hide it. To use another
-font, put it at `scripts\ManualTransmission\gauge-upright.ttf`.
 
 ## Requirements
 
