@@ -33,12 +33,12 @@ TEST_CASE("the dial survives nonsense limiters") {
     CHECK(dial_scale(std::numeric_limits<float>::quiet_NaN()).top_k == d.top_k);
 }
 
-TEST_CASE("dial angles: 255 degrees clockwise from -135, a little past either end") {
+TEST_CASE("dial angles: 270 degrees clockwise from -135, a little past either end") {
     CHECK(dial_angle_deg(0.0f) == doctest::Approx(-135.0f));
-    CHECK(dial_angle_deg(1.0f) == doctest::Approx(120.0f));
-    CHECK(dial_angle_deg(0.5f) == doctest::Approx(-7.5f));
-    CHECK(dial_angle_deg(-1.0f) == doctest::Approx(-135.0f - 255.0f * 0.02f));
-    CHECK(dial_angle_deg(5.0f) == doctest::Approx(-135.0f + 255.0f * 1.04f));
+    CHECK(dial_angle_deg(1.0f) == doctest::Approx(135.0f));
+    CHECK(dial_angle_deg(0.5f) == doctest::Approx(0.0f));
+    CHECK(dial_angle_deg(-1.0f) == doctest::Approx(-135.0f - 270.0f * 0.02f));
+    CHECK(dial_angle_deg(5.0f) == doctest::Approx(-135.0f + 270.0f * 1.04f));
     CHECK(dial_angle_deg(std::numeric_limits<float>::quiet_NaN()) == doctest::Approx(-135.0f));
 }
 
@@ -46,7 +46,7 @@ TEST_CASE("the gauge box: size scales with height, placed by left and bottom edg
     const GaugeBox b = gauge_box(1920.0f, 1080.0f, 150.0f, 18.5f, 96.5f);
     CHECK(b.unit == doctest::Approx(150.0f));
     CHECK(b.left == doctest::Approx(0.185f * 1920.0f));
-    CHECK(b.top == doctest::Approx(0.965f * 1080.0f - 1.08f * 150.0f));
+    CHECK(b.top == doctest::Approx(0.965f * 1080.0f - kGaugeBoxH * 150.0f));
     const GaugeBox k = gauge_box(3840.0f, 2160.0f, 150.0f, 18.5f, 96.5f);
     CHECK(k.unit == doctest::Approx(300.0f));
     CHECK(k.left == doctest::Approx(2.0f * b.left));
@@ -54,8 +54,8 @@ TEST_CASE("the gauge box: size scales with height, placed by left and bottom edg
 
 TEST_CASE("the gauge box stays on the screen") {
     const GaugeBox r = gauge_box(1920.0f, 1080.0f, 150.0f, 100.0f, 100.0f);
-    CHECK(r.left == doctest::Approx(1920.0f - 1.22f * 150.0f));
-    CHECK(r.top == doctest::Approx(1080.0f - 1.08f * 150.0f));
+    CHECK(r.left == doctest::Approx(1920.0f - kGaugeBoxW * 150.0f));
+    CHECK(r.top == doctest::Approx(1080.0f - kGaugeBoxH * 150.0f));
     const GaugeBox t = gauge_box(1920.0f, 1080.0f, 150.0f, 0.0f, 0.0f);
     CHECK(t.left == 0.0f);
     CHECK(t.top == 0.0f);

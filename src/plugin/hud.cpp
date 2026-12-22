@@ -2,15 +2,15 @@
 
 #include <windows.h>
 
-#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
 #include <limits>
 #include <string_view>
 
 #include "core/hud.hpp"
+#include "plugin/gauge_draw.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_ui_bridge.hpp"
@@ -20,7 +20,6 @@ namespace mt::plugin {
 namespace {
 
 constexpr auto kRelaxed = std::memory_order_relaxed;
-constexpr float kPi = 3.14159265f;
 
 vise_handle_t g_hud{};
 vise_handle_t g_watch{};
@@ -45,11 +44,14 @@ std::wstring g_ini;
 FILETIME g_ini_written{};
 double g_since_check = 0;
 
-// The gauge's font, Segoe UI Bold Italic from Windows, copied into VISE's
-// scripts folder (VISE loads fonts only from there), rasterised at kFontPx and
-// drawn scaled down. A file already there is kept, so a player may put another
-// font in its place. Without it, ImGui's own small font, scaled up.
-constexpr std::string_view kFontRelative = "ManualTransmission/gauge.ttf";
+// The gauge's font, copied from Windows into VISE's scripts folder (VISE loads
+// fonts only from there), rasterised at kFontPx and drawn scaled down:
+// Bahnschrift (Windows 10 and later), an upright road-sign face, else Segoe UI
+// Bold. A file already there is kept, so a player may put another font in its
+// place. (Not gauge.ttf: up to 1.1 that was an italic, left by the old gauge.)
+// Without it, ImGui's own small font, scaled up.
+constexpr std::string_view kFontRelative = "ManualTransmission/gauge-upright.ttf";
+constexpr std::array<const wchar_t*, 2> kFontSources = {L"bahnschrift.ttf", L"segoeuib.ttf"};
 constexpr float kFontPx = 96.0f;
 ViseUiBridge g_bridge{};
 bool g_font_ready = false;      // the bridge is there and the font file is in place
@@ -61,121 +63,6 @@ AtomicFloat g_view_w, g_view_h;  // the screen, as the overlay last saw it
 float g_rpm_shown = std::numeric_limits<float>::quiet_NaN();
 float g_speed_shown = std::numeric_limits<float>::quiet_NaN();
 std::chrono::steady_clock::time_point g_last_frame{};
-
-struct Rgba {
-    float r, g, b, a;
-    Rgba with(float alpha) const { return {r, g, b, alpha}; }
-};
-constexpr Rgba kWhite{0.96f, 0.96f, 0.96f, 1.0f};
-constexpr Rgba kRed{0.95f, 0.16f, 0.18f, 1.0f};
-constexpr Rgba kGreen{0.16f, 0.86f, 0.50f, 1.0f};
-constexpr Rgba kYellow{1.0f, 0.80f, 0.16f, 1.0f};
-constexpr Rgba kBlack{0.0f, 0.0f, 0.0f, 1.0f};
-
-
-// Drawing in dial units: (0, 0) is the dial box's top-left, 1 is the dial's
-// size, the dial's centre is (0.5, 0.5) (larp-gauge's coordinates).
-struct Painter {
-    const vise_draw_api_v1* d;
-    float left, top, unit;
-
-    float x(float u) const { return left + u * unit; }
-    float y(float v) const { return top + v * unit; }
-    // A point at `radius` from the centre, `deg` clockwise from straight up.
-    float px(float deg, float radius) const { return x(0.5f + std::sin(deg * kPi / 180.0f) * radius); }
-    float py(float deg, float radius) const { return y(0.5f - std::cos(deg * kPi / 180.0f) * radius); }
-
-    void line(float x1, float y1, float x2, float y2, Rgba c, float thickness) const {
-        d->draw_line(d->ctx, x1, y1, x2, y2, c.r, c.g, c.b, c.a, thickness * unit);
-    }
-    void disc(float radius, Rgba c) const {
-        const float r = radius * unit;
-        d->draw_rect(d->ctx, x(0.5f) - r, y(0.5f) - r, 2 * r, 2 * r, c.r, c.g, c.b, c.a, r);
-    }
-    void ring(float radius, Rgba c, float thickness) const {
-        if (d->draw_rect_outline == nullptr) return;
-        const float r = radius * unit;
-        d->draw_rect_outline(d->ctx, x(0.5f) - r, y(0.5f) - r, 2 * r, 2 * r, c.r, c.g, c.b, c.a, r, thickness * unit);
-    }
-    // An arc between two shares of the dial, as short lines.
-    void arc(float radius, float from, float to, Rgba c, float thickness) const {
-        const float a0 = dial_angle_deg(from), a1 = dial_angle_deg(to);
-        const int n = static_cast<int>(std::ceil(std::fabs(a1 - a0) / 3.0f));
-        for (int i = 0; i < n; ++i) {
-            const float s0 = a0 + (a1 - a0) * static_cast<float>(i) / static_cast<float>(n);
-            const float s1 = a0 + (a1 - a0) * static_cast<float>(i + 1) / static_cast<float>(n);
-            line(px(s0, radius), py(s0, radius), px(s1, radius), py(s1, radius), c, thickness);
-        }
-    }
-    // Text `height` dial units tall (the font's line height), placed by its
-    // centre, or by its right edge and top when `right_top` is set.
-    void text(std::string_view s, float u, float v, float height, Rgba c, bool right_top = false) const {
-        float w = 0.0f, h = 0.0f;
-        d->measure_text(d->ctx, sv("0"), 1.0f, &w, &h);
-        if (!(h > 0.0f) || !std::isfinite(h)) return;
-        const float scale = height * unit / h;
-        d->measure_text(d->ctx, sv(s), scale, &w, &h);
-        const float tx = right_top ? x(u) - w : x(u) - w * 0.5f;
-        const float ty = right_top ? y(v) : y(v) - h * 0.5f;
-        d->draw_text(d->ctx, tx, ty, sv(s), scale, c.r, c.g, c.b, c.a, VISE_TEXT_ALIGN_LEFT);
-    }
-};
-
-// The dial, after larp-gauge's gauge.hlsl (sizes in dial units).
-void draw_dial(const Painter& p, const DialScale& dial, float rpm, std::string_view gear, Rgba ring_color,
-               float speed, std::string_view units) {
-    constexpr float R = 0.47f;
-    const float top_rpm = static_cast<float>(dial.top_k) * 1000.0f;
-
-    p.disc(R + 0.01f, kBlack.with(0.26f));
-    p.arc(R, 0.0f, 1.0f, kWhite.with(0.45f), 0.005f);
-    p.arc(R - 0.015f, dial.red_from, 1.0f, kRed.with(0.9f), 0.022f);
-
-    // Ticks every 200 rpm, long ones every 1,000.
-    const int ticks = dial.top_k * 5;
-    for (int m = 0; m <= ticks; ++m) {
-        const float share = static_cast<float>(m) / static_cast<float>(ticks);
-        const bool major = m % 5 == 0;
-        const float deg = dial_angle_deg(share);
-        const float inner = major ? R - 0.065f : R - 0.028f;
-        const Rgba c = (share >= dial.red_from ? kRed : kWhite).with(major ? 0.9f : 0.5f);
-        p.line(p.px(deg, inner), p.py(deg, inner), p.px(deg, R - 0.004f), p.py(deg, R - 0.004f), c,
-               major ? 0.009f : 0.0048f);
-    }
-    // Thousands.
-    for (int k = 0; k <= dial.top_k; ++k) {
-        const float share = static_cast<float>(k) / static_cast<float>(dial.top_k);
-        const float deg = dial_angle_deg(share);
-        char digits[4];
-        const int n = std::snprintf(digits, sizeof(digits), "%d", k);
-        if (n > 0)
-            p.text(std::string_view(digits, static_cast<std::size_t>(n)), 0.5f + std::sin(deg * kPi / 180.0f) * (R - 0.115f),
-                   0.5f - std::cos(deg * kPi / 180.0f) * (R - 0.115f), 0.075f,
-                   (share >= dial.red_from ? kRed : kWhite).with(0.85f));
-    }
-
-    // The needle: a soft glow and a line thinning toward its tip.
-    const float deg = dial_angle_deg(rpm / top_rpm);
-    const float from = 0.085f, mid = (0.085f + R - 0.02f) * 0.5f, to = R - 0.02f;
-    p.line(p.px(deg, from), p.py(deg, from), p.px(deg, to), p.py(deg, to), kWhite.with(0.22f), 0.027f);
-    p.line(p.px(deg, from), p.py(deg, from), p.px(deg, mid), p.py(deg, mid), kWhite.with(0.97f), 0.012f);
-    p.line(p.px(deg, mid), p.py(deg, mid), p.px(deg, to), p.py(deg, to), kWhite.with(0.97f), 0.007f);
-
-    // The gear in a ring at the centre.
-    p.disc(0.072f, kBlack.with(0.55f));
-    p.ring(0.072f, ring_color.with(0.95f), 0.012f);
-    p.text(gear, 0.5f, 0.5f, 0.10f, ring_color);
-
-    // The speed, large, at the bottom right, with a shadow; the unit above it.
-    char line[16];
-    const int n = std::snprintf(line, sizeof(line), "%d", static_cast<int>(std::lround(speed)));
-    if (n > 0) {
-        const std::string_view s(line, static_cast<std::size_t>(n));
-        p.text(s, 1.17f + 0.006f, 0.77f + 0.008f, 0.28f, kBlack.with(0.45f), true);
-        p.text(s, 1.17f, 0.77f, 0.28f, kWhite, true);
-    }
-    p.text(units, 1.175f, 0.70f, 0.059f, kRed.with(0.95f), true);
-}
 
 void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     if (d == nullptr || d->size < sizeof(vise_draw_api_v1) || d->draw_rect == nullptr || d->draw_line == nullptr ||
@@ -215,15 +102,16 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     g_speed_shown = ease_toward(g_speed_shown, speed, dt, 10.0f);
 
     const bool manual = s.input_ready.load(kRelaxed) && s.manual.load(kRelaxed);
-    const Rgba ring = !manual ? kWhite : s.clutch.load(kRelaxed) ? kYellow : kGreen;
+    const GearBoxColor color = !manual                    ? GearBoxColor::Automatic
+                               : s.clutch.load(kRelaxed) ? GearBoxColor::Clutch
+                                                         : GearBoxColor::Manual;
     const std::string_view units = unit_of_speed == SpeedUnit::Mph ? "MPH" : "KM/H";
 
     const GaugeBox box = gauge_box(vw, vh, g_live.size.load(), g_live.x.load(), g_live.y.load());
     if (!(box.unit > 0.0f)) return;
-    const Painter p{d, box.left, box.top, box.unit};
 
     const bool font = g_font != 0 && g_bridge.push_font(g_bridge.ctx, g_font) != 0;
-    draw_dial(p, dial, g_rpm_shown, gear_label(s.gear.load(kRelaxed)), ring, g_speed_shown, units);
+    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color});
     if (font) g_bridge.pop_font(g_bridge.ctx);
 }
 
@@ -255,22 +143,24 @@ void VISE_CALL ini_watch(void* /*user*/, double dt) {
             static_cast<double>(r.config.prompt_x), static_cast<double>(r.config.prompt_y));
 }
 
-// Copies Segoe UI Bold Italic to scripts\ManualTransmission\gauge.ttf unless a
-// file is already there. False: the font isn't there.
+// Copies the gauge's font to scripts\ManualTransmission\gauge-upright.ttf unless
+// a file is already there. False: the font isn't there.
 bool place_font(const std::filesystem::path& scripts) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path target = scripts / L"ManualTransmission" / L"gauge.ttf";
+    const fs::path target = scripts / fs::path(kFontRelative);
     if (fs::exists(target, ec)) return true;
+    fs::create_directories(target.parent_path(), ec);
     wchar_t windir[MAX_PATH]{};
     const UINT n = GetWindowsDirectoryW(windir, MAX_PATH);
-    const fs::path source = fs::path(std::wstring_view(windir, n)) / L"Fonts" / L"segoeuiz.ttf";
-    fs::create_directories(target.parent_path(), ec);
-    if (n == 0 || !fs::copy_file(source, target, ec)) {
-        MT_INFO("hud: couldn't copy the gauge's font; using VISE's own");
-        return false;
+    if (n > 0 && n < MAX_PATH) {
+        for (const wchar_t* name : kFontSources) {
+            ec.clear();
+            if (fs::copy_file(fs::path(std::wstring_view(windir, n)) / L"Fonts" / name, target, ec)) return true;
+        }
     }
-    return true;
+    MT_INFO("hud: couldn't copy the gauge's font; using VISE's own");
+    return false;
 }
 
 // Takes the UI bridge for loading fonts and puts the gauge's font in VISE's

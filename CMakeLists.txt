@@ -92,6 +92,7 @@ if(WIN32)
         src/plugin/plugin_main.cpp
         src/plugin/host_log.cpp
         src/plugin/game_prompt.cpp
+        src/plugin/gauge_draw.cpp
         src/plugin/gearbox_hook.cpp
         src/plugin/hud.cpp
         src/plugin/input_keyboard.cpp

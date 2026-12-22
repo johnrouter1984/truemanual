@@ -73,9 +73,10 @@ The clutch is off by default in this fork (`use_clutch = false`): LB and the - k
 Every key and button can be changed in the ini. Most changes to the ini apply while the game is running: VISE picks
 them up almost at once.
 
-**The gauge:** a rev counter beside the minimap with the gear and road speed (km/h, or mph in the ini). The gear
-number is green in manual, yellow with the clutch pressed in, and white in automatic. It shows only while you drive,
-and you can hide it.
+**The gauge:** a rev counter beside the minimap: a segmented band that fills with the revs and ends in a red zone, with
+the gear in a box and the road speed (km/h, or mph in the ini) in the middle. The gear's box is yellow in manual, green
+with the clutch pressed in, and white in automatic. It shows only while you drive, and you can hide it. To use another
+font, put it at `scripts\ManualTransmission\gauge-upright.ttf`.
 
 ## Requirements
 

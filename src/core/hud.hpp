@@ -1,6 +1,6 @@
-// The gauge's numbers, as pure functions: a rev counter in the style of
+// The gauge's numbers, as pure functions: a rev counter whose scale comes from
 // Manual-6's larp-gauge (ported from extras/larp-gauge by jackonick,
-// GPL-3.0-or-later). Drawing itself is in src/plugin/hud.cpp.
+// GPL-3.0-or-later). Drawing itself is in src/plugin/gauge_draw.cpp.
 #pragma once
 
 #include <cstdint>
@@ -11,9 +11,10 @@ namespace mt {
 // The gearbox update gives engine speeds in rad/s.
 inline constexpr float kRadPerSecToRpm = 9.5492966f;
 
-// The dial sweeps 255 degrees clockwise from 135 degrees left of straight up.
+// The dial sweeps 270 degrees clockwise from 135 degrees left of straight up,
+// open at the bottom.
 inline constexpr float kDialStartDeg = -135.0f;
-inline constexpr float kDialSweepDeg = 255.0f;
+inline constexpr float kDialSweepDeg = 270.0f;
 
 // The red zone starts at this share of the limiter.
 inline constexpr float kRedZoneShare = 0.88f;
@@ -32,12 +33,12 @@ DialScale dial_scale(float limiter_rpm);
 // A little under 0 and over 1 still show (-0.02 to 1.04), as larp-gauge.
 float dial_angle_deg(float share);
 
-// The gauge's box (larp-gauge's 1.22 x 1.08 dials) on a vw x vh screen, in
+// The gauge's box (one dial square) on a vw x vh screen, in
 // pixels: the dial is `size` px on a 1080p screen, scaled with the height; the
 // box's left edge at `x_pct` % of the width, its bottom edge at `y_pct` % of
 // the height, moved back onto the screen if it would leave it.
-inline constexpr float kGaugeBoxW = 1.22f;
-inline constexpr float kGaugeBoxH = 1.08f;
+inline constexpr float kGaugeBoxW = 1.0f;
+inline constexpr float kGaugeBoxH = 1.0f;
 struct GaugeBox {
     float left = 0.0f, top = 0.0f;
     float unit = 0.0f;  // the dial's size, px
