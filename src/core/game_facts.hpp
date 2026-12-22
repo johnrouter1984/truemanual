@@ -50,6 +50,10 @@ inline constexpr std::uint64_t kPlayerPedId = 0x6471F11FF69D8A77ull;  // () -> p
 inline constexpr std::uint64_t kIsPedSittingInAnyVehicle = 0x124601077D955A79ull;
 inline constexpr std::uint64_t kIsPedOnFoot = 0x4C80A64DFE011982ull;
 inline constexpr std::uint64_t kGetEntitySpeed = 0x5ACC207E04945AEFull;
+// VISE docs/natives-verified-1.0.2.1.md; a vector returns as two cells: x and y, then z.
+inline constexpr std::uint64_t kGetVehiclePedIsUsing = 0xE5D157829F6B52FEull;    // (ped, bool) -> vehicle (2 cells)
+inline constexpr std::uint64_t kGetEntityForwardVector = 0xA44F6468DBED263Full;  // (entity) -> vector
+inline constexpr std::uint64_t kGetEntitySpeedVector = 0x95BE623A0D24F67Eull;    // (entity, bool relative) -> vector
 inline constexpr std::uint64_t kIsScreenFadedOut = 0x20D007B80AB8D37Full;         // () -> bool
 inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull;  // () -> bool
 // GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV: dict key u64, texture hash u32, centre x, centre y, w, h (screen

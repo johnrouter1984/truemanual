@@ -9,11 +9,17 @@
 // - In reverse: the triggers swap (the game's LT backs up, its RT brakes while
 //   rolling backwards); stopped, on its own, the game gets no RT for LT (which
 //   would ask it to drive forwards).
+// - Rolling against the gear in (backwards in a forward gear after a slide, or
+//   forwards in reverse) the game reads the triggers by where the car rolls, so the
+//   brake alone goes to the one that brakes that way: its RT while rolling
+//   backwards, its LT while rolling forwards.
 // With the throttle pressed too, the brake always passes, stopped or not: both
 // triggers together are the game's burnout (the brake holds the car while the
 // wheels spin, for donuts and launches), never a change of direction.
 // Never the handbrake: it changes how the car drives.
 #pragma once
+
+#include <optional>
 
 namespace mt {
 
@@ -28,6 +34,7 @@ struct TriggersIn {
     float rt = 0.0f;       // the pad's, 0..1
     bool reverse = false;  // manual holds reverse
     bool stopped = false;  // the car is (nearly) stopped; false when its speed is unknown
+    int rolling = 0;       // 1 forwards, -1 backwards, 0 neither or unknown (rolling_from)
 };
 
 struct TriggersOut {
@@ -37,5 +44,16 @@ struct TriggersOut {
 };
 
 TriggersOut map_triggers(const TriggersIn& in);
+
+struct Vec3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+// The speed along the way the car faces (m/s, negative: backwards) from its facing
+// and velocity in the world; nullopt when they make no sense.
+std::optional<float> forward_speed(const Vec3& facing, const Vec3& velocity);
+
+// Which way the car rolls, from that speed and the last answer: beyond 1 m/s it
+// counts, and it stays until under 0.5, so it doesn't flicker. Sliding sideways: 0.
+int rolling_from(int was, float forward_speed);
 
 }  // namespace mt

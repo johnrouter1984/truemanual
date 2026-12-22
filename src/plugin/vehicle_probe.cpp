@@ -47,6 +47,39 @@ void read_ped_speed(std::uint64_t lo, std::uint64_t hi) {
     shared().road_speed_ms.store(now_ms(), std::memory_order_relaxed);
 }
 
+bool ask_vector(std::uint64_t hash, std::uint64_t lo, std::uint64_t hi, std::uint32_t args, Vec3& out) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = args;  // past the entity's two: false
+    c.args[0] = lo;
+    c.args[1] = hi;
+    if (!call(hash, c) || c.return_count < 2) return false;
+    const auto f = [](std::uint64_t bits) { return std::bit_cast<float>(static_cast<std::uint32_t>(bits)); };
+    out = {f(c.returns[0]), f(c.returns[0] >> 32), f(c.returns[1])};
+    return true;
+}
+
+// Reads which way the player's car rolls. A call that fails leaves the last answer,
+// which counts for a moment only.
+void read_rolling(std::uint64_t ped_lo, std::uint64_t ped_hi) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;  // the last false: not the last car once out of it
+    c.args[0] = ped_lo;
+    c.args[1] = ped_hi;
+    if (!call(native::kGetVehiclePedIsUsing, c) || c.return_count < 2) return;
+    const std::uint64_t lo = c.returns[0], hi = c.returns[1];
+    if (lo == 0 && hi == 0) return;
+    Vec3 facing, velocity;
+    if (!ask_vector(native::kGetEntityForwardVector, lo, hi, 2, facing) ||
+        !ask_vector(native::kGetEntitySpeedVector, lo, hi, 3, velocity))
+        return;
+    const auto v = forward_speed(facing, velocity);
+    if (!v) return;
+    SharedState& s = shared();
+    s.rolling.store(static_cast<std::int8_t>(rolling_from(s.rolling.load(std::memory_order_relaxed), *v)),
+                    std::memory_order_relaxed);
+    s.rolling_ms.store(now_ms(), std::memory_order_relaxed);
+}
+
 // A native with no arguments that returns a bool; false when the call fails.
 bool ask_flag(std::uint64_t hash, bool& out) {
     vise_native_ctx_v1 c{};
@@ -80,7 +113,9 @@ InVehicle probe() {
     if (!ask_about_ped(native::kIsPedSittingInAnyVehicle, lo, hi, sitting) ||
         !ask_about_ped(native::kIsPedOnFoot, lo, hi, on_foot))
         return InVehicle::Unknown;
-    return in_vehicle_from(sitting, on_foot);
+    const InVehicle in = in_vehicle_from(sitting, on_foot);
+    if (in == InVehicle::Yes) read_rolling(lo, hi);
+    return in;
 }
 
 void VISE_CALL tick(void* /*user*/, double /*dt*/) {

@@ -100,6 +100,8 @@ struct SharedState {
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), as last read; 0 until then
     std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
+    std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
+    std::atomic<std::uint64_t> rolling_ms{0};  // when that was last read successfully
     std::atomic<bool> screen_hidden{false};  // a loading screen is up or the screen is faded out
 
     // Event counters for the log (the script tick logs what changed).
@@ -113,6 +115,12 @@ struct SharedState {
     bool stopped(std::uint64_t now_ms) const {
         const std::uint64_t at = road_speed_ms.load(std::memory_order_relaxed);
         return at != 0 && now_ms >= at && now_ms - at < 1000 && road_speed.load() < kStoppedSpeed;
+    }
+
+    // Which way the car rolls, if read a moment ago (else 0: unknown).
+    int rolling_now(std::uint64_t now_ms) const {
+        const std::uint64_t at = rolling_ms.load(std::memory_order_relaxed);
+        return at != 0 && now_ms >= at && now_ms - at < 250 ? rolling.load(std::memory_order_relaxed) : 0;
     }
 
     bool driving(std::uint64_t now_ms) const {

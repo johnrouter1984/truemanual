@@ -75,3 +75,12 @@ TEST_CASE("the gauge stays hidden while the player has switched it off") {
     CHECK_FALSE(gauge_shown(true, false, false));
     CHECK(gauge_shown(true, false, true));
 }
+
+TEST_CASE("which way the car rolls counts only when read a moment ago") {
+    SharedState s;
+    s.rolling = -1;
+    CHECK(s.rolling_now(1000) == 0);  // never read
+    s.rolling_ms = 1000;
+    CHECK(s.rolling_now(1100) == -1);
+    CHECK(s.rolling_now(1250) == 0);
+}

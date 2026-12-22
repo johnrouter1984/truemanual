@@ -111,7 +111,8 @@ std::int16_t axis_detour(void* gamepad, int axis) {
         g_axis_original(gamepad, axis == kSdlAxisRightTrigger ? kSdlAxisLeftTrigger : kSdlAxisRightTrigger);
     const float lt = trigger_share(axis == kSdlAxisLeftTrigger ? v : other);
     const float rt = trigger_share(axis == kSdlAxisRightTrigger ? v : other);
-    const TriggersOut o = map_triggers({lt, rt, s.reverse_held.load(std::memory_order_relaxed), s.stopped(now)});
+    const TriggersOut o = map_triggers({lt, rt, s.reverse_held.load(std::memory_order_relaxed), s.stopped(now),
+                                        s.rolling_now(now)});
     s.game_lt.store(o.lt);
     s.game_rt.store(o.rt);
     return trigger_value(axis == kSdlAxisLeftTrigger ? o.lt : o.rt);
