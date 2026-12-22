@@ -84,3 +84,22 @@ TEST_CASE("which way the car rolls counts only when read a moment ago") {
     CHECK(s.rolling_now(1100) == -1);
     CHECK(s.rolling_now(1250) == 0);
 }
+
+TEST_CASE("the brake holds the car only in manual, driving, with a fresh pad and speed") {
+    SharedState s;
+    s.manual = true;
+    s.player = 0x1000;
+    s.player_seen_ms = s.pad_lt_ms = s.road_speed_ms = 1000;
+    s.pad_lt.store(0.9f);
+    CHECK(s.wants_hold(1100));
+    CHECK(s.wants_hold(998));  // stamped by another thread just after
+    CHECK_FALSE(s.wants_hold(2000));  // nothing read for a while (pad unplugged)
+    s.pad_lt_ms = 400;
+    CHECK_FALSE(s.wants_hold(1100));
+    s.pad_lt_ms = 1000;
+    s.rt.store(0.5f);
+    CHECK_FALSE(s.wants_hold(1100));
+    s.rt.store(0.0f);
+    s.manual = false;
+    CHECK_FALSE(s.wants_hold(1100));
+}

@@ -66,3 +66,33 @@ TEST_CASE("which way the car rolls doesn't flicker near a standstill") {
     CHECK(rolling_from(-1, -0.4f) == 0);
     CHECK(rolling_from(1, -5.0f) == -1);
 }
+
+TEST_CASE("the car is held still for the brake alone, nearly stopped, and let go for the throttle") {
+    CHECK(hold_brake(false, 0.8f, 0.0f, 0.9f));
+    CHECK_FALSE(hold_brake(false, 0.8f, 0.0f, 1.1f));
+    CHECK(hold_brake(true, 0.8f, 0.0f, 1.5f));        // a little push: still held
+    CHECK_FALSE(hold_brake(true, 0.8f, 0.0f, 2.1f));  // running off: the game's brake again
+    CHECK_FALSE(hold_brake(true, 0.0f, 0.0f, 0.0f));
+    CHECK_FALSE(hold_brake(true, 1.0f, 1.0f, 0.0f));  // donuts, pulling away
+}
+
+TEST_CASE("holding: down to a full stop, either way, and no flicker against a creeping engine") {
+    CHECK(hold_speed(0.05f, 0.016f) == 0.0f);
+    CHECK(hold_speed(-0.05f, 0.016f) == 0.0f);
+    CHECK(hold_speed(1.0f, 0.05f) == doctest::Approx(0.6f));
+    CHECK(hold_speed(-1.0f, 0.05f) == doctest::Approx(-0.6f));
+    CHECK(hold_speed(1.0f, 0.0f) < 1.0f);  // no frame time: still slows
+    // Rolling at 3 m/s, the game's brake then the hold, pushed at 3 m/s2 all along (a steep hill).
+    float v = 3.0f;
+    bool held = false;
+    int changes = 0;
+    for (int i = 0; i < 300; ++i) {
+        v += 3.0f * 0.016f;
+        const bool now = hold_brake(held, 1.0f, 0.0f, std::fabs(v));
+        changes += now != held;
+        held = now;
+        v = held ? hold_speed(v, 0.016f) : v - 8.0f * 0.016f;
+    }
+    CHECK(changes == 1);
+    CHECK(v == 0.0f);
+}

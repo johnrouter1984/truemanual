@@ -90,6 +90,7 @@ struct SharedState {
 
     // Input thread → input thread and the log (reverse_gear's trigger mapping).
     AtomicFloat pad_lt;                    // the pad's LT 0..1, also for keeping the player's car while braking
+    std::atomic<std::uint64_t> pad_lt_ms{0};  // when it was last read
     AtomicFloat game_lt, game_rt;          // what the game got, for the log
     std::atomic<std::uint32_t> axis_reads{0};  // trigger reads by the game, for the log
     std::atomic<std::int32_t> gear{0};             // the player's driver gear (-1 R, 0 N, 1..), for the HUD
@@ -102,6 +103,7 @@ struct SharedState {
     std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
     std::atomic<std::uint64_t> rolling_ms{0};  // when that was last read successfully
+    std::atomic<bool> brake_hold{false};       // the plugin holds the car still for the brake (hold_brake)
     std::atomic<bool> screen_hidden{false};  // a loading screen is up or the screen is faded out
 
     // Event counters for the log (the script tick logs what changed).
@@ -115,6 +117,17 @@ struct SharedState {
     bool stopped(std::uint64_t now_ms) const {
         const std::uint64_t at = road_speed_ms.load(std::memory_order_relaxed);
         return at != 0 && now_ms >= at && now_ms - at < 1000 && road_speed.load() < kStoppedSpeed;
+    }
+
+    // Whether to hold the car still for the brake now: manual, the pad and the speed read a moment ago.
+    bool wants_hold(std::uint64_t now_ms) const {
+        now_ms += 10;  // other threads may have stamped theirs just after `now_ms` was taken
+        const auto fresh = [&](const std::atomic<std::uint64_t>& at) {
+            const std::uint64_t t = at.load(std::memory_order_relaxed);
+            return t != 0 && now_ms >= t && now_ms - t < 500;
+        };
+        return manual.load(std::memory_order_relaxed) && driving(now_ms) && fresh(pad_lt_ms) && fresh(road_speed_ms) &&
+               hold_brake(brake_hold.load(std::memory_order_relaxed), pad_lt.load(), rt.load(), road_speed.load());
     }
 
     // Which way the car rolls, if read a moment ago (else 0: unknown).

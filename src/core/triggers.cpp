@@ -24,6 +24,15 @@ TriggersOut map_triggers(const TriggersIn& in) {
     return out;
 }
 
+bool hold_brake(bool was, float lt, float rt, float speed) {
+    return lt > kBrakePressed && !(rt > kThrottlePressed) && speed < (was ? 2.0f * kStoppedSpeed : kStoppedSpeed);
+}
+
+float hold_speed(float v, float dt) {
+    const float step = 8.0f * (dt > 0.0f && dt < 0.1f ? dt : 0.016f);
+    return std::fabs(v) <= step ? 0.0f : v - std::copysign(step, v);
+}
+
 std::optional<float> forward_speed(const Vec3& facing, const Vec3& velocity) {
     const float length = std::sqrt(facing.x * facing.x + facing.y * facing.y + facing.z * facing.z);
     if (!(length > 0.5f && length < 2.0f)) return std::nullopt;  // it is a unit vector

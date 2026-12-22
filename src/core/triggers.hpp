@@ -16,6 +16,8 @@
 // With the throttle pressed too, the brake always passes, stopped or not: both
 // triggers together are the game's burnout (the brake holds the car while the
 // wheels spin, for donuts and launches), never a change of direction.
+// Stopped with the brake alone, the game gets no brake, so the plugin holds the car
+// itself (hold_brake): else it would creep, brake, creep, ... in gear or on a hill.
 // Never the handbrake: it changes how the car drives.
 #pragma once
 
@@ -44,6 +46,15 @@ struct TriggersOut {
 };
 
 TriggersOut map_triggers(const TriggersIn& in);
+
+// Whether the plugin holds the car still for the brake: LT alone, the car (nearly)
+// stopped. Once held it stays so to twice that speed; faster (the hold isn't
+// working, or a shove), the game's own brake has it again. `was`: the last answer.
+bool hold_brake(bool was, float lt, float rt, float speed);
+
+// One step of that hold: the speed along the car to set, from the one it has,
+// slowing at 8 m/s2 to a full stop.
+float hold_speed(float forward_speed, float dt_seconds);
 
 struct Vec3 {
     float x = 0.0f, y = 0.0f, z = 0.0f;

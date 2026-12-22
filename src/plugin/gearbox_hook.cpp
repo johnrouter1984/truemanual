@@ -90,11 +90,11 @@ bool observe(std::uintptr_t key, float throttle, float rt, bool cut, std::uint64
     return player;
 }
 
-// After the update: the clutch held, or neutral, takes the torque off the wheels
+// After the update: the clutch held, neutral, or the car held still for the brake takes the torque off the wheels
 // for the rest of this step (the drivetrain after the update reads the drive state).
 void clutch_after(void* gearbox, std::uintptr_t key) {
     SharedState& s = shared();
-    if (!(s.clutch.load(kRelaxed) || s.neutral_held.load(kRelaxed)) || s.player.load(kRelaxed) != key) return;
+    if (!(s.clutch.load(kRelaxed) || s.neutral_held.load(kRelaxed) || s.brake_hold.load(kRelaxed)) || s.player.load(kRelaxed) != key) return;
     const auto own = field<std::int32_t>(gearbox, gb::kDriveState);
     if (!clutch_may_replace(own)) return;
     g_saved_drive.store(own, kRelaxed);
@@ -245,7 +245,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const float speed = g_reading.speed.load();
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
             "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d reverse=%d pad_lt=%.2f game_lt=%.2f game_rt=%.2f "
-            "stopped=%d rolling=%d trigger_reads=%u",
+            "stopped=%d rolling=%d hold=%d trigger_reads=%u",
             static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
@@ -259,7 +259,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
             static_cast<int>(s.vehicle()), static_cast<int>(s.reverse_held.load(kRelaxed)),
             static_cast<double>(s.pad_lt.load()), static_cast<double>(s.game_lt.load()),
             static_cast<double>(s.game_rt.load()),
-            static_cast<int>(s.stopped(now_ms())), s.rolling_now(now_ms()), s.axis_reads.exchange(0, kRelaxed));
+            static_cast<int>(s.stopped(now_ms())), s.rolling_now(now_ms()), static_cast<int>(s.brake_hold.load(kRelaxed)), s.axis_reads.exchange(0, kRelaxed));
 }
 
 }  // namespace

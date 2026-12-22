@@ -58,26 +58,70 @@ bool ask_vector(std::uint64_t hash, std::uint64_t lo, std::uint64_t hi, std::uin
     return true;
 }
 
-// Reads which way the player's car rolls. A call that fails leaves the last answer,
-// which counts for a moment only.
-void read_rolling(std::uint64_t ped_lo, std::uint64_t ped_hi) {
+// The car held still for the brake, its brake lights lit (0, 0: none).
+struct Handle {
+    std::uint64_t lo = 0, hi = 0;
+    bool operator==(const Handle&) const = default;
+} g_held;
+
+void set_brake_lights(const Handle& car, bool on) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    c.args[2] = on ? 1 : 0;
+    call(native::kSetVehicleBrakeLights, c);
+}
+
+void let_go() {
+    shared().brake_hold.store(false, std::memory_order_relaxed);
+    if (g_held == Handle{}) return;
+    set_brake_lights(g_held, false);
+    g_held = {};
+}
+
+// The brake alone with the car nearly stopped: bring it to a stop and hold it there
+// (core/triggers.hpp). The lights too: the game sees no brake then.
+void hold_still(const Handle& car, float forward, float dt) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 4;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    c.args[2] = std::bit_cast<std::uint32_t>(hold_speed(forward, dt));
+    c.args[3] = 0;
+    if (!call(native::kSetVehicleForwardSpeed, c)) return let_go();
+    if (!(g_held == car)) {
+        let_go();
+        g_held = car;
+        set_brake_lights(car, true);
+    }
+    shared().brake_hold.store(true, std::memory_order_relaxed);
+}
+
+// Reads which way the player's car rolls, and holds it still when the brake asks. A
+// call that fails leaves the last direction, which counts for a moment only.
+// Whether the car is held.
+bool roll_and_hold(std::uint64_t ped_lo, std::uint64_t ped_hi, float dt) {
     vise_native_ctx_v1 c{};
     c.arg_count = 3;  // the last false: not the last car once out of it
     c.args[0] = ped_lo;
     c.args[1] = ped_hi;
-    if (!call(native::kGetVehiclePedIsUsing, c) || c.return_count < 2) return;
+    if (!call(native::kGetVehiclePedIsUsing, c) || c.return_count < 2) return false;
     const std::uint64_t lo = c.returns[0], hi = c.returns[1];
-    if (lo == 0 && hi == 0) return;
+    if (lo == 0 && hi == 0) return false;
     Vec3 facing, velocity;
     if (!ask_vector(native::kGetEntityForwardVector, lo, hi, 2, facing) ||
         !ask_vector(native::kGetEntitySpeedVector, lo, hi, 3, velocity))
-        return;
+        return false;
     const auto v = forward_speed(facing, velocity);
-    if (!v) return;
+    if (!v) return false;
     SharedState& s = shared();
     s.rolling.store(static_cast<std::int8_t>(rolling_from(s.rolling.load(std::memory_order_relaxed), *v)),
                     std::memory_order_relaxed);
     s.rolling_ms.store(now_ms(), std::memory_order_relaxed);
+    if (!config().reverse_gear || !s.wants_hold(now_ms())) return false;
+    hold_still({lo, hi}, *v, dt);
+    return s.brake_hold.load(std::memory_order_relaxed);
 }
 
 // A native with no arguments that returns a bool; false when the call fails.
@@ -103,7 +147,7 @@ bool screen_hidden() {
     return (l && loading) || (f && faded);
 }
 
-InVehicle probe() {
+InVehicle probe(float dt, bool& held) {
     vise_native_ctx_v1 c{};
     if (!call(native::kPlayerPedId, c) || c.return_count < 2) return InVehicle::Unknown;
     const std::uint64_t lo = c.returns[0], hi = c.returns[1];
@@ -114,11 +158,11 @@ InVehicle probe() {
         !ask_about_ped(native::kIsPedOnFoot, lo, hi, on_foot))
         return InVehicle::Unknown;
     const InVehicle in = in_vehicle_from(sitting, on_foot);
-    if (in == InVehicle::Yes) read_rolling(lo, hi);
+    if (in == InVehicle::Yes) held = roll_and_hold(lo, hi, dt);
     return in;
 }
 
-void VISE_CALL tick(void* /*user*/, double /*dt*/) {
+void VISE_CALL tick(void* /*user*/, double dt) {
     if (!g_natives_live) {
         // The script thread hook may come up after init: wait for it.
         int32_t live = 0;
@@ -133,7 +177,9 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
         if (config().log) MT_INFO("screen hidden (loading or faded out): %s", hidden ? "yes" : "no");
         g_last_hidden = hidden;
     }
-    const InVehicle now = probe();
+    bool held = false;
+    const InVehicle now = probe(static_cast<float>(dt), held);
+    if (!held) let_go();
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
     if (now != g_last) {
         if (config().log)
@@ -168,6 +214,8 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = {};
     g_host = nullptr;
+    g_held = {};
+    shared().brake_hold.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
     shared().screen_hidden.store(false, std::memory_order_relaxed);
 }
