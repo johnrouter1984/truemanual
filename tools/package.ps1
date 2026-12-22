@@ -16,6 +16,7 @@ Copy-Item (Join-Path $build "$PluginName.asi") $plugins
 Copy-Item (Join-Path $ProjectRoot "config\$PluginName.ini") $plugins
 Copy-Item (Join-Path $ProjectRoot 'LICENSE') (Join-Path $docs 'LICENSE.txt')
 Copy-Item (Join-Path $ProjectRoot 'CREDITS.md') $docs
+Copy-Item (Join-Path $ProjectRoot 'licenses\RobotoCondensed-OFL.txt') $docs
 Copy-Item (Join-Path $ProjectRoot 'README.md') $docs
 # MinHook is linked into the .asi; its BSD-2-Clause licence asks for its notice beside the binary.
 $minhookLicense = Join-Path $ProjectRoot 'build\msvc\_deps\minhook-src\LICENSE.txt'

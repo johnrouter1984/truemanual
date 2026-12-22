@@ -33,12 +33,12 @@ TEST_CASE("the dial survives nonsense limiters") {
     CHECK(dial_scale(std::numeric_limits<float>::quiet_NaN()).top_k == d.top_k);
 }
 
-TEST_CASE("dial angles: 270 degrees clockwise from -135, a little past either end") {
+TEST_CASE("dial angles: 225 degrees clockwise from -135, a little past either end") {
     CHECK(dial_angle_deg(0.0f) == doctest::Approx(-135.0f));
-    CHECK(dial_angle_deg(1.0f) == doctest::Approx(135.0f));
-    CHECK(dial_angle_deg(0.5f) == doctest::Approx(0.0f));
-    CHECK(dial_angle_deg(-1.0f) == doctest::Approx(-135.0f - 270.0f * 0.02f));
-    CHECK(dial_angle_deg(5.0f) == doctest::Approx(-135.0f + 270.0f * 1.04f));
+    CHECK(dial_angle_deg(1.0f) == doctest::Approx(90.0f));
+    CHECK(dial_angle_deg(0.6f) == doctest::Approx(0.0f));
+    CHECK(dial_angle_deg(-1.0f) == doctest::Approx(-135.0f - 225.0f * 0.02f));
+    CHECK(dial_angle_deg(5.0f) == doctest::Approx(-135.0f + 225.0f * 1.04f));
     CHECK(dial_angle_deg(std::numeric_limits<float>::quiet_NaN()) == doctest::Approx(-135.0f));
 }
 

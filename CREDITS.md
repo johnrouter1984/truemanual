@@ -11,6 +11,9 @@
   runner's SDL3.dll ([D3](docs/decisions/0003-input-path.md) path B). Pinned to `v1.3.4`
   (`c3fcafdc10146beb5919319d0683e44e3c30d537`). BSD-2 asks for its copyright notice and license to ship with
   the binary: the release zip must include it.
+- **Roboto Condensed** by the **Roboto Project Authors**: https://github.com/googlefonts/roboto-classic (SIL Open
+  Font License 1.1, [licenses/RobotoCondensed-OFL.txt](licenses/RobotoCondensed-OFL.txt)). The gauge's lettering:
+  three weights, cut down to the characters shown, inside the plugin (`tools/make_gauge_fonts.py`).
 - **doctest** (MIT), unit tests only, not shipped.
 
 This project is a port of Manual-6. If you share it, keep this file and the GPL license with it.

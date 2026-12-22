@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "core/font_metrics.hpp"
 #include "core/hud.hpp"
 #include "plugin/gauge_draw.hpp"
+#include "plugin/gauge_fonts.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_ui_bridge.hpp"
@@ -46,25 +48,33 @@ std::wstring g_ini;
 FILETIME g_ini_written{};
 double g_since_check = 0;
 
-// The gauge's font, copied from Windows into VISE's scripts folder (VISE loads
-// fonts only from there), rasterised at kFontPx and drawn scaled down:
-// Bahnschrift (Windows 10 and later), an upright road-sign face, else Segoe UI
-// Bold. A file already there is kept, so a player may put another font in its
-// place. (Not gauge.ttf: up to 1.1 that was an italic, left by the old gauge.)
-// Without it, ImGui's own small font, scaled up.
-constexpr std::string_view kFontRelative = "ManualTransmission/gauge-upright.ttf";
-constexpr std::array<const wchar_t*, 2> kFontSources = {L"bahnschrift.ttf", L"segoeuib.ttf"};
-constexpr float kFontPx = 96.0f;
+// The gauge's fonts, written from the plugin into VISE's scripts folder (VISE
+// loads fonts only from there). A file already there is kept, so a player may put
+// another font in its place. Without them, ImGui's own small font, scaled up.
+struct FontFile {
+    const char* relative;
+    std::string_view bytes;
+    std::optional<FontMetrics> metrics{};  // the font's ink; set at install, before the overlay draws
+    bool ready = false;                    // the file is in place
+    std::uint32_t id = 0;                  // overlay thread only
+};
+template <std::size_t N>
+std::string_view bytes_of(const unsigned char (&a)[N]) {
+    return {reinterpret_cast<const char*>(a), N};
+}
+FontFile g_gear_font{"ManualTransmission/gauge-gear.ttf", bytes_of(kGearFont)};
+FontFile g_speed_font{"ManualTransmission/gauge-speed.ttf", bytes_of(kSpeedFont)};
+FontFile g_unit_font{"ManualTransmission/gauge-unit.ttf", bytes_of(kUnitFont)};
+constexpr std::array<FontFile*, 3> kFonts = {&g_gear_font, &g_speed_font, &g_unit_font};
 ViseUiBridge g_bridge{};
-bool g_font_ready = false;      // the bridge is there and the font file is in place
-bool g_font_asked = false;      // overlay thread only
-std::uint32_t g_font = 0;       // overlay thread only
-std::optional<FontMetrics> g_metrics;  // the font's ink; set at install, before the overlay draws
+bool g_bridge_ready = false;    // the bridge is there
+bool g_fonts_asked = false;     // overlay thread only
 AtomicFloat g_view_w, g_view_h;  // the screen, as the overlay last saw it
 
-// What the needle and the speed show, eased toward the readings (overlay thread only).
+// What the line and the speed show, eased toward the readings (overlay thread only).
 float g_rpm_shown = std::numeric_limits<float>::quiet_NaN();
 float g_speed_shown = std::numeric_limits<float>::quiet_NaN();
+GaugeMotion g_motion;
 std::chrono::steady_clock::time_point g_last_frame{};
 
 void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
@@ -80,12 +90,6 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     const float dt = std::chrono::duration<float>(now - g_last_frame).count();
     g_last_frame = now;
 
-    if (g_font_ready && !g_font_asked) {
-        g_font_asked = true;  // once: VISE builds it for a later frame
-        g_font = g_bridge.load_font(g_bridge.ctx, kFontRelative.data(), kFontPx);
-        if (g_font == 0) MT_WARN("hud: VISE wouldn't load %s; using its own font", kFontRelative.data());
-    }
-
     const SharedState& s = shared();
     const bool hidden = s.screen_hidden.load(kRelaxed);
 
@@ -93,6 +97,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     // pauses (menus), so this also hides the gauge there.
     if (!gauge_shown(s.driving(now_ms()), hidden, s.gauge_on.load(kRelaxed))) {
         g_rpm_shown = g_speed_shown = std::numeric_limits<float>::quiet_NaN();
+        g_motion = {};
         return;
     }
 
@@ -105,18 +110,29 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     g_speed_shown = ease_toward(g_speed_shown, speed, dt, 10.0f);
 
     const bool manual = s.input_ready.load(kRelaxed) && s.manual.load(kRelaxed);
-    const GearBoxColor color = !manual                    ? GearBoxColor::Automatic
-                               : s.clutch.load(kRelaxed) ? GearBoxColor::Clutch
-                                                         : GearBoxColor::Manual;
-    const std::string_view units = unit_of_speed == SpeedUnit::Mph ? "MPH" : "KM/H";
+    const GearColor color = !manual                    ? GearColor::Automatic
+                            : s.clutch.load(kRelaxed) ? GearColor::Clutch
+                                                      : GearColor::Manual;
+    const std::string_view units = unit_of_speed == SpeedUnit::Mph ? "mph" : "km/h";
 
     const GaugeBox box = gauge_box(vw, vh, g_live.size.load(), g_live.x.load(), g_live.y.load());
     if (!(box.unit > 0.0f)) return;
 
-    const bool font = g_font != 0 && g_bridge.push_font(g_bridge.ctx, g_font) != 0;
-    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color,
-                       font && g_metrics ? &*g_metrics : nullptr});
-    if (font) g_bridge.pop_font(g_bridge.ctx);
+    if (g_bridge_ready && !g_fonts_asked) {
+        g_fonts_asked = true;  // once, at the size they are drawn now: VISE builds them for a later frame
+        const GaugeFontSizes px = gauge_font_sizes(box.unit);
+        const auto load = [](FontFile& f, float size) {
+            if (f.ready) f.id = g_bridge.load_font(g_bridge.ctx, f.relative, size);
+            if (f.id == 0) MT_WARN("hud: VISE wouldn't load %s; using its own font", f.relative);
+        };
+        load(g_gear_font, px.gear);
+        load(g_speed_font, px.speed);
+        load(g_unit_font, px.unit);
+    }
+    const auto font = [](const FontFile& f) { return GaugeFont{f.id, f.metrics ? &*f.metrics : nullptr}; };
+    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color},
+               {g_bridge_ready ? &g_bridge : nullptr, font(g_gear_font), font(g_speed_font), font(g_unit_font)}, g_motion,
+               dt);
 }
 
 bool ini_written(FILETIME& out) {
@@ -147,29 +163,37 @@ void VISE_CALL ini_watch(void* /*user*/, double dt) {
             static_cast<double>(r.config.prompt_x), static_cast<double>(r.config.prompt_y));
 }
 
-// Copies the gauge's font to scripts\ManualTransmission\gauge-upright.ttf unless
-// a file is already there. False: the font isn't there.
-bool place_font(const std::filesystem::path& scripts) {
+// Puts one of the gauge's fonts in VISE's scripts folder, unless a file is
+// already there, and reads its shapes.
+void place_font(const std::filesystem::path& scripts, FontFile& f) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path target = scripts / fs::path(kFontRelative);
-    if (fs::exists(target, ec)) return true;
-    fs::create_directories(target.parent_path(), ec);
-    wchar_t windir[MAX_PATH]{};
-    const UINT n = GetWindowsDirectoryW(windir, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) {
-        for (const wchar_t* name : kFontSources) {
-            ec.clear();
-            if (fs::copy_file(fs::path(std::wstring_view(windir, n)) / L"Fonts" / name, target, ec)) return true;
-        }
+    const fs::path target = scripts / fs::path(f.relative);
+    f.ready = fs::exists(target, ec);
+    if (!f.ready) {
+        fs::create_directories(target.parent_path(), ec);
+        // Under another name first, so a write cut short never leaves half a font.
+        fs::path part = target;
+        part += L".part";
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write(f.bytes.data(), static_cast<std::streamsize>(f.bytes.size()));
+        out.close();
+        ec.clear();
+        if (out) fs::rename(part, target, ec);
+        f.ready = out && !ec;
     }
-    MT_INFO("hud: couldn't copy the gauge's font; using VISE's own");
-    return false;
+    if (!f.ready) {
+        MT_INFO("hud: couldn't write %s; using VISE's own font", f.relative);
+        return;
+    }
+    const auto file = read_text_file(target.wstring());
+    f.metrics = file ? read_font_metrics(*file) : std::nullopt;
+    if (!f.metrics) MT_INFO("hud: couldn't read the shapes in %s; its text is placed by estimate", f.relative);
 }
 
-// Takes the UI bridge for loading fonts and puts the gauge's font in VISE's
-// scripts folder. False: no bridge or no font, VISE's own font.
-bool prepare_font(const std::wstring& plugins_dir) {
+// Takes the UI bridge for loading fonts and puts the gauge's fonts in VISE's
+// scripts folder. False: no bridge, VISE's own font.
+bool prepare_fonts(const std::wstring& plugins_dir) {
     namespace fs = std::filesystem;
     const HMODULE core = GetModuleHandleW(L"vise_core.dll");
     const auto get = core ? reinterpret_cast<GetUiBridgeFn>(GetProcAddress(core, "vise_core_get_ui_bridge")) : nullptr;
@@ -183,11 +207,7 @@ bool prepare_font(const std::wstring& plugins_dir) {
         MT_INFO("hud: VISE's UI bridge has no fonts; using VISE's own font");
         return false;
     }
-    const fs::path scripts = fs::path(plugins_dir).parent_path() / L"scripts";
-    if (!place_font(scripts)) return false;
-    const auto file = read_text_file((scripts / fs::path(kFontRelative)).wstring());
-    g_metrics = file ? read_font_metrics(*file) : std::nullopt;
-    if (!g_metrics) MT_INFO("hud: couldn't read the shapes in %s; digits are placed by estimate", kFontRelative.data());
+    for (FontFile* f : kFonts) place_font(fs::path(plugins_dir).parent_path() / L"scripts", *f);
     g_bridge = b;
     return true;
 }
@@ -204,10 +224,10 @@ void hud_install(const vise_host_api_v1* host, bool overlay_draw, const std::wst
         MT_INFO("hud: VISE offers no overlay_draw (enable_overlay = false in vise.ini?); no gauge");
         return;
     }
-    g_font_ready = prepare_font(std::filesystem::path(ini_path).parent_path().wstring());
+    g_bridge_ready = prepare_fonts(std::filesystem::path(ini_path).parent_path().wstring());
     g_live.set(config());
-    g_font_asked = false;
-    g_font = 0;
+    g_fonts_asked = false;
+    for (FontFile* f : kFonts) f->id = 0;
     g_last_frame = std::chrono::steady_clock::now();
     if (const vise_status_t st = host->register_hud(host->ctx, &draw, nullptr, &g_hud); st != VISE_OK) {
         MT_WARN("hud: register_hud failed (%s); no gauge", vise_status_name(st));
@@ -235,7 +255,7 @@ void hud_shutdown(const vise_host_api_v1* host) {
     g_watch = {};
     if (vise_handle_valid(g_hud) && host->unregister_hud != nullptr) host->unregister_hud(host->ctx, g_hud);
     g_hud = {};
-    g_font_ready = false;
+    g_bridge_ready = false;
 }
 
 }  // namespace mt::plugin

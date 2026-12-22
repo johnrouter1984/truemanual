@@ -1,7 +1,6 @@
-// The gauge (Phase 4): a rev counter in the style of Manual-6's larp-gauge,
-// drawn with VISE's register_hud beside the minimap while the player drives:
-// ticks every 200 rpm, a red zone, an eased needle, the gear in a ring (green
-// in manual, yellow with the clutch, white in automatic) and the speed. Needs
+// The gauge (Phase 4), drawn with VISE's register_hud beside the minimap while
+// the player drives: the revs as a line around a dial with a red zone, the gear
+// (white in manual, green with the clutch, dimmed in automatic) and the speed. Needs
 // VISE's overlay ("overlay_draw"); without it, one log line and nothing is
 // drawn. The draw callback runs on the overlay render thread: it reads
 // SharedState's atomics only and never calls the game.

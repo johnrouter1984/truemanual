@@ -11,16 +11,16 @@ namespace mt {
 // The gearbox update gives engine speeds in rad/s.
 inline constexpr float kRadPerSecToRpm = 9.5492966f;
 
-// The dial sweeps 270 degrees clockwise from 135 degrees left of straight up,
-// open at the bottom.
+// The dial sweeps 225 degrees clockwise, from 135 degrees left of straight up to
+// level on the right: open at the bottom right.
 inline constexpr float kDialStartDeg = -135.0f;
-inline constexpr float kDialSweepDeg = 270.0f;
+inline constexpr float kDialSweepDeg = 225.0f;
 
 // The red zone starts at this share of the limiter.
 inline constexpr float kRedZoneShare = 0.88f;
 
 struct DialScale {
-    std::int32_t top_k = 7;  // the dial's top, thousands of rpm (numerals 0..top_k)
+    std::int32_t top_k = 7;  // the dial's top, thousands of rpm
     float red_from = 0.75f;  // the red zone's start, as a share of the dial's top
 };
 
@@ -33,12 +33,12 @@ DialScale dial_scale(float limiter_rpm);
 // A little under 0 and over 1 still show (-0.02 to 1.04), as larp-gauge.
 float dial_angle_deg(float share);
 
-// The gauge's box (one dial square) on a vw x vh screen, in
+// The gauge's box (the dial, down to where its line starts) on a vw x vh screen, in
 // pixels: the dial is `size` px on a 1080p screen, scaled with the height; the
 // box's left edge at `x_pct` % of the width, its bottom edge at `y_pct` % of
 // the height, moved back onto the screen if it would leave it.
 inline constexpr float kGaugeBoxW = 1.0f;
-inline constexpr float kGaugeBoxH = 1.0f;
+inline constexpr float kGaugeBoxH = 0.855f;
 struct GaugeBox {
     float left = 0.0f, top = 0.0f;
     float unit = 0.0f;  // the dial's size, px

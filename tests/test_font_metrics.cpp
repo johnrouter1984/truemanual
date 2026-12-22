@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "core/font_metrics.hpp"
+#include "core/hud.hpp"
+#include "plugin/gauge_fonts.hpp"
 
 using namespace mt;
 
@@ -67,4 +69,28 @@ TEST_CASE("a cut-off or foreign file is refused, never read past its end") {
     const std::string f = tiny_font();
     for (std::size_t n = 0; n < f.size(); ++n) CHECK_FALSE(read_font_metrics(std::string_view(f).substr(0, n)));
     CHECK_FALSE(read_font_metrics("OTTO not a TrueType font at all, but long enough to look at"));
+}
+
+TEST_CASE("the gauge's own fonts have every character it shows") {
+    const auto read = [](const unsigned char* data, std::size_t size) {
+        return read_font_metrics(std::string_view(reinterpret_cast<const char*>(data), size));
+    };
+    const auto has = [](const FontMetrics& m, std::string_view s) {
+        for (const char c : s) {
+            CAPTURE(c);
+            CHECK(m.glyphs[static_cast<unsigned char>(c)].known);
+        }
+    };
+    const auto gear = read(plugin::kGearFont, sizeof(plugin::kGearFont));
+    const auto speed = read(plugin::kSpeedFont, sizeof(plugin::kSpeedFont));
+    const auto unit = read(plugin::kUnitFont, sizeof(plugin::kUnitFont));
+    REQUIRE(gear.has_value());
+    REQUIRE(speed.has_value());
+    REQUIRE(unit.has_value());
+    for (int g = -2; g <= 21; ++g) has(*gear, gear_label(g));
+    has(*speed, "0123456789");
+    has(*unit, "01mphkm/h");  // 0 and 1: what the text is measured by
+    // The digits of the speed are all as wide, so it doesn't twitch as they change.
+    for (char c = '1'; c <= '9'; ++c)
+        CHECK(speed->glyphs[static_cast<unsigned char>(c)].advance == speed->glyphs['0'].advance);
 }
