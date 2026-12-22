@@ -98,6 +98,41 @@ void hold_still(const Handle& car, float forward, float dt) {
     shared().brake_hold.store(true, std::memory_order_relaxed);
 }
 
+// Whether the vehicle is a car, motorbike or quad: LT means something else in a plane or boat.
+bool has_pedals(const Handle& car) {
+    static std::uint64_t model = 0;
+    static bool answer = false;
+    vise_native_ctx_v1 c{};
+    c.arg_count = 2;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    if (!call(native::kGetEntityModel, c) || c.return_count < 1 || c.returns[0] == 0) return false;
+    if (c.returns[0] == model) return answer;
+    const std::uint64_t asked = c.returns[0];
+    bool any = false;
+    for (const std::uint64_t kind : {native::kIsThisModelACar, native::kIsThisModelABike, native::kIsThisModelAQuadbike}) {
+        vise_native_ctx_v1 k{};
+        k.arg_count = 1;
+        k.args[0] = asked;
+        if (!call(kind, k) || k.return_count < 1) return false;  // asked again next time
+        any = any || (k.returns[0] & 0xFF) != 0;
+    }
+    model = asked;
+    answer = any;
+    if (config().log) MT_INFO("vehicle model %llx: %s", static_cast<unsigned long long>(asked), any ? "car or bike" : "other");
+    return any;
+}
+
+// Whether the player sits in the vehicle's driver's seat.
+bool in_drivers_seat(const Handle& car, const Handle& ped) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    c.args[2] = static_cast<std::uint32_t>(-1);
+    return call(native::kGetPedInVehicleSeat, c) && c.return_count >= 2 && Handle{c.returns[0], c.returns[1]} == ped;
+}
+
 // Reads which way the player's car rolls, and holds it still when the brake asks. A
 // call that fails leaves the last direction, which counts for a moment only.
 // Whether the car is held.
@@ -109,6 +144,8 @@ bool roll_and_hold(std::uint64_t ped_lo, std::uint64_t ped_hi, float dt) {
     if (!call(native::kGetVehiclePedIsUsing, c) || c.return_count < 2) return false;
     const std::uint64_t lo = c.returns[0], hi = c.returns[1];
     if (lo == 0 && hi == 0) return false;
+    if (in_drivers_seat({lo, hi}, {ped_lo, ped_hi}) && has_pedals({lo, hi}))
+        shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
     Vec3 facing, velocity;
     if (!ask_vector(native::kGetEntityForwardVector, lo, hi, 2, facing) ||
         !ask_vector(native::kGetEntitySpeedVector, lo, hi, 3, velocity))

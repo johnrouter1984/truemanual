@@ -103,3 +103,29 @@ TEST_CASE("the brake holds the car only in manual, driving, with a fresh pad and
     s.manual = false;
     CHECK_FALSE(s.wants_hold(1100));
 }
+
+TEST_CASE("LT only brakes from the driver's seat on, before the gearbox is found") {
+    SharedState s;
+    s.manual = true;
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
+    s.physics_ms = s.pad_lt_ms = s.road_speed_ms = 1000;
+    s.pad_lt.store(1.0f);
+    CHECK_FALSE(s.at_controls(1000));  // a passenger, a plane
+    s.at_wheel_ms = 1000;
+    CHECK_FALSE(s.driving(1000));
+    CHECK(s.at_controls(1000));
+    CHECK(s.wants_hold(1000));
+    CHECK_FALSE(s.at_controls(1400));  // paused: no car is updated
+    s.physics_ms = 1400;
+    CHECK(s.at_controls(1400));
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::No);
+    CHECK_FALSE(s.at_controls(1400));
+}
+
+TEST_CASE("a time stamped by another thread just after now is recent") {
+    CHECK(recent(1001, 1000, 300));
+    CHECK(recent(1000, 1299, 300));
+    CHECK_FALSE(recent(1000, 1300, 300));
+    CHECK_FALSE(recent(5000, 1000, 300));
+    CHECK_FALSE(recent(0, 10, 300));
+}

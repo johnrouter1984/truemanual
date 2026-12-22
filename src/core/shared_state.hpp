@@ -22,6 +22,12 @@ inline InVehicle in_vehicle_from(bool sitting, bool on_foot) {
     return sitting && !on_foot ? InVehicle::Yes : InVehicle::No;
 }
 
+// Whether something stamped `at` (0: never) happened less than `within` ms ago. Another
+// thread may have stamped it just after `now` was taken: that counts as now.
+inline bool recent(std::uint64_t at, std::uint64_t now, std::uint64_t within) {
+    return at != 0 && (at > now ? at - now < 100 : now - at < within);
+}
+
 // A player gearbox not updated for this long no longer counts as driving.
 inline constexpr std::uint64_t kPlayerFreshMs = 300;
 
@@ -29,8 +35,7 @@ inline constexpr std::uint64_t kPlayerFreshMs = 300;
 // not say they're out of a vehicle, and their gearbox was found and updated
 // recently. (Manual-6's driving().)
 inline bool is_driving(InVehicle in, std::uint64_t player, std::uint64_t player_seen_ms, std::uint64_t now_ms) {
-    return in != InVehicle::No && player != 0 && now_ms >= player_seen_ms &&
-           now_ms - player_seen_ms < kPlayerFreshMs;
+    return in != InVehicle::No && player != 0 && recent(player_seen_ms, now_ms, kPlayerFreshMs);
 }
 
 // Whether the gauge shows: while driving, and not while the game shows a
@@ -84,6 +89,7 @@ struct SharedState {
     // Physics thread → everyone.
     std::atomic<std::uint64_t> player{0};          // the player's gearbox (its address), 0 = none
     std::atomic<std::uint64_t> player_seen_ms{0};  // when it was last updated
+    std::atomic<std::uint64_t> physics_ms{0};      // when any car's gearbox was last updated (none while paused)
     std::atomic<std::int32_t> held{-1};            // gear index held in manual, -1 = none yet
     std::atomic<bool> reverse_held{false};         // manual holds reverse (reverse_gear): the triggers swap
     std::atomic<bool> neutral_held{false};         // manual holds neutral (neutral_gear): the drive is cut
@@ -99,6 +105,7 @@ struct SharedState {
 
     // Script tick → everyone.
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
+    std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
     AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), as last read; 0 until then
     std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
@@ -115,30 +122,35 @@ struct SharedState {
 
     // The road speed, if read recently (else nothing is known).
     bool stopped(std::uint64_t now_ms) const {
-        const std::uint64_t at = road_speed_ms.load(std::memory_order_relaxed);
-        return at != 0 && now_ms >= at && now_ms - at < 1000 && road_speed.load() < kStoppedSpeed;
+        return recent(road_speed_ms.load(std::memory_order_relaxed), now_ms, 1000) && road_speed.load() < kStoppedSpeed;
     }
 
     // Whether to hold the car still for the brake now: manual, the pad and the speed read a moment ago.
     bool wants_hold(std::uint64_t now_ms) const {
-        now_ms += 10;  // other threads may have stamped theirs just after `now_ms` was taken
         const auto fresh = [&](const std::atomic<std::uint64_t>& at) {
-            const std::uint64_t t = at.load(std::memory_order_relaxed);
-            return t != 0 && now_ms >= t && now_ms - t < 500;
+            return recent(at.load(std::memory_order_relaxed), now_ms, 500);
         };
-        return manual.load(std::memory_order_relaxed) && driving(now_ms) && fresh(pad_lt_ms) && fresh(road_speed_ms) &&
+        return manual.load(std::memory_order_relaxed) && at_controls(now_ms) && fresh(pad_lt_ms) && fresh(road_speed_ms) &&
                hold_brake(brake_hold.load(std::memory_order_relaxed), pad_lt.load(), rt.load(), road_speed.load());
     }
 
     // Which way the car rolls, if read a moment ago (else 0: unknown).
     int rolling_now(std::uint64_t now_ms) const {
-        const std::uint64_t at = rolling_ms.load(std::memory_order_relaxed);
-        return at != 0 && now_ms >= at && now_ms - at < 250 ? rolling.load(std::memory_order_relaxed) : 0;
+        return recent(rolling_ms.load(std::memory_order_relaxed), now_ms, 250) ? rolling.load(std::memory_order_relaxed) : 0;
     }
 
     bool driving(std::uint64_t now_ms) const {
         return is_driving(vehicle(), player.load(std::memory_order_relaxed),
                           player_seen_ms.load(std::memory_order_relaxed), now_ms);
+    }
+
+    // Whether the triggers drive a car now, so LT may only brake. The game's word on the
+    // driver's seat is enough: finding the gearbox takes a while after starting off or
+    // standing, and LT must not back the car up meanwhile. Not while paused.
+    bool at_controls(std::uint64_t now_ms) const {
+        return driving(now_ms) ||
+               (vehicle() != InVehicle::No && recent(at_wheel_ms.load(std::memory_order_relaxed), now_ms, 500) &&
+                recent(physics_ms.load(std::memory_order_relaxed), now_ms, kPlayerFreshMs));
     }
 
     // The switch was pressed: flip manual and start from the gear in.

@@ -104,8 +104,7 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     (axis == kSdlAxisRightTrigger ? s.rt : s.pad_lt).store(trigger_share(v));
     if (axis == kSdlAxisLeftTrigger) s.pad_lt_ms.store(now, std::memory_order_relaxed);
 
-    const bool mapped = config().reverse_gear && s.manual.load(std::memory_order_relaxed) && s.driving(now) &&
-                        s.vehicle() != InVehicle::No;
+    const bool mapped = config().reverse_gear && s.manual.load(std::memory_order_relaxed) && s.at_controls(now);
     if (!mapped) return v;
     // Both triggers, read now: the game may read them in either order.
     const std::int16_t other =

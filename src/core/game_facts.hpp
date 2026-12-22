@@ -54,6 +54,12 @@ inline constexpr std::uint64_t kGetEntitySpeed = 0x5ACC207E04945AEFull;
 inline constexpr std::uint64_t kGetVehiclePedIsUsing = 0xE5D157829F6B52FEull;    // (ped, bool) -> vehicle (2 cells)
 inline constexpr std::uint64_t kGetEntityForwardVector = 0xA44F6468DBED263Full;  // (entity) -> vector
 inline constexpr std::uint64_t kGetEntitySpeedVector = 0x95BE623A0D24F67Eull;    // (entity, bool relative) -> vector
+inline constexpr std::uint64_t kGetPedInVehicleSeat = 0x8F49AC9944BF22DDull;  // (vehicle, i32 seat, -1 = driver) -> ped
+inline constexpr std::uint64_t kGetEntityModel = 0x6DEF2C9A2589560Cull;       // (entity) -> u64
+// (u64 model) -> bool. The names as VISE's scripts/sync-vi-natives.py corrects them.
+inline constexpr std::uint64_t kIsThisModelACar = 0x53852E42645E00E9ull;
+inline constexpr std::uint64_t kIsThisModelABike = 0xDEDA33888CCE42E0ull;
+inline constexpr std::uint64_t kIsThisModelAQuadbike = 0xEAFCEB0E8164EABFull;
 inline constexpr std::uint64_t kSetVehicleForwardSpeed = 0x60ED09180606D50Bull;  // (vehicle, f32 m/s, bool) -> nothing
 // (vehicle, bool): true lights them, false gives them back to the game (VISE docs/re-deep/vehicle-paints-cosmetics).
 inline constexpr std::uint64_t kSetVehicleBrakeLights = 0x50DA6AD7E0691AF6ull;
