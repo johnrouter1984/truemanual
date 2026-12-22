@@ -7,8 +7,10 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string_view>
 
+#include "core/font_metrics.hpp"
 #include "core/hud.hpp"
 #include "plugin/gauge_draw.hpp"
 #include "plugin/host_log.hpp"
@@ -57,11 +59,13 @@ ViseUiBridge g_bridge{};
 bool g_font_ready = false;      // the bridge is there and the font file is in place
 bool g_font_asked = false;      // overlay thread only
 std::uint32_t g_font = 0;       // overlay thread only
+std::optional<FontMetrics> g_metrics;  // the font's ink; set at install, before the overlay draws
 AtomicFloat g_view_w, g_view_h;  // the screen, as the overlay last saw it
 
 // What the needle and the speed show, eased toward the readings (overlay thread only).
 float g_rpm_shown = std::numeric_limits<float>::quiet_NaN();
 float g_speed_shown = std::numeric_limits<float>::quiet_NaN();
+float g_row_shown = std::numeric_limits<float>::quiet_NaN();  // the speed row's width
 std::chrono::steady_clock::time_point g_last_frame{};
 
 void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
@@ -89,7 +93,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     // Only while driving: the player's gearbox stops updating when the game
     // pauses (menus), so this also hides the gauge there.
     if (!gauge_shown(s.driving(now_ms()), hidden, s.gauge_on.load(kRelaxed))) {
-        g_rpm_shown = g_speed_shown = std::numeric_limits<float>::quiet_NaN();
+        g_rpm_shown = g_speed_shown = g_row_shown = std::numeric_limits<float>::quiet_NaN();
         return;
     }
 
@@ -111,7 +115,9 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     if (!(box.unit > 0.0f)) return;
 
     const bool font = g_font != 0 && g_bridge.push_font(g_bridge.ctx, g_font) != 0;
-    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color});
+    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color,
+                       font && g_metrics ? &*g_metrics : nullptr},
+               g_row_shown, dt);
     if (font) g_bridge.pop_font(g_bridge.ctx);
 }
 
@@ -181,6 +187,9 @@ bool prepare_font(const std::wstring& plugins_dir) {
     }
     const fs::path scripts = fs::path(plugins_dir).parent_path() / L"scripts";
     if (!place_font(scripts)) return false;
+    const auto file = read_text_file((scripts / fs::path(kFontRelative)).wstring());
+    g_metrics = file ? read_font_metrics(*file) : std::nullopt;
+    if (!g_metrics) MT_INFO("hud: couldn't read the shapes in %s; digits are placed by estimate", kFontRelative.data());
     g_bridge = b;
     return true;
 }

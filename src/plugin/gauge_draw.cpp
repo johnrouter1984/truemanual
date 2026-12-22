@@ -25,6 +25,7 @@ constexpr Rgba kBlack{0.0f, 0.0f, 0.0f, 1.0f};
 // size, the dial's centre is (0.5, 0.5).
 struct Painter {
     const vise_draw_api_v1* d;
+    const FontMetrics* font;
     float left, top, unit;
 
     float x(float u) const { return left + u * unit; }
@@ -51,35 +52,64 @@ struct Painter {
                          thickness * unit);
         }
     }
-    // The width in dial units of text `height` dial units tall (the font's line height).
-    float width(std::string_view s, float height) const {
+    // A glyph's ink; without the font's own numbers, a guess from its advance.
+    GlyphInk ink(char c) const {
+        const auto i = static_cast<unsigned char>(c);
+        if (font != nullptr && i < font->glyphs.size() && font->glyphs[i].known) return font->glyphs[i];
         float w = 0.0f, h = 0.0f;
-        d->measure_text(d->ctx, sv(s), 1.0f, &w, &h);
-        return h > 0.0f && std::isfinite(h) && std::isfinite(w) ? w / h * height : 0.0f;
+        d->measure_text(d->ctx, sv(std::string_view(&c, 1)), 1.0f, &w, &h);
+        const float advance = h > 0.0f && std::isfinite(h) && std::isfinite(w) ? w / h : 0.5f;
+        return {advance, advance * 0.08f, advance * 0.92f, 0.18f, 0.82f, true};
     }
-    // Text centred on a point. Digits and capitals sit low in a font's line, so
-    // the line goes up a little to centre them.
-    void text(std::string_view s, float u, float v, float height, Rgba c) const {
+    // The line height that makes a digit `tall` dial units tall.
+    float line_for(float tall) const {
+        const GlyphInk z = ink('0');
+        return tall / (z.bottom - z.top);
+    }
+    // The width of the ink of `s`, its glyphs' ink `gap` apart (dial units).
+    float width(std::string_view s, float tall, float gap) const {
+        const float line = line_for(tall);
+        float w = 0.0f;
+        for (const char c : s) {
+            const GlyphInk g = ink(c);
+            w += (g.right - g.left) * line;
+        }
+        return w + gap * static_cast<float>(s.empty() ? 0 : s.size() - 1);
+    }
+    // Bold is the text drawn twice, this far apart: whole pixels, in dial units.
+    float heavier(float tall) const { return std::max(1.0f, std::round(line_for(tall) * unit * 0.012f)) / unit; }
+    // Text by its ink: digits `tall` units tall, glyphs' ink `gap` apart, the
+    // first one's ink starting at `u`, a digit's ink centred on `v`. The overlay
+    // puts text on whole pixels, rounding down: rounded to the nearest here, each
+    // glyph from where the last one really ended, so gaps stay even.
+    void text(std::string_view s, float u, float v, float tall, float gap, Rgba c, bool bold = false) const {
+        const float line = line_for(tall) * unit;
         float w = 0.0f, h = 0.0f;
-        d->measure_text(d->ctx, sv(s), 1.0f, &w, &h);
+        d->measure_text(d->ctx, sv("0"), 1.0f, &w, &h);
         if (!(h > 0.0f) || !std::isfinite(h)) return;
-        const float scale = height * unit / h;
-        d->draw_text(d->ctx, x(u) - w * scale * 0.5f, y(v - height * 0.54f), sv(s), scale, c.r, c.g, c.b, c.a,
-                     VISE_TEXT_ALIGN_LEFT);
+        const GlyphInk z = ink('0');
+        const float ty = std::round(y(v) - (z.top + z.bottom) * 0.5f * line) + 0.01f;
+        const float heavier = bold ? this->heavier(tall) * unit : 0.0f;
+        float at = x(u);
+        for (const char& ch : s) {
+            const GlyphInk g = ink(ch);
+            const float tx = std::round(at - g.left * line) + 0.01f;
+            const vise_str_view_t one = sv(std::string_view(&ch, 1));
+            d->draw_text(d->ctx, tx, ty, one, line / h, c.r, c.g, c.b, c.a, VISE_TEXT_ALIGN_LEFT);
+            if (bold) d->draw_text(d->ctx, tx + heavier, ty, one, line / h, c.r, c.g, c.b, c.a, VISE_TEXT_ALIGN_LEFT);
+            at = tx + g.right * line + heavier + gap * unit;
+        }
     }
-    // The same, heavier: drawn twice, a hair apart, over a soft shadow.
-    void bold(std::string_view s, float u, float v, float height, Rgba c, bool shadow = true) const {
-        const float o = height * 0.012f;
-        if (shadow) text(s, u + 0.008f, v + 0.010f, height, kBlack.with(0.45f * c.a));
-        text(s, u - o, v, height, c);
-        text(s, u + o, v, height, c);
+    void centred(std::string_view s, float u, float v, float tall, float gap, Rgba c, bool bold = false) const {
+        const float extra = bold ? heavier(tall) * static_cast<float>(s.size()) : 0.0f;
+        text(s, u - (width(s, tall, gap) + extra) * 0.5f, v, tall, gap, c, bold);
     }
 };
 
 }  // namespace
 
-void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReading& r) {
-    const Painter p{d, box.left, box.top, box.unit};
+void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReading& r, float& row_shown, float dt) {
+    const Painter p{d, r.font, box.left, box.top, box.unit};
 
     // The band: segments of 200 rpm, white up to the revs, faint past them; the
     // red zone red, bright once the revs are in it.
@@ -115,8 +145,8 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
         const int n = std::snprintf(digits, sizeof(digits), "%d", k);
         if (n > 0) {
             constexpr float kAt = 0.365f;
-            p.text(std::string_view(digits, static_cast<std::size_t>(n)), 0.5f + std::sin(deg * kPi / 180.0f) * kAt,
-                   0.5f - std::cos(deg * kPi / 180.0f) * kAt, 0.074f, kWhite.with(0.88f));
+            p.centred(std::string_view(digits, static_cast<std::size_t>(n)), 0.5f + std::sin(deg * kPi / 180.0f) * kAt,
+                      0.5f - std::cos(deg * kPi / 180.0f) * kAt, 0.046f, 0.008f, kWhite.with(0.88f));
         }
     }
 
@@ -125,41 +155,39 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
     p.spoke(rev_deg, 0.335f, kInner, kWhite.with(0.9f), 0.010f);
     p.spoke(rev_deg, kInner, kOuter + 0.008f, kWhite, 0.018f);
 
-    // The middle row: the gear in a filled box, then the speed. The speed keeps
-    // three places (leading zeros faint), so nothing moves as digits come and go.
+    // The middle row, centred on the dial: the gear in a filled box, then the
+    // speed, tight. Its size is the one that fits three digits, so it never changes
+    // with the speed.
     constexpr float kRow = 0.5f;
-    constexpr float kGap = 0.030f;
+    constexpr float kGap = 0.034f;       // box to speed
+    constexpr float kMostWide = 0.56f;   // the row, clear of the numerals
     const int speed = std::isfinite(r.speed) ? std::clamp(static_cast<int>(std::lround(r.speed)), 0, 999) : 0;
     char digits[8];
-    std::snprintf(digits, sizeof(digits), "%03d", speed);
-    float height = 0.30f;
-    float digit = p.width("0", height);
-    constexpr float kMostWide = 0.41f;  // three digits, clear of the numerals
-    if (digit * 3.0f > kMostWide) {
-        height *= kMostWide / (digit * 3.0f);
-        digit = kMostWide / 3.0f;
-    }
-    const float box_h = height * 0.70f;
-    const float gear_h = height * 0.66f;
-    const float box_w = std::max(box_h * 0.60f, p.width(r.gear, gear_h) + 0.030f);
-    float u = 0.5f - (box_w + kGap + digit * 3.0f) * 0.5f;
+    const int n = std::snprintf(digits, sizeof(digits), "%d", speed);
+    if (n <= 0) return;
+    const std::string_view number(digits, static_cast<std::size_t>(n));
+
+    float tall = 0.215f;
+    const auto box_width = [&](float t) { return std::max(t * 0.62f, p.width(r.gear, t * 0.74f, t * 0.06f) + t * 0.22f); };
+    const auto row_width = [&](float t, std::string_view s) {
+        return box_width(t) + kGap + p.width(s, t, t * 0.10f) + p.heavier(t) * static_cast<float>(s.size());
+    };
+    if (const float w = row_width(tall, "000"); w > kMostWide) tall *= (kMostWide - kGap) / (w - kGap);
+    const float box_w = box_width(tall), box_h = tall;  // the box is as tall as the digits
+    row_shown = ease_toward(row_shown, row_width(tall, number), dt, 10.0f);
+    const float left = 0.5f - row_shown * 0.5f;
 
     const Rgba fill = r.color == GearBoxColor::Manual ? kYellow : r.color == GearBoxColor::Clutch ? kGreen : kWhite;
-    p.rect(u + 0.006f, kRow - box_h * 0.5f + 0.008f, box_w, box_h, kBlack.with(0.40f), 0.014f);
-    p.rect(u, kRow - box_h * 0.5f, box_w, box_h, fill, 0.014f);
-    p.bold(r.gear, u + box_w * 0.5f, kRow, gear_h, kBlack.with(0.92f), false);
-    u += box_w + kGap;
+    p.rect(left + 0.006f, kRow - box_h * 0.5f + 0.008f, box_w, box_h, kBlack.with(0.40f), 0.014f);
+    p.rect(left, kRow - box_h * 0.5f, box_w, box_h, fill, 0.014f);
+    p.centred(r.gear, left + box_w * 0.5f, kRow, tall * 0.74f, tall * 0.06f, kBlack.with(0.92f), true);
 
-    const int first = speed >= 100 ? 0 : speed >= 10 ? 1 : 2;
-    for (int i = 0; i < 3; ++i) {
-        const std::string_view one(digits + i, 1);
-        const float at = u + digit * (static_cast<float>(i) + 0.5f);
-        if (i < first) p.text(one, at, kRow, height, kWhite.with(0.20f));
-        else p.bold(one, at, kRow, height, kWhite);
-    }
+    const float from = left + box_w + kGap;
+    p.text(number, from + 0.007f, kRow + 0.009f, tall, tall * 0.10f, kBlack.with(0.30f), true);
+    p.text(number, from, kRow, tall, tall * 0.10f, kWhite, true);
 
     // The unit, above the row.
-    p.text(r.units, 0.5f, 0.325f, 0.072f, kWhite.with(0.88f));
+    p.centred(r.units, 0.5f, 0.325f, 0.046f, 0.010f, kWhite.with(0.88f));
 }
 
 }  // namespace mt::plugin
