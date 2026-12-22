@@ -194,10 +194,16 @@ TEST_CASE("reverse_gear: limits never open reverse from first; held reverse is l
     CHECK(limits_for(b, 1, true) == GearLimits{1, 1});
     CHECK(limits_for(b, 3, true) == GearLimits{3, 3});
     CHECK(limits_for(b, 0, true) == GearLimits{0, 0});
-    // The game forbids reverse (lowest above it): first instead.
-    auto capped = b;
-    capped.lowest = 1;
-    CHECK(limits_for(capped, 0, true) == GearLimits{1, 1});
+    // The game closes reverse (it means to drive forwards, both triggers): still locked in.
+    auto closed = b;
+    closed.lowest = 1;
+    CHECK(limits_for(closed, 0, true) == GearLimits{0, 0});
+    // Odd limits for a step: no reason to let go of the gear.
+    closed.highest = 0;
+    CHECK_FALSE(is_sane(closed));
+    CHECK(has_sane_gears(closed));
+    CHECK(limits_for(closed, 0, true) == GearLimits{0, 0});
+    CHECK(limits_for(closed, 1, true) == GearLimits{1, 1});
 }
 
 // ---- neutral_gear: R, N, 1 ----------------------------------------------------
@@ -265,4 +271,35 @@ TEST_CASE("N to 1 is first at once; a gear in first without neutral before is fi
     b.engaged = 1;
     CHECK_FALSE(in_neutral(b, 1, true));
     CHECK_FALSE(in_neutral(b, 0, false));  // 1 to R straight (neutral_gear off): no N shown
+}
+
+TEST_CASE("the game changing direction by itself is undone, the driver's own shift is not") {
+    auto b = gearbox();
+    auto at = [&](std::int32_t engaged, std::int32_t wanted) {
+        b.engaged = engaged;
+        b.wanted = wanted;
+        return b;
+    };
+    SideKeeper k;
+    // Into reverse: first still in while the shift runs, left alone.
+    CHECK(k.check(at(1, 1), 7, true) == -1);
+    CHECK(k.check(at(1, 0), 7, true) == -1);
+    CHECK(k.check(at(0, 0), 7, true) == -1);
+    // Both triggers: the game wants first, or puts it in: back to reverse.
+    CHECK(k.check(at(0, 1), 7, true) == 0);
+    CHECK(k.check(at(1, 1), 7, true) == 0);
+    // Shifted up to N or 1: the way out is free again.
+    CHECK(k.check(at(0, 0), 7, false) == -1);
+    CHECK(k.check(at(0, 1), 7, false) == -1);
+    CHECK(k.check(at(1, 1), 7, false) == -1);
+    // The brake in first: no reverse. Forward shifts are none of its business.
+    CHECK(k.check(at(1, 0), 7, false) == 1);
+    CHECK(k.check(at(0, 0), 7, false) == 1);
+    CHECK(k.check(at(1, 2), 7, false) == -1);
+    CHECK(k.check(at(2, 2), 7, false) == -1);
+    CHECK(k.check(at(0, 0), 7, false) == 2);
+    // Another car: starts anew.
+    CHECK(k.check(at(0, 0), 8, false) == -1);
+    b.reverse = -1;
+    CHECK(k.check(at(0, 0), 8, false) == -1);
 }

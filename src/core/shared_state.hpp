@@ -116,6 +116,7 @@ struct SharedState {
     // Event counters for the log (the script tick logs what changed).
     std::atomic<std::uint32_t> toggles{0};
     std::atomic<std::uint32_t> refused{0};
+    std::atomic<std::uint32_t> sides_kept{0};  // direction changes by the game undone (SideKeeper)
     std::atomic<std::uint32_t> players_found{0};
 
     InVehicle vehicle() const { return static_cast<InVehicle>(in_vehicle.load(std::memory_order_relaxed)); }

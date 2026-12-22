@@ -53,6 +53,11 @@ struct Reading {
     AtomicFloat throttle, top, speed;
 } g_reading;
 
+// Undoes the game's own changes of direction. One player, one update at a time;
+// the flag is only for the moment the player changes. A busy step is skipped.
+SideKeeper g_side;
+std::atomic_flag g_side_busy = ATOMIC_FLAG_INIT;
+
 // Which threads run the update (a fact for the docs, logged once each).
 std::array<std::atomic<std::uint32_t>, 4> g_threads{};
 
@@ -66,6 +71,24 @@ void set_field(void* base, std::uint32_t off, T v) {
 }
 
 bool pointer_ok(std::uintptr_t at) { return at >= 0x10000 && (at >> 47) == 0 && (at & 7) == 0; }
+
+GearboxView view_of(const void* gearbox) {
+    return {field<std::int32_t>(gearbox, gb::kEngaged), field<std::int32_t>(gearbox, gb::kWanted),
+            field<std::int32_t>(gearbox, gb::kCount),   field<std::int32_t>(gearbox, gb::kHighest),
+            field<std::int32_t>(gearbox, gb::kLowest),  field<std::int32_t>(gearbox, gb::kReverse),
+            field<std::int32_t>(gearbox, gb::kFirst)};
+}
+
+// Before and after the update: back to the held side if the game crossed over.
+void keep_side(void* gearbox, std::uintptr_t key, bool held_reverse) {
+    if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
+    const std::int32_t gear = g_side.check(view_of(gearbox), key, held_reverse);
+    g_side_busy.clear(std::memory_order_release);
+    if (gear < 0) return;
+    set_field<std::int32_t>(gearbox, gb::kEngaged, gear);
+    set_field<std::int32_t>(gearbox, gb::kWanted, gear);
+    shared().sides_kept.fetch_add(1, kRelaxed);
+}
 
 void note_thread() {
     const std::uint32_t id = GetCurrentThreadId();
@@ -119,10 +142,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
             set_field<std::int32_t>(gearbox, gb::kDriveState, g_saved_drive.load(kRelaxed));
     }
 
-    const GearboxView b{field<std::int32_t>(gearbox, gb::kEngaged), field<std::int32_t>(gearbox, gb::kWanted),
-                        field<std::int32_t>(gearbox, gb::kCount),   field<std::int32_t>(gearbox, gb::kHighest),
-                        field<std::int32_t>(gearbox, gb::kLowest),  field<std::int32_t>(gearbox, gb::kReverse),
-                        field<std::int32_t>(gearbox, gb::kFirst)};
+    GearboxView b = view_of(gearbox);
     const EngineReading e{throttle, idle, top, speed};
     SharedState& s = shared();
     const std::uint64_t now = now_ms();
@@ -131,7 +151,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     // reverse_gear: in reverse the game's throttle follows the pad's LT, not its RT,
     // so finding the car by RT would lose it; the car found stays the player's
     // (and no other takes its place) until reverse is left or the car goes quiet.
-    if (s.reverse_held.load(kRelaxed) && now - s.player_seen_ms.load(kRelaxed) >= kPlayerFreshMs)
+    if (s.reverse_held.load(kRelaxed) && !recent(s.player_seen_ms.load(kRelaxed), now, kPlayerFreshMs))
         s.reverse_held.store(false, kRelaxed);
     const bool frozen = s.reverse_held.load(kRelaxed);
     const bool player = frozen ? s.player.load(kRelaxed) == key
@@ -149,18 +169,19 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         g_reading.throttle.store(throttle);
         g_reading.top.store(top);
         g_reading.speed.store(speed);
-        s.gear.store(s.neutral_held.load(kRelaxed) ? 0 : driver_gear(b), kRelaxed);
         s.rpm.store(speed * kRadPerSecToRpm);
         s.top_rpm.store(top * kRadPerSecToRpm);
     }
 
     const bool act = player && s.player.load(kRelaxed) == key && s.input_ready.load(kRelaxed) &&
-                     s.manual.load(kRelaxed) && s.vehicle() != InVehicle::No && is_sane(b) && b.count <= kMaxGears;
+                     s.manual.load(kRelaxed) && s.vehicle() != InVehicle::No &&
+                     (is_sane(b) || (s.held.load(kRelaxed) != -1 && has_sane_gears(b))) && b.count <= kMaxGears;
     const auto* table = act ? field<const float*>(gearbox, gb::kRatios) : nullptr;
     if (table == nullptr || !pointer_ok(reinterpret_cast<std::uintptr_t>(table) & ~std::uintptr_t{7})) {
         if (player) {
             s.reverse_held.store(false, kRelaxed);
             s.neutral_held.store(false, kRelaxed);
+            s.gear.store(driver_gear(b), kRelaxed);
         }
         g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
         clutch_after(gearbox, key);
@@ -171,6 +192,11 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     std::copy_n(table, b.count, ratios.begin());
     const std::int32_t pending = s.pending.exchange(0, kRelaxed);
     const bool reverse_gear = config().reverse_gear;
+    // The gear held so far, before any new shift.
+    if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
+        keep_side(gearbox, key, held == b.reverse);
+        b = view_of(gearbox);
+    }
     // Into reverse only when (nearly) stopped; 0 = speed never read, allowed.
     const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, config().neutral_gear};
     const GearChoice c = decide(b, s.held.load(kRelaxed), pending, config().over_rev_limit,
@@ -190,6 +216,10 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
     set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);
+    if (reverse_gear) {
+        keep_side(gearbox, key, c.gear == b.reverse);
+        s.gear.store(shown_gear(view_of(gearbox), neutral), kRelaxed);
+    }
     clutch_after(gearbox, key);
 }
 
@@ -246,7 +276,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const float speed = g_reading.speed.load();
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
             "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d reverse=%d pad_lt=%.2f game_lt=%.2f game_rt=%.2f "
-            "stopped=%d rolling=%d hold=%d wheel=%d trigger_reads=%u",
+            "stopped=%d rolling=%d hold=%d wheel=%d kept=%u trigger_reads=%u",
             static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
@@ -261,7 +291,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
             static_cast<double>(s.pad_lt.load()), static_cast<double>(s.game_lt.load()),
             static_cast<double>(s.game_rt.load()),
             static_cast<int>(s.stopped(now_ms())), s.rolling_now(now_ms()), static_cast<int>(s.brake_hold.load(kRelaxed)),
-            static_cast<int>(recent(s.at_wheel_ms.load(kRelaxed), now_ms(), 500)), s.axis_reads.exchange(0, kRelaxed));
+            static_cast<int>(recent(s.at_wheel_ms.load(kRelaxed), now_ms(), 500)), s.sides_kept.load(kRelaxed), s.axis_reads.exchange(0, kRelaxed));
 }
 
 }  // namespace

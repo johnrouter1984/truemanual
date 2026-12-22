@@ -33,6 +33,10 @@ struct EngineReading {
 // Whether this looks like a gearbox with a forward range to pick in.
 bool is_sane(const GearboxView& b);
 
+// The same, the game's own limits aside: they may be odd for a step while it changes
+// direction. Enough to go on holding a gear (limits_for copes with any limits).
+bool has_sane_gears(const GearboxView& b);
+
 // The gear a driver reads: -1 reverse, 0 neutral, 1.. forward gears.
 std::int32_t driver_gear(const GearboxView& b);
 
@@ -143,8 +147,26 @@ struct GearLimits {
 // Without `reverse_gear`: in first, reverse stays reachable so stopping and
 // backing up on LT work as stock.
 // With `reverse_gear`: reverse is never reachable from a forward gear (LT only
-// brakes); held reverse is locked in, unless the game itself forbids it (then first).
+// brakes); held reverse is locked in, whatever the game's own limits say: it closes
+// reverse when it means to drive forwards, as with both triggers pressed.
 // Neutral (kNeutral) holds first, with reverse closed.
 GearLimits limits_for(const GearboxView& b, std::int32_t gear, bool reverse_gear = false);
+
+// Keeps the gearbox on the held gear's side of reverse / forwards (reverse_gear). The
+// game may change direction by itself (both triggers, the brake at a standstill) past
+// the limits, which flashes R and 1 and shifts for real. Once the held side has been
+// in, a step that crosses over is to be undone. Not thread-safe.
+class SideKeeper {
+public:
+    // `held_reverse`: the gear held is reverse (neutral counts as forwards, it holds
+    // first). The gear to put back, or -1 to leave the gearbox be.
+    std::int32_t check(const GearboxView& b, std::uint64_t gearbox, bool held_reverse);
+    void reset() { gearbox_ = 0; }
+
+private:
+    std::uint64_t gearbox_ = 0;  // whose, 0 = none
+    bool reverse_ = false;       // the side held
+    std::int32_t in_ = -1;       // the last gear in on that side, -1 = not reached yet
+};
 
 }  // namespace mt
