@@ -33,17 +33,18 @@ bool ask_about_ped(std::uint64_t hash, std::uint64_t lo, std::uint64_t hi, bool&
     return true;
 }
 
-// The ped's speed in m/s (it follows the car it sits in, S4); 0 when the call fails.
-float ped_speed(std::uint64_t lo, std::uint64_t hi) {
+// Reads the ped's speed in m/s (it follows the car it sits in, S4). A call that fails
+// leaves the last one: a 0 would read as stopped, which cuts the brake and lets reverse in.
+void read_ped_speed(std::uint64_t lo, std::uint64_t hi) {
     vise_native_ctx_v1 c{};
     c.arg_count = 2;
     c.args[0] = lo;
     c.args[1] = hi;
-    if (!call(native::kGetEntitySpeed, c) || c.return_count < 1) return 0.0f;
+    if (!call(native::kGetEntitySpeed, c) || c.return_count < 1) return;
     const float v = std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
-    if (!(v >= 0.0f && v < 1000.0f)) return 0.0f;
+    if (!(v >= 0.0f && v < 1000.0f)) return;
+    shared().road_speed.store(v);
     shared().road_speed_ms.store(now_ms(), std::memory_order_relaxed);
-    return v;
 }
 
 // A native with no arguments that returns a bool; false when the call fails.
@@ -74,7 +75,7 @@ InVehicle probe() {
     if (!call(native::kPlayerPedId, c) || c.return_count < 2) return InVehicle::Unknown;
     const std::uint64_t lo = c.returns[0], hi = c.returns[1];
     if (lo == 0 && hi == 0) return InVehicle::Unknown;
-    shared().road_speed.store(ped_speed(lo, hi));
+    read_ped_speed(lo, hi);
     bool sitting = false, on_foot = false;
     if (!ask_about_ped(native::kIsPedSittingInAnyVehicle, lo, hi, sitting) ||
         !ask_about_ped(native::kIsPedOnFoot, lo, hi, on_foot))

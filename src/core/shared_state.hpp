@@ -89,7 +89,8 @@ struct SharedState {
     std::atomic<bool> neutral_held{false};         // manual holds neutral (neutral_gear): the drive is cut
 
     // Input thread → input thread and the log (reverse_gear's trigger mapping).
-    AtomicFloat pad_lt, game_lt, game_rt;  // the pad's LT and what the game got, for the log
+    AtomicFloat pad_lt;                    // the pad's LT 0..1, also for keeping the player's car while braking
+    AtomicFloat game_lt, game_rt;          // what the game got, for the log
     std::atomic<std::uint32_t> axis_reads{0};  // trigger reads by the game, for the log
     std::atomic<std::int32_t> gear{0};             // the player's driver gear (-1 R, 0 N, 1..), for the HUD
     AtomicFloat rpm;                               // the player's engine speed, rpm, for the HUD
@@ -97,7 +98,7 @@ struct SharedState {
 
     // Script tick → everyone.
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
-    AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), 0 when unknown
+    AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), as last read; 0 until then
     std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
     std::atomic<bool> screen_hidden{false};  // a loading screen is up or the screen is faded out
 

@@ -101,7 +101,7 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     if (!is_player_pad(gamepad, now)) return v;
     SharedState& s = shared();
     s.axis_reads.fetch_add(1, std::memory_order_relaxed);
-    if (axis == kSdlAxisRightTrigger) s.rt.store(trigger_share(v));
+    (axis == kSdlAxisRightTrigger ? s.rt : s.pad_lt).store(trigger_share(v));
 
     const bool mapped = config().reverse_gear && s.manual.load(std::memory_order_relaxed) && s.driving(now) &&
                         s.vehicle() != InVehicle::No;
@@ -112,7 +112,6 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     const float lt = trigger_share(axis == kSdlAxisLeftTrigger ? v : other);
     const float rt = trigger_share(axis == kSdlAxisRightTrigger ? v : other);
     const TriggersOut o = map_triggers({lt, rt, s.reverse_held.load(std::memory_order_relaxed), s.stopped(now)});
-    s.pad_lt.store(lt);
     s.game_lt.store(o.lt);
     s.game_rt.store(o.rt);
     return trigger_value(axis == kSdlAxisLeftTrigger ? o.lt : o.rt);

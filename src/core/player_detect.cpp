@@ -5,7 +5,8 @@
 
 namespace mt {
 
-bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now) {
+bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now,
+                           bool braking) {
     // Forget gearboxes not seen for a while; the player goes with its slot.
     bool player_kept = false;
     for (auto& c : candidates_) {
@@ -24,6 +25,8 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
     }
     // A shut throttle under a pressed trigger is the game's doing while it shifts or limits.
     if (gain < 0 && cut && throttle < 0.05f) gain = 0;
+    // Under the brake the throttle may follow LT instead: no reason to lose the player's car.
+    if (gain < 0 && braking && gearbox == player_) gain = 0;
 
     Candidate* c = nullptr;
     Candidate* empty = nullptr;

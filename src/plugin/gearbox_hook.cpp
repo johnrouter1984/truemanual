@@ -85,7 +85,7 @@ void keep(std::uintptr_t key, std::uint64_t now) {
 
 bool observe(std::uintptr_t key, float throttle, float rt, bool cut, std::uint64_t now) {
     if (g_detect_busy.test_and_set(std::memory_order_acquire)) return shared().player.load(kRelaxed) == key;
-    const bool player = g_detect.observe(key, throttle, rt, cut, now);
+    const bool player = g_detect.observe(key, throttle, rt, cut, now, shared().pad_lt.load() > kBrakePressed);
     g_detect_busy.clear(std::memory_order_release);
     return player;
 }
@@ -170,7 +170,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     std::copy_n(table, b.count, ratios.begin());
     const std::int32_t pending = s.pending.exchange(0, kRelaxed);
     const bool reverse_gear = config().reverse_gear;
-    // Into reverse only when (nearly) stopped; 0 = speed unknown, allowed.
+    // Into reverse only when (nearly) stopped; 0 = speed never read, allowed.
     const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, config().neutral_gear};
     const GearChoice c = decide(b, s.held.load(kRelaxed), pending, config().over_rev_limit,
                                 std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e, opt);

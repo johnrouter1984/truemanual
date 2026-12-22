@@ -26,8 +26,11 @@ public:
 
     // `gearbox` identifies the gearbox (its address), `throttle` the update's,
     // `rt` the pad's right trigger, `cut` whether the game may be holding the
-    // throttle shut itself (see throttle_may_be_cut). Whether it is the player's.
-    bool observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now_ms);
+    // throttle shut itself (see throttle_may_be_cut), `braking` whether the pad's LT
+    // is pressed: the game may then drive the throttle from it (backing up, also in
+    // a slide), so a disagreement costs the player nothing. Whether it is the player's.
+    bool observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now_ms,
+                 bool braking = false);
 
     // No evidence either way: `gearbox` was updated at `now` (so it isn't forgotten)
     // and keeps its score and place. Whether it is the player's.

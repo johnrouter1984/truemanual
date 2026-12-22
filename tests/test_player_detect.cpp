@@ -108,3 +108,25 @@ TEST_CASE("keep: a found player is not forgotten while no evidence is taken") {
     for (int i = 0; i < 100; ++i, t += 100) CHECK(d.keep(0x1000, t));  // 10 s with no evidence
     CHECK(d.observe(0x1000, 0.0f, 0.0f, false, t));
 }
+
+TEST_CASE("braking: the throttle following LT doesn't lose the player's car to a parked one") {
+    PlayerDetect d;
+    const std::uint64_t me = 0x1000, parked = 0x2000;
+    std::uint64_t t = 1;
+    for (int i = 0; i < 100; ++i, t += 16) d.observe(me, 0.5f, 0.5f, false, t);
+    for (int i = 0; i < 60; ++i, t += 16) {
+        d.observe(me, 0.0f, 0.0f, false, t);
+        d.observe(parked, 0.0f, 0.0f, false, t);
+    }
+    REQUIRE(d.player() == me);
+    // RT released, LT pressed, for 10 s; also trail braking, RT half pressed.
+    for (const float rt : {0.0f, 0.5f}) {
+        for (int i = 0; i < 600; ++i, t += 16) {
+            CHECK(d.observe(me, rt > 0.0f ? 0.0f : 1.0f, rt, false, t, true));
+            CHECK_FALSE(d.observe(parked, 0.0f, rt, false, t, true));
+        }
+    }
+    // The brake let go, a throttle that doesn't follow RT counts against it again (another car taken).
+    for (int i = 0; i < 40; ++i, t += 16) d.observe(me, 1.0f, 0.0f, false, t);
+    CHECK(d.player() != me);
+}

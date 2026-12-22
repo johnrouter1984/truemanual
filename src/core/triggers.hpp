@@ -21,6 +21,8 @@ namespace mt {
 inline constexpr float kStoppedSpeed = 1.0f;
 // The throttle (the pad's RT) pressed further than this counts as pressed.
 inline constexpr float kThrottlePressed = 0.05f;
+// The brake (the pad's LT) pressed further than this counts as pressed.
+inline constexpr float kBrakePressed = 0.05f;
 struct TriggersIn {
     float lt = 0.0f;       // the pad's, 0..1
     float rt = 0.0f;       // the pad's, 0..1
