@@ -65,7 +65,6 @@ AtomicFloat g_view_w, g_view_h;  // the screen, as the overlay last saw it
 // What the needle and the speed show, eased toward the readings (overlay thread only).
 float g_rpm_shown = std::numeric_limits<float>::quiet_NaN();
 float g_speed_shown = std::numeric_limits<float>::quiet_NaN();
-float g_row_shown = std::numeric_limits<float>::quiet_NaN();  // the speed row's width
 std::chrono::steady_clock::time_point g_last_frame{};
 
 void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
@@ -93,7 +92,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     // Only while driving: the player's gearbox stops updating when the game
     // pauses (menus), so this also hides the gauge there.
     if (!gauge_shown(s.driving(now_ms()), hidden, s.gauge_on.load(kRelaxed))) {
-        g_rpm_shown = g_speed_shown = g_row_shown = std::numeric_limits<float>::quiet_NaN();
+        g_rpm_shown = g_speed_shown = std::numeric_limits<float>::quiet_NaN();
         return;
     }
 
@@ -116,8 +115,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     const bool font = g_font != 0 && g_bridge.push_font(g_bridge.ctx, g_font) != 0;
     draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color,
-                       font && g_metrics ? &*g_metrics : nullptr},
-               g_row_shown, dt);
+                       font && g_metrics ? &*g_metrics : nullptr});
     if (font) g_bridge.pop_font(g_bridge.ctx);
 }
 

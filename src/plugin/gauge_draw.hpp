@@ -23,9 +23,6 @@ struct GaugeReading {
     const FontMetrics* font = nullptr;  // the font being drawn with; null: not known, estimated
 };
 
-// `row_shown` is the middle row's width as last drawn (NaN: none yet), kept by the
-// caller: it eases to the real one over `dt` seconds, so the row stays centred
-// without twitching as digits change.
-void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReading& r, float& row_shown, float dt);
+void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReading& r);
 
 }  // namespace mt::plugin
