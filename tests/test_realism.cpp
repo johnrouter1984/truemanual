@@ -202,6 +202,7 @@ TEST_CASE("the grinding noise: a whole .wav, as loud as asked, silent at the end
         REQUIRE(w.size() > kWavHeader);
         const auto word = [&](std::size_t at) { return static_cast<std::uint32_t>(w[at] | w[at + 1] << 8 | w[at + 2] << 16 | w[at + 3] << 24); };
         CHECK(word(4) == w.size() - 8);
+        CHECK(find_samples(w)->at == kWavHeader);
         CHECK(word(40) == w.size() - kWavHeader);
         const auto sample = [&](std::size_t at) { return static_cast<std::int16_t>(w[at] | w[at + 1] << 8); };
         int loudest = 0;
@@ -210,4 +211,43 @@ TEST_CASE("the grinding noise: a whole .wav, as loud as asked, silent at the end
         CHECK(loudest < 16384);
         CHECK(std::abs(static_cast<int>(sample(w.size() - 2))) < 30);
     }
+}
+
+TEST_CASE("which grind: by the revs, trying again, and reverse") {
+    CHECK(grind_kind(false, false, 0.12f, false) == GrindKind::Light);
+    CHECK(grind_kind(false, false, 0.12f, true) == GrindKind::Normal);
+    CHECK(grind_kind(false, false, 0.5f, false) == GrindKind::Normal);
+    CHECK(grind_kind(false, false, 0.9f, false) == GrindKind::Hard);
+    CHECK(grind_kind(false, false, 0.9f, true) == GrindKind::Hard);
+    CHECK(grind_kind(false, true, 0.9f, true) == GrindKind::Light);
+    CHECK(grind_kind(true, true, 0.1f, false) == GrindKind::Reverse);
+}
+
+TEST_CASE("grinds vary: never the same recording twice running, never the same made-up noise") {
+    for (std::uint32_t r = 0; r < 50; ++r) {
+        for (std::size_t last = 0; last < 5; ++last) {
+            CHECK(pick_other(last, 5, r) < 5);
+            CHECK(pick_other(last, 5, r) != last);
+        }
+        CHECK(pick_other(0, 1, r) == 0);
+        CHECK(pick_other(9, 3, r) < 3);
+    }
+    CHECK(grind_wav(0.5f, 0.5f, 0.2f, 1) != grind_wav(0.5f, 0.5f, 0.2f, 2));
+    CHECK(grind_wav(0.5f, 0.5f, 0.2f, 1).size() < grind_wav(0.5f, 0.5f, 0.9f, 1).size());
+}
+
+TEST_CASE("recordings: turned down in place, and a broken file is left out") {
+    auto w = grind_wav(1.0f, 0.5f, 0.1f);
+    const auto full = w;
+    set_volume(w, 0.5f);
+    REQUIRE(w.size() == full.size());
+    const auto sample = [](const auto& v, std::size_t at) { return static_cast<int>(static_cast<std::int16_t>(v[at] | v[at + 1] << 8)); };
+    for (std::size_t at = kWavHeader; at < w.size(); at += 202) CHECK(std::abs(2 * sample(w, at) - sample(full, at)) <= 1);
+    CHECK_FALSE(find_samples({}));
+    auto cut = full;
+    cut.resize(cut.size() / 2);
+    CHECK_FALSE(find_samples(cut));
+    auto wide = full;
+    wide[34] = 24;
+    CHECK_FALSE(find_samples(wide));
 }

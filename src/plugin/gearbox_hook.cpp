@@ -15,6 +15,7 @@
 #include "core/game_facts.hpp"
 #include "core/gear_memory.hpp"
 #include "core/gear_logic.hpp"
+#include "core/grind_sound.hpp"
 #include "core/hud.hpp"
 #include "core/player_detect.hpp"
 #include "core/realism.hpp"
@@ -349,9 +350,16 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     const std::span<const float> ratio_span(ratios.data(), static_cast<std::size_t>(b.count));
     const std::int32_t before = s.held.load(kRelaxed);
     const GearChoice c = decide(b, before, pending, over_rev_limit, ratio_span, e, opt);
-    if (c.ground > 0) {
+    if ((c.ground > 0 || c.refused > 0) && !s.engine_off.load(kRelaxed)) {
+        // Below first only reverse is left to be refused.
+        const bool into_reverse = pending < 0 && c.gear <= b.first && !opt.reverse_ok;
+        const bool again = recent(s.grind_ms.load(kRelaxed), now, 1800);
+        s.grind_kind.store(static_cast<std::uint8_t>(grind_kind(into_reverse, c.ground == 0, top > 0.0f ? speed / top : 0.0f, again)),
+                           kRelaxed);
         s.grind_ms.store(now, kRelaxed);
-        s.grinds.fetch_add(static_cast<std::uint32_t>(c.ground), kRelaxed);
+        s.grinds.fetch_add(1, std::memory_order_release);
+    }
+    if (c.ground > 0) {
         const float wear = kGrindWear * static_cast<float>(c.ground) * cfg.engine_damage_scale;
         s.shift_wear.fetch_add(static_cast<std::uint32_t>(wear * 1e6f), kRelaxed);
     }
@@ -435,7 +443,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     }
     if (const auto g = s.grinds.load(kRelaxed); g != g_seen.grinds) {
         g_seen.grinds = g;
-        MT_INFO("shift failed: the clutch wasn't pressed");
+        MT_INFO("a gear wouldn't go in: %s", s.clutch.load(kRelaxed) ? "refused" : "no clutch, or refused");
     }
     const bool driving = s.driving(now_ms());
     if (driving != g_seen.driving) {

@@ -16,6 +16,7 @@
 #include "plugin/game_prompt.hpp"
 #include "plugin/gearbox_hook.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/grind_sound.hpp"
 #include "plugin/hud.hpp"
 #include "plugin/input_gameinput.hpp"
 #include "plugin/input_keyboard.hpp"
@@ -154,6 +155,11 @@ bool check_target_image() {
         return true;
     }
     if (!plugin::gearbox_install(g_host)) return true;
+    {
+        std::wstring folder = ini_path();
+        folder.resize(folder.find_last_of(L"\\/") + 1);
+        plugin::load_grinds(folder + L"ManualTransmission-sounds");
+    }
     plugin::vehicle_probe_install(g_host);
     plugin::menu_watch_install(g_host);
     plugin::hud_install(g_host, overlay_draw, ini_path());

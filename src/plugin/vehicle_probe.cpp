@@ -1,7 +1,10 @@
 #include "plugin/vehicle_probe.hpp"
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -240,20 +243,22 @@ void wear_engine(const Handle& car, bool driving, float dt) {
     g_wear = 0.0f;
 }
 
-// A shift that failed for want of the clutch: heard, and felt in the pad.
+// A gear that wouldn't go in: heard, and felt in the pad.
 void grind() {
     static std::uint32_t last = 0;
     SharedState& s = shared();
-    const std::uint32_t count = s.grinds.load(std::memory_order_relaxed);
+    const std::uint32_t count = s.grinds.load(std::memory_order_acquire);
     if (count == last) return;
     last = count;
     const float top = s.top_rpm.load();
-    play_grind(config().grind_volume / 100.0f, top > 0.0f ? s.rpm.load() / top : 0.0f);
+    const auto kind = static_cast<GrindKind>(std::min<std::size_t>(s.grind_kind.load(std::memory_order_relaxed), kGrindKinds - 1));
+    play_grind(kind, config().grind_volume / 100.0f, top > 0.0f ? s.rpm.load() / top : 0.0f);
     vise_native_ctx_v1 c{};
     c.arg_count = 3;
     c.args[0] = 0;
-    c.args[1] = 380;
-    c.args[2] = 220;
+    constexpr std::array<std::uint64_t, kGrindKinds> kMs = {180, 400, 650, 900}, kStrength = {130, 200, 255, 255};
+    c.args[1] = kMs[static_cast<std::size_t>(kind)];
+    c.args[2] = kStrength[static_cast<std::size_t>(kind)];
     call(native::kSetControlShake, c);
 }
 

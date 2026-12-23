@@ -213,8 +213,9 @@ struct SharedState {
 
     AtomicFloat idle_speed;                        // m/s at which the gear in turns the engine at idle, 0 = unknown
     AtomicFloat revs_of_idle;                      // the engine speed as a share of idle, 0 = unknown
-    std::atomic<std::uint64_t> grind_ms{0};        // when a shift last failed for want of the clutch
-    std::atomic<std::uint32_t> grinds{0};          // how many have
+    std::atomic<std::uint64_t> grind_ms{0};        // when a gear last wouldn't go in
+    std::atomic<std::uint32_t> grinds{0};          // how many times
+    std::atomic<std::uint8_t> grind_kind{0};       // and how (GrindKind)
     std::atomic<std::uint32_t> shift_wear{0};      // engine health lost to downshifts, in millionths, not yet taken
 
     // Script tick → everyone.

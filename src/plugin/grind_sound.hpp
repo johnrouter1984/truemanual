@@ -1,10 +1,18 @@
-// Plays the noise of a gear forced in without the clutch (core/grind_sound.hpp).
+// Plays the noise of a gear that won't go in: a recording from the ManualTransmission-sounds
+// folder beside the ini if there is one for it, else one made on the spot (core/grind_sound.hpp).
 #pragma once
+
+#include <string>
+
+#include "core/grind_sound.hpp"
 
 namespace mt::plugin {
 
+// Reads the recordings: light*.wav, normal*.wav, hard*.wav and reverse*.wav in the folder.
+void load_grinds(const std::wstring& folder);
+
 // `volume` 0..1, 0 = silent; `revs`: the engine speed as a share of its limiter. One thread.
-void play_grind(float volume, float revs);
+void play_grind(GrindKind kind, float volume, float revs);
 
 // Stops it: Windows reads the sound from this module's memory.
 void stop_grind();
