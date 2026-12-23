@@ -49,6 +49,14 @@ inline float downshift_wear(std::int32_t refused, float revs_share, float scale)
     return wear * scale;
 }
 
+// What trying reverse while rolling forwards costs on top of that: nothing at a walking pace,
+// more the faster (`speed` in m/s), up to 1.8%.
+inline float reverse_slam_wear(float speed, float scale) {
+    constexpr float kFree = 2.2f, kWear = 0.006f;
+    if (!(speed > kFree)) return 0.0f;
+    return kWear * std::clamp((speed - kFree) / 8.0f + 0.5f, 0.5f, 3.0f) * scale;
+}
+
 inline float worn_health(float health, float wear) {
     if (!(wear > 0.0f) || !(health > kWearFloor)) return health;
     return std::max(kWearFloor, health - wear);
@@ -205,6 +213,29 @@ inline TriggersOut add_creep(TriggersOut t, bool reverse, float creep) {
     float& throttle = reverse ? t.lt : t.rt;
     throttle = std::max(throttle, creep);
     return t;
+}
+
+// ---- Reverse lights and rolling with the clutch in ----
+
+// A touch of the trigger that drives the car's way, with the throttle let go: in reverse it keeps
+// the game's reverse lights on; with the clutch held it takes the game's own standstill brake
+// off, so the car rolls down a slope. It is no throttle: idle_throttle() keeps the engine at idle.
+inline constexpr float kReverseLightTrigger = 0.0625f;
+inline constexpr float kReverseLightBraked = 0.031f;  // held still by the brake
+inline constexpr float kClutchRollTrigger = 0.046f;
+
+// None while that trigger would brake (rolling the other way), or against the brake.
+inline float idle_nudge(bool reverse, bool clutch, float lt, float rt, bool stopped, int rolling) {
+    if (rt > kThrottlePressed || (reverse ? rolling > 0 : rolling < 0)) return 0.0f;
+    const bool brake = lt > 0.01f;
+    if (reverse) return !brake ? kReverseLightTrigger : stopped ? kReverseLightBraked : 0.0f;
+    return clutch && !brake ? kClutchRollTrigger : 0.0f;
+}
+
+// The engine's throttle meanwhile: idle creep's alone. Above what a nudge can give it is someone
+// else's (the keyboard's).
+inline float idle_throttle(float throttle, float nudge, float creep) {
+    return nudge > 0.0f && throttle < 0.15f ? std::min(throttle, creep) : throttle;
 }
 
 }  // namespace mt

@@ -9,8 +9,9 @@
   The settings page follows the measurements of the game's Settings page in VISE's UI kit (`src/core/settings_look.hpp`).
   `src/plugin/vise_ui_bridge.hpp` mirrors a struct from VISE's `core/include/vise/dx12_imgui_overlay.hpp`.
 - **NativeTransmission** by **0xAuro**: https://github.com/0xAuro/NativeTransmission (GPL-3.0-or-later). Engine wear,
-  stalling, idle creep, the pause menu settings page, reading pads through GameInput and the idea of the update
-  check are adapted from it (reference commit `3c81721`), with the natives they use.
+  stalling, idle creep, the throttle cut on upshifts, the steady reverse lights, rolling with the clutch in, the
+  pause menu settings page, reading pads through GameInput and the idea of the update and VISE version checks are
+  adapted from it (reference commit `3c81721`, later v0.4.1), with the natives they use.
   - Its PlayStation pad reader (`src/plugin/sony_hid.hpp`) is adapted from **@nickolasdeluca**'s.
   - Its button pictures (`src/plugin/button_icons.hpp`) are **Kenney** Input Prompts (CC0) and by **@thyaguster** (MIT).
 - **MinHook** by **Tsuda Kageyu**: https://github.com/TsudaKageyu/minhook (BSD-2-Clause). Inline hooks on the

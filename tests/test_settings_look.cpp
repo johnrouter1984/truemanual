@@ -9,11 +9,11 @@ using namespace mt;
 using namespace mt::look;
 
 namespace {
-// Four headings and 14 rows, as the page has.
+// Four headings and 16 rows, as the page has.
 std::vector<Item> list() {
     std::vector<Item> v;
-    for (std::size_t i = 0; i < 14; ++i) {
-        if (i == 0 || i == 3 || i == 8 || i == 11) v.push_back({"HEAD"});
+    for (std::size_t i = 0; i < 16; ++i) {
+        if (i == 0 || i == 3 || i == 9 || i == 12) v.push_back({"HEAD"});
         v.push_back({{}, i});
     }
     return v;
@@ -29,11 +29,11 @@ TEST_CASE("settings page: the chosen row always shows whole, up and down") {
             if (items[i].heading.empty() && items[i].row == row) return true;
         return false;
     };
-    for (std::size_t r = 0; r < 14; ++r) CHECK(shows(r));
+    for (std::size_t r = 0; r < 16; ++r) CHECK(shows(r));
     CHECK(end_shown(items, first) == items.size());
-    for (std::size_t r = 14; r-- > 0;) CHECK(shows(r));
+    for (std::size_t r = 16; r-- > 0;) CHECK(shows(r));
     CHECK(first == 0);  // with the first heading back
-    CHECK(shows(13));   // and round the end
+    CHECK(shows(15));   // and round the end
 }
 
 TEST_CASE("settings page: it scales with the screen's height, and by the width on 4:3") {
@@ -48,4 +48,6 @@ TEST_CASE("defaults: engine wear, idle creep and stalling on") {
     CHECK(c.engine_damage);
     CHECK(c.idle_creep);
     CHECK(c.stall_engine);
+    CHECK(c.shift_throttle_cut);
+    CHECK(c.warn_outdated_vise);
 }

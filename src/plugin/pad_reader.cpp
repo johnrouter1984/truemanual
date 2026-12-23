@@ -86,7 +86,7 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
     SharedState& s = shared();
     const Config& c = config();
     TriggersOut o{lt, rt};
-    float creep = 0.0f;
+    float creep = 0.0f, nudge = 0.0f;
     if (s.manual.load(kRelaxed)) {
         const bool at_controls = s.at_controls(now);
         const bool reverse = s.reverse_held.load(kRelaxed);
@@ -98,14 +98,22 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
             }
         }
         const bool shop = recent(s.shop_ms.load(kRelaxed), now, 500);
-        if (c.idle_creep && at_controls && s.driving(now) && !shop && !s.engine_off.load(kRelaxed) &&
-            !s.screen_hidden.load(kRelaxed) && recent(s.road_speed_ms.load(kRelaxed), now, 500)) {
+        const bool idles = at_controls && s.driving(now) && !shop && !s.engine_off.load(kRelaxed) &&
+                           !s.screen_hidden.load(kRelaxed) && recent(s.road_speed_ms.load(kRelaxed), now, 500);
+        if (idles && c.idle_creep) {
             creep = creep_throttle(s.gear.load(kRelaxed), s.clutch.load(kRelaxed), lt, s.road_speed.load(), c.creep_strength,
                                    c.stall_engine ? s.idle_speed.load() : 0.0f);
             o = add_creep(o, reverse, creep);
         }
+        if (idles && c.reverse_gear && !s.menu_open(now)) {
+            nudge = idle_nudge(reverse, s.clutch.load(kRelaxed), lt, rt, s.stopped(now) || s.brake_hold.load(kRelaxed),
+                               s.rolling_now(now));
+            if (nudge > creep) o = add_creep(o, reverse, nudge);
+            else nudge = 0.0f;
+        }
     }
     s.creep.store(creep);
+    s.nudge.store(nudge);
     s.game_lt.store(o.lt);
     s.game_rt.store(o.rt);
     return o;

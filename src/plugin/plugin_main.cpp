@@ -101,6 +101,8 @@ void load_config() {
     MT_INFO("settings: engine_damage=%d (%.1fx) stall_engine=%d idle_creep=%d (%.1fx) pause_menu=%d check_updates=%d",
             g_config.engine_damage, static_cast<double>(g_config.engine_damage_scale), g_config.stall_engine,
             g_config.idle_creep, static_cast<double>(g_config.creep_strength), g_config.pause_menu, g_config.check_updates);
+    MT_INFO("settings: shift_throttle_cut=%d (%.0f ms) warn_outdated_vise=%d", g_config.shift_throttle_cut,
+            static_cast<double>(g_config.shift_throttle_cut_ms), g_config.warn_outdated_vise);
 }
 
 bool bytes_match(const void* at, const void* expected, std::size_t len) {
@@ -166,7 +168,7 @@ bool check_target_image() {
     plugin::game_atlas_install(g_host);
     plugin::game_prompt_install(g_host);
     plugin::pause_menu_install(g_host, overlay_draw, ini_path());
-    plugin::update_check_install(g_host, overlay_draw);
+    plugin::update_check_install(g_host, overlay_draw, ini_path());
     plugin::keyboard_install(g_host);
     plugin::pad_reader_setup();
     plugin::gameinput_install(g_host, static_cast<std::uintptr_t>(info.base_address), static_cast<std::size_t>(info.image_size),

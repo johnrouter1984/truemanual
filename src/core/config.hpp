@@ -53,8 +53,11 @@ struct Config {
     bool stall_engine = true;               // manual: too slow for the gear in stalls the engine
     bool idle_creep = true;                 // manual: the car rolls off by itself in 1st, 2nd and R
     float creep_strength = 1.0f;            // how strongly, 0.2 to 2
+    bool shift_throttle_cut = true;         // manual: the throttle shuts for a moment on an upshift
+    float shift_throttle_cut_ms = 120.0f;   // for how long, 20 to 500
     bool pause_menu = true;                 // the settings page in the game's pause menu
     bool check_updates = true;              // asks GitHub for a newer release when the game starts
+    bool warn_outdated_vise = true;         // and for a newer VISE
     bool log = false;                       // VICTORY_MANUAL_LOG=1
 };
 

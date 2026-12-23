@@ -143,6 +143,11 @@ inline bool in_neutral(const GearboxView& b, std::int32_t held, bool was_neutral
 // The driver's gear for the gauge: N in neutral, else the gear actually in (driver_gear).
 inline std::int32_t shown_gear(const GearboxView& b, bool neutral) { return neutral ? 0 : driver_gear(b); }
 
+// Whether that was a shift up from one forward gear to another (shift_throttle_cut).
+inline bool is_upshift(const GearboxView& b, std::int32_t before, std::int32_t gear) {
+    return before >= b.first && gear > before && gear <= b.top();
+}
+
 struct GearLimits {
     std::int32_t highest = 0;
     std::int32_t lowest = 0;

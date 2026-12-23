@@ -359,6 +359,9 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         s.grind_ms.store(now, kRelaxed);
         s.grinds.fetch_add(1, std::memory_order_release);
     }
+    static std::atomic<std::uint64_t> cut_until{0};
+    if (cfg.shift_throttle_cut && is_upshift(b, before, c.gear))
+        cut_until.store(now + static_cast<std::uint64_t>(cfg.shift_throttle_cut_ms), kRelaxed);
     if (c.ground > 0) {
         const float wear = kGrindWear * static_cast<float>(c.ground) * cfg.engine_damage_scale;
         s.shift_wear.fetch_add(static_cast<std::uint32_t>(wear * 1e6f), kRelaxed);
@@ -366,7 +369,9 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (pending < 0 && cfg.engine_damage) {
         const bool down = before > c.gear && c.gear >= b.first;
         const float revs = down ? revs_share_after(b, ratio_span, e, c.gear).value_or(0.0f) : 0.0f;
-        const float wear = downshift_wear(c.refused, revs, cfg.engine_damage_scale);
+        const bool slam = c.gear <= b.first && !opt.reverse_ok && (c.ground > 0 || c.refused > 0) && s.rolling_now(now) >= 0;
+        const float wear = downshift_wear(c.refused, revs, cfg.engine_damage_scale) +
+                           (slam ? reverse_slam_wear(s.road_speed.load(), cfg.engine_damage_scale) : 0.0f);
         s.shift_wear.fetch_add(static_cast<std::uint32_t>(wear * 1e6f), kRelaxed);
     }
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
@@ -392,7 +397,8 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
 
     set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, limits.lowest);
-    g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    const float gas = now < cut_until.load(kRelaxed) ? 0.0f : idle_throttle(throttle, s.nudge.load(), s.creep.load());
+    g_original(gearbox, gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
     set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);
     if (reverse_gear) {

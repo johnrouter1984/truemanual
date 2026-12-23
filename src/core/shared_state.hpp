@@ -184,6 +184,7 @@ struct SharedState {
     std::atomic<bool> clutch{false};       // the clutch button or key is held (manual, in a car)
     std::atomic<bool> pad_clutch{false}, key_clutch{false};  // which of the two (hold_clutch)
     AtomicFloat creep;                     // the throttle idle creep gives now, on top of rt
+    AtomicFloat nudge;                     // the touch of trigger the game gets that is no throttle (idle_nudge)
     AtomicFloat rt;                        // right trigger 0..1, for finding the player's car
 
     // Input thread → HUD (overlay thread).

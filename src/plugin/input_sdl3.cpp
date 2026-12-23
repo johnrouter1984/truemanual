@@ -96,6 +96,7 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     if (!right) s.pad_lt_ms.store(now, std::memory_order_relaxed);
     if (!s.manual.load(std::memory_order_relaxed)) {
         s.creep.store(0.0f);
+        s.nudge.store(0.0f);
         if (pulled) source.sdl_active(now);
         return v;
     }

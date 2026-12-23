@@ -19,6 +19,7 @@ enum class PauseRow : std::size_t {
     OverRevLimit,
     IdleCreep,
     CreepStrength,
+    ShiftThrottleCut,
     EngineDamage,
     EngineDamageScale,
     StallEngine,
@@ -26,6 +27,7 @@ enum class PauseRow : std::size_t {
     HudSize,
     SpeedUnit,
     CheckUpdates,
+    WarnVise,
     PauseMenuEntry,
     ResetDefaults,
     // The second tab, the controls.

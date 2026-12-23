@@ -40,4 +40,7 @@ struct Update {
 // file is the installed one, whatever it is called (a candidate released again as final).
 std::optional<Update> find_update(std::string_view releases_json, std::string_view installed, std::string_view sha256);
 
+// The version in VISE's own manifest (vise-bundle.json, which it installs beside the runner).
+std::optional<std::string> vise_version(std::string_view manifest);
+
 }  // namespace mt

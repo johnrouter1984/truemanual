@@ -69,6 +69,8 @@ bool Config::* toggle_of(PauseRow row) {
         case PauseRow::StartManual: return &Config::start_manual;
         case PauseRow::NeutralGear: return &Config::neutral_gear;
         case PauseRow::IdleCreep: return &Config::idle_creep;
+        case PauseRow::ShiftThrottleCut: return &Config::shift_throttle_cut;
+        case PauseRow::WarnVise: return &Config::warn_outdated_vise;
         case PauseRow::EngineDamage: return &Config::engine_damage;
         case PauseRow::StallEngine: return &Config::stall_engine;
         case PauseRow::Gauge: return &Config::hud;
@@ -169,8 +171,14 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::CreepStrength:
             return meta("Creep Strength", "CREEP STRENGTH", "How strongly the car creeps, with Idle Creep on.",
                         "Default 1.0x. Adjust with {dpad_lr}.");
+        case PauseRow::ShiftThrottleCut:
+            return meta("Shift Throttle Cut", "SHIFT THROTTLE CUT", "The throttle shuts for a moment on every upshift.",
+                        "The revs drop crisply, even with {throttle} held.");
+        case PauseRow::WarnVise:
+            return meta("Check VISE Version", "CHECK VISE VERSION", "Look on GitHub for a newer VISE when the game starts.",
+                        "Only tells you about it: nothing is downloaded.");
         case PauseRow::EngineDamage:
-            return meta("Engine Wear", "ENGINE WEAR", "Long redlining and bad downshifts wear the engine.",
+            return meta("Engine Wear", "ENGINE WEAR", "Long redlining, bad downshifts and forcing reverse wear the engine.",
                         "Never below 10% health: it won't blow up.");
         case PauseRow::EngineDamageScale:
             return meta("Engine Wear Scale", "ENGINE WEAR SCALE", "How fast the engine wears, with Engine Wear on.",
@@ -466,6 +474,7 @@ std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuSta
         entries.push_back({"over_rev_limit", c.over_rev_limit <= 0.0f ? "off" : fixed(c.over_rev_limit, 2)});
     flag("idle_creep", &Config::idle_creep);
     num("creep_strength", &Config::creep_strength, 1);
+    flag("shift_throttle_cut", &Config::shift_throttle_cut);
     flag("engine_damage", &Config::engine_damage);
     num("engine_damage_scale", &Config::engine_damage_scale, 1);
     flag("stall_engine", &Config::stall_engine);
@@ -473,6 +482,7 @@ std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuSta
     num("hud_size", &Config::hud_size, 0);
     if (c.speed_unit != old.speed_unit) entries.push_back({"speed_unit", c.speed_unit == SpeedUnit::Mph ? "mph" : "kmh"});
     flag("check_updates", &Config::check_updates);
+    flag("warn_outdated_vise", &Config::warn_outdated_vise);
     flag("pause_menu", &Config::pause_menu);
     flag("use_clutch", &Config::use_clutch);
     if (c.input != old.input)

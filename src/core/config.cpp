@@ -116,6 +116,12 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "idle_creep") set_bool(r.config.idle_creep);
         else if (key == "pause_menu") set_bool(r.config.pause_menu);
         else if (key == "check_updates") set_bool(r.config.check_updates);
+        else if (key == "warn_outdated_vise") set_bool(r.config.warn_outdated_vise);
+        else if (key == "shift_throttle_cut") set_bool(r.config.shift_throttle_cut);
+        else if (key == "shift_throttle_cut_ms") {
+            if (auto f = parse_float(value); f && *f >= 20.0f && *f <= 500.0f) r.config.shift_throttle_cut_ms = *f;
+            else bad();
+        }
         else if (key == "engine_damage_scale") {
             if (auto f = parse_float(value); f && *f >= 0.1f && *f <= 5.0f) r.config.engine_damage_scale = *f;
             else bad();

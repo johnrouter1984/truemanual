@@ -3,6 +3,8 @@
 #include "core/grind_sound.hpp"
 #include "core/pad.hpp"
 #include "core/pad_source.hpp"
+#include "core/config.hpp"
+#include "core/gear_logic.hpp"
 #include "core/realism.hpp"
 #include "core/sound_place.hpp"
 
@@ -292,4 +294,45 @@ TEST_CASE("recordings: a broken file is left out") {
     auto wide = full;
     wide[34] = 24;
     CHECK_FALSE(find_samples(wide));
+}
+
+TEST_CASE("reverse tried while rolling wears more the faster it goes") {
+    CHECK(reverse_slam_wear(2.0f, 1.0f) == 0.0f);
+    CHECK(reverse_slam_wear(3.0f, 1.0f) > 0.0f);
+    CHECK(reverse_slam_wear(15.0f, 1.0f) > 2.0f * reverse_slam_wear(3.0f, 1.0f));
+    CHECK(reverse_slam_wear(90.0f, 1.0f) == doctest::Approx(0.018f));
+    CHECK(reverse_slam_wear(15.0f, 2.0f) == doctest::Approx(2.0f * reverse_slam_wear(15.0f, 1.0f)));
+    CHECK(reverse_slam_wear(NAN, 1.0f) == 0.0f);
+}
+
+TEST_CASE("reverse lights and clutch roll: a touch of trigger that never works against the car") {
+    CHECK(idle_nudge(true, false, 0, 0, true, 0) == kReverseLightTrigger);
+    CHECK(idle_nudge(true, false, 0, 0, false, -1) == kReverseLightTrigger);
+    CHECK(idle_nudge(true, false, 1, 0, true, 0) == kReverseLightBraked);
+    CHECK(idle_nudge(true, false, 1, 0, false, -1) == 0.0f);  // braking
+    CHECK(idle_nudge(true, true, 0, 0, false, 1) == 0.0f);    // it would brake
+    CHECK(idle_nudge(true, false, 0, 0.5f, false, -1) == 0.0f);
+    CHECK(idle_nudge(false, true, 0, 0, true, 0) == kClutchRollTrigger);
+    CHECK(idle_nudge(false, true, 0, 0, false, -1) == 0.0f);
+    CHECK(idle_nudge(false, true, 0.02f, 0, true, 0) == 0.0f);  // LT only brakes
+    CHECK(idle_nudge(false, false, 0, 0, true, 0) == 0.0f);
+    // The engine stays at idle, creep and the keyboard aside.
+    CHECK(idle_throttle(0.06f, kReverseLightTrigger, 0.0f) == 0.0f);
+    CHECK(idle_throttle(0.06f, kReverseLightTrigger, 0.04f) == 0.04f);
+    CHECK(idle_throttle(1.0f, kReverseLightTrigger, 0.0f) == 1.0f);
+    CHECK(idle_throttle(0.12f, 0.0f, 0.12f) == 0.12f);
+}
+
+TEST_CASE("shift throttle cut: only from one forward gear up to another") {
+    GearboxView b;
+    b.count = 7, b.reverse = 0, b.first = 1;
+    CHECK(is_upshift(b, 1, 2));
+    CHECK_FALSE(is_upshift(b, 2, 2));
+    CHECK_FALSE(is_upshift(b, 3, 2));
+    CHECK_FALSE(is_upshift(b, kNeutral, 1));
+    CHECK_FALSE(is_upshift(b, 0, 1));
+    CHECK_FALSE(is_upshift(b, -1, 3));
+    CHECK(parse_config("shift_throttle_cut_ms = 200").config.shift_throttle_cut_ms == 200.0f);
+    CHECK(parse_config("shift_throttle_cut_ms = 5").warnings.size() == 1);
+    CHECK_FALSE(parse_config("shift_throttle_cut = false").config.shift_throttle_cut);
 }

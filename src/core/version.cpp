@@ -94,4 +94,17 @@ std::optional<Update> find_update(std::string_view json, std::string_view instal
     return Update{best->tag, mine->tag};
 }
 
+std::optional<std::string> vise_version(std::string_view json) {
+    // Its own comes before that of anything bundled with it.
+    constexpr std::string_view kKey = "\"version\"";
+    if (json.find("vise.bundle_manifest") == std::string_view::npos) return std::nullopt;
+    auto at = json.find(kKey);
+    if (at == std::string_view::npos) return std::nullopt;
+    at = json.find_first_not_of(" \t\r\n:", at + kKey.size());
+    if (at == std::string_view::npos || json[at] != '"') return std::nullopt;
+    const auto end = json.find('"', ++at);
+    if (end == std::string_view::npos || !parse_version(json.substr(at, end - at))) return std::nullopt;
+    return std::string(json.substr(at, end - at));
+}
+
 }  // namespace mt
