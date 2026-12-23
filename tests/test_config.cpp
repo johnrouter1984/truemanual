@@ -12,8 +12,7 @@ TEST_CASE("empty text gives the Manual-6 defaults") {
     CHECK(r.config.shift_up == button::kX);
     CHECK(r.config.shift_down == button::kB);
     CHECK_FALSE(r.config.use_clutch);  // this fork: no clutch unless asked for
-    CHECK(r.config.clutch == 0u);
-    CHECK(r.config.keys.clutch == 0);
+    CHECK(r.config.clutch == button::kLB);  // kept for when it is turned on
     CHECK(r.config.hands_off == button::kDown);
     CHECK(r.config.over_rev_limit == doctest::Approx(1.15f));
 }
@@ -175,6 +174,7 @@ TEST_CASE("use_clutch: off by default; on, the clutch button and key are LB and 
     // Off wins over a clutch button set: no clutch, and LB is free for hands_off.
     const auto off = parse_config("clutch = RB\nhands_off = LB\n");
     CHECK(off.warnings.empty());
-    CHECK(off.config.clutch == 0u);
+    CHECK(off.config.clutch == button::kRB);
+    CHECK(parse_config("clutch = LB\nhands_off = LB\n").config.clutch == 0u);
     CHECK(off.config.hands_off == button::kLB);
 }

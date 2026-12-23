@@ -24,7 +24,7 @@ A drop-in manual gearbox for GTA VI
 2. Drag both files into VISE's `plugins\` folder, next to your runner
 
 
-Settings are in the game's pause menu, under **VISE Plugins > Manual Transmission**, and in `ManualTransmission.ini` (buttons and keys only there).
+Settings are in the game's pause menu, under **VISE Plugins > Manual Transmission** (buttons and keys are on its Controls tab), and in `ManualTransmission.ini`.
 
 
 ## License and credits

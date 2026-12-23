@@ -1,5 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <iterator>
+#include <string>
+
 #include "core/pause_menu_logic.hpp"
 
 using namespace mt;
@@ -16,8 +19,10 @@ TEST_CASE("pause menu: every row has a name and does something") {
         PauseMenuState st;
         st.open_with(Config{});
         st.selected = i;
-        st.apply({static_cast<PauseRow>(i) == PauseRow::ResetDefaults ? PauseActionKind::Accept : PauseActionKind::Right});
-        CHECK(st.dirty);
+        const auto row = static_cast<PauseRow>(i);
+        const bool act = row == PauseRow::ResetDefaults || row == PauseRow::ResetControls || pause_row_meta(row).is_bind();
+        st.apply({act ? PauseActionKind::Accept : PauseActionKind::Right});
+        CHECK((st.dirty || st.capturing));
     }
 }
 
@@ -41,7 +46,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     Config c;
     c.start_manual = true;
     c.speed_unit = SpeedUnit::Mph;
-    c.stall_engine = true;
+    c.stall_engine = false;
     c.shift_up = button::kB;
     c.shift_down = button::kX;
     c.hud_x = 40.0f;
@@ -53,7 +58,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     st.apply_to(out);
     CHECK(out.start_manual);
     CHECK(out.speed_unit == SpeedUnit::Mph);
-    CHECK_FALSE(out.stall_engine);
+    CHECK(out.stall_engine);
     CHECK(out.shift_up == button::kB);
     CHECK(out.hud_x == doctest::Approx(40.0f));
 }
@@ -65,10 +70,10 @@ TEST_CASE("pause menu: the ini keeps its comments and only what changed is writt
     st.open_with(parse_config(ini).config);
     CHECK(update_ini_from_pause_state(ini, st) == ini);
     st.values.speed_unit = SpeedUnit::Kmh;
-    st.values.stall_engine = true;
+    st.values.stall_engine = false;
     CHECK(update_ini_from_pause_state(ini, st) ==
           "; mine\r\n[ManualTransmission]\r\nkey_up = [\r\nspeed_unit = kmh ; miles\r\nhud_size = 150\r\n"
-          "over_rev_limit = 1.17\r\nstall_engine = true\r\n");
+          "over_rev_limit = 1.17\r\nstall_engine = false\r\n");
     st.values.over_rev_limit = 0.0f;
     const auto back = parse_config(update_ini_from_pause_state(ini, st));
     CHECK(back.warnings.empty());
@@ -83,4 +88,142 @@ TEST_CASE("pause menu: an ini without a last line break, or none at all") {
     CHECK(update_ini_from_pause_state("log = true", st) == "log = true\nhud = false\n");
     CHECK(update_ini_from_pause_state("hud = true", st) == "hud = false");
     CHECK(update_ini_from_pause_state("", st) == "hud = false\n");
+}
+
+namespace {
+PauseMenuState waiting(PauseRow row, const Config& c = {}) {
+    PauseMenuState st;
+    st.open_with(c);
+    at(st, row);
+    st.apply({PauseActionKind::Accept});
+    REQUIRE(st.capturing);
+    return st;
+}
+}  // namespace
+
+TEST_CASE("pause menu: the tabs, each with its own rows") {
+    PauseMenuState st;
+    st.open_with(Config{});
+    st.apply({PauseActionKind::Up});
+    CHECK(st.selected == static_cast<std::size_t>(PauseRow::ResetDefaults));
+    st.apply({PauseActionKind::TabRight});
+    CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
+    st.apply({PauseActionKind::Up});
+    CHECK(st.selected == kPauseRowCount - 1);
+    st.apply({PauseActionKind::Down});
+    CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
+    st.apply({PauseActionKind::TabLeft});
+    CHECK(st.selected == 0);
+}
+
+TEST_CASE("pause menu: shift with both, the controller or the keyboard") {
+    PauseMenuState st;
+    st.open_with(Config{});
+    at(st, PauseRow::Input);
+    CHECK(label(st, PauseRow::Input) == "Both");
+    st.apply({PauseActionKind::Right});
+    CHECK(st.values.input == InputMode::Gamepad);
+    CHECK_FALSE(st.in_use(static_cast<std::size_t>(PauseRow::KeyUp)));
+    st.apply({PauseActionKind::Right});
+    CHECK(st.values.input == InputMode::Keyboard);
+    CHECK_FALSE(st.in_use(static_cast<std::size_t>(PauseRow::PadUp)));
+    st.apply({PauseActionKind::Right});
+    CHECK(st.values.input == InputMode::Auto);
+    st.apply({PauseActionKind::Left});
+    CHECK(st.values.input == InputMode::Keyboard);
+}
+
+TEST_CASE("pause menu: a new button, and one in use swaps places") {
+    auto st = waiting(PauseRow::PadUp);
+    st.apply({PauseActionKind::Down});  // waiting: nothing else happens
+    CHECK(st.capturing);
+    st.bind_pad(button::kRB);
+    CHECK_FALSE(st.capturing);
+    CHECK(st.dirty);
+    CHECK(st.notice.empty());
+    CHECK(st.values.shift_up == button::kRB);
+    st = waiting(PauseRow::PadUp);
+    st.bind_pad(button::kB);
+    CHECK(st.values.shift_up == button::kB);
+    CHECK(st.values.shift_down == button::kX);
+    CHECK(st.values.gauge_toggle == button::kB);  // pressed with hands-off held: may be the same
+    CHECK_FALSE(st.notice.empty());
+    // The clutch that isn't in use gives way without a word.
+    st = waiting(PauseRow::PadUp);
+    st.bind_pad(button::kLB);
+    CHECK(st.values.clutch == button::kX);
+    CHECK(st.notice.empty());
+}
+
+TEST_CASE("pause menu: what can't be is refused and changes nothing") {
+    Config c;
+    c.shift_up = button::kLS;
+    auto st = waiting(PauseRow::PadDown, c);
+    st.bind_pad(button::kRS);
+    CHECK(st.values.shift_down == button::kB);
+    CHECK_FALSE(st.dirty);
+    CHECK_FALSE(st.notice.empty());
+    // A shift button can't be left without one.
+    c = {};
+    c.hands_off = 0;
+    st = waiting(PauseRow::PadHandsOff, c);
+    st.bind_pad(button::kX);
+    CHECK(st.values.hands_off == 0u);
+    CHECK(st.values.shift_up == button::kX);
+    CHECK_FALSE(st.dirty);
+    st = waiting(PauseRow::KeyUp);
+    st.cancel_capture();
+    CHECK_FALSE(st.dirty);
+}
+
+TEST_CASE("pause menu: whatever is set, the ini reads back the same without a warning") {
+    const std::uint32_t pads[] = {button::kA,  button::kB,  button::kX,    button::kY,     button::kLB,   button::kRB, button::kLS,
+                                  button::kRS, button::kUp, button::kDown, button::kLeft, button::kRight, button::kView};
+    const std::uint8_t keys[] = {'E', 'Q', key::kLBracket, key::kRBracket, key::kEquals, key::kMinus, '0', 0x20, 0x6B, 0xDC};
+    PauseMenuState st;
+    st.open_with(Config{});
+    std::string ini = "key_up = [ ; up\nshift_up = X\n";
+    std::uint32_t seed = 7;
+    for (int i = 0; i < 4000; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        const std::uint32_t r = seed >> 8;
+        st.select(static_cast<std::size_t>(PauseRow::UseClutch) + r % (kPauseRowCount - static_cast<std::size_t>(PauseRow::UseClutch)));
+        st.apply({r % 7 == 0 ? PauseActionKind::Clear : PauseActionKind::Accept});
+        st.bind_pad(pads[(r >> 5) % std::size(pads)]);
+        st.bind_key(keys[(r >> 5) % std::size(keys)]);
+        CHECK_FALSE(st.capturing);
+        ini = update_ini_from_pause_state(ini, st);
+        const auto back = parse_config(ini);
+        CHECK(back.warnings.empty());
+        for (std::size_t row = 0; row < kPauseRowCount; ++row) {
+            PauseMenuState b;
+            b.open_with(back.config);
+            CHECK(b.pad_bind(row) == st.pad_bind(row));
+            CHECK(b.key_bind(row) == st.key_bind(row));
+        }
+    }
+    CHECK(ini.find("; up") != std::string::npos);
+}
+
+TEST_CASE("pause menu: the two resets keep to their own tab") {
+    Config c;
+    c.shift_up = button::kB;
+    c.shift_down = button::kX;
+    c.use_clutch = true;
+    c.keys.up = 'E';
+    c.idle_creep = false;
+    PauseMenuState st;
+    st.open_with(c);
+    at(st, PauseRow::ResetDefaults);
+    st.apply({PauseActionKind::Accept});
+    CHECK(st.values.idle_creep);
+    CHECK(st.values.use_clutch);
+    CHECK(st.values.keys.up == 'E');
+    st.open_with(c);
+    at(st, PauseRow::ResetControls);
+    st.apply({PauseActionKind::Accept});
+    CHECK_FALSE(st.values.idle_creep);
+    CHECK_FALSE(st.values.use_clutch);
+    CHECK(st.values.shift_up == button::kX);
+    CHECK(st.values.keys.up == key::kLBracket);
 }

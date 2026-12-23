@@ -26,6 +26,9 @@ inline constexpr float kRefHeight = 1041.0f;
 inline constexpr float kTitleX = 33, kTitleCapTop = 32, kTitleCap = 25, kTitleTracking = 0.35f;
 inline constexpr float kTabY = 74, kTabH = 34, kTabCapTop = 82, kTabCap = 18, kTabTextX = 11.4f, kTabPad = 30, kTabSkew = 3,
                        kTabTracking = 0.5f;
+// More than one tab: LB and RB either side of them.
+inline constexpr float kTabsX = 80, kTabGap = 5, kTabLeftX = 33, kTabEndGap = 12, kTabButton = 30, kTabMid = 90.5f;
+inline constexpr Color kTabFill = rgb(255, 255, 255, 0.09f);
 inline constexpr float kListX = 32, kListW = 929, kListTop = 138, kListBottom = 800, kPitch = 66, kBarH = 65, kTextX = 49;
 inline constexpr float kTextCap = 17, kTextTracking = 0.9f;
 inline constexpr float kHeadH = 91, kHeadCapTop = 49, kHeadCap = 24, kHeadTracking = 1.1f;

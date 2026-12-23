@@ -43,9 +43,9 @@ TEST_CASE("settings page: it scales with the screen's height, and by the width o
     CHECK(scale(1024, 768) * (kDetailX + 379.0f) < 1024.0f);
 }
 
-TEST_CASE("defaults: engine wear and idle creep on, stalling off") {
+TEST_CASE("defaults: engine wear, idle creep and stalling on") {
     const Config c;
     CHECK(c.engine_damage);
     CHECK(c.idle_creep);
-    CHECK_FALSE(c.stall_engine);
+    CHECK(c.stall_engine);
 }

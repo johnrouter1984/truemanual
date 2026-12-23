@@ -60,6 +60,7 @@ inline constexpr std::uint64_t kGetEntityModel = 0x6DEF2C9A2589560Cull;       //
 // (u64 model) -> bool. The names as VISE's scripts/sync-vi-natives.py corrects them.
 inline constexpr std::uint64_t kIsThisModelACar = 0x53852E42645E00E9ull;
 inline constexpr std::uint64_t kIsThisModelABike = 0xDEDA33888CCE42E0ull;
+inline constexpr std::uint64_t kIsThisModelABicycle = 0xD7CA5AE9D45F5198ull;
 inline constexpr std::uint64_t kIsThisModelAQuadbike = 0xEAFCEB0E8164EABFull;
 inline constexpr std::uint64_t kSetVehicleForwardSpeed = 0x60ED09180606D50Bull;  // (vehicle, f32 m/s, bool) -> nothing
 // (vehicle, bool): true lights them, false gives them back to the game (VISE docs/re-deep/vehicle-paints-cosmetics).

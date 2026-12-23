@@ -61,7 +61,8 @@ inline std::optional<std::pair<std::size_t, std::size_t>> offsets(Kind pad, std:
     return std::nullopt;
 }
 
-inline std::optional<std::uint16_t> parse_report(Kind pad, const std::uint8_t* data, std::size_t len, bool bluetooth) {
+// Low half: what the menu goes by (the left stick is the D-pad too). High half: every button as it is.
+inline std::optional<std::uint32_t> parse_report(Kind pad, const std::uint8_t* data, std::size_t len, bool bluetooth) {
     if (!data || len == 0) return std::nullopt;
     const auto off = offsets(pad, data[0], bluetooth);
     if (!off) return std::nullopt;
@@ -70,7 +71,7 @@ inline std::optional<std::uint16_t> parse_report(Kind pad, const std::uint8_t* d
 
     const std::uint8_t b0 = data[at];
     const std::uint8_t b1 = data[at + 1];
-    std::uint16_t out = 0;
+    std::uint32_t out = 0;
     switch (b0 & 0x0Fu) {
         case 0: out = kPadUp; break;
         case 1: out = kPadUp | kPadRight; break;
@@ -87,13 +88,21 @@ inline std::optional<std::uint16_t> parse_report(Kind pad, const std::uint8_t* d
     if (b1 & 0x01u) out |= kPadLB;  // L1
     if (b1 & 0x02u) out |= kPadRB;  // R1
 
+    std::uint32_t raw = out;
+    if (b0 & 0x10u) raw |= 0x4000u;  // Square
+    if (b0 & 0x80u) raw |= 0x8000u;  // Triangle
+    if (b1 & 0x10u) raw |= 0x0020u;  // Share / Create
+    if (b1 & 0x20u) raw |= 0x0010u;  // Options
+    if (b1 & 0x40u) raw |= 0x0040u;  // L3
+    if (b1 & 0x80u) raw |= 0x0080u;  // R3
+
     const std::uint8_t lx = data[stick];
     const std::uint8_t ly = data[stick + 1];
     if (lx < 64u) out |= kPadLeft;
     if (lx > 192u) out |= kPadRight;
     if (ly < 64u) out |= kPadUp;
     if (ly > 192u) out |= kPadDown;
-    return out;
+    return out | (raw << 16);
 }
 
 namespace detail {
@@ -107,7 +116,7 @@ struct Pad {
     std::unique_ptr<OVERLAPPED> ov;
     std::unique_ptr<std::array<std::uint8_t, 128>> buf;
     bool pending = false;
-    std::uint16_t state = 0;
+    std::uint32_t state = 0;
 
     Pad() = default;
     Pad(const Pad&) = delete;
@@ -231,7 +240,7 @@ inline std::vector<Pad> scan_pads() {
 }
 
 struct State {
-    std::atomic<std::uint16_t> latest{0};
+    std::atomic<std::uint32_t> latest{0};
     std::atomic<bool> connected{false};
     std::atomic<bool> stop_flag{false};
     std::mutex mu;
@@ -285,7 +294,7 @@ inline void worker_loop() {
                 it = pads.erase(it);
             }
         }
-        std::uint16_t combined = 0;
+        std::uint32_t combined = 0;
         for (const auto& p : pads) combined |= p.state;
         s.connected.store(!pads.empty(), std::memory_order_release);
         s.latest.store(combined, std::memory_order_release);
@@ -294,6 +303,9 @@ inline void worker_loop() {
 }
 
 }  // namespace detail
+
+// The buttons as they are, for binding one. Call buttons() first.
+inline std::uint16_t raw_buttons() { return static_cast<std::uint16_t>(detail::state().latest.load(std::memory_order_acquire) >> 16); }
 
 inline std::pair<std::uint16_t, bool> buttons() {
     auto& s = detail::state();
@@ -305,7 +317,7 @@ inline std::pair<std::uint16_t, bool> buttons() {
             s.worker = std::thread(detail::worker_loop);
         }
     }
-    return {s.latest.load(std::memory_order_acquire), s.connected.load(std::memory_order_acquire)};
+    return {static_cast<std::uint16_t>(s.latest.load(std::memory_order_acquire) & 0xFFFFu), s.connected.load(std::memory_order_acquire)};
 }
 
 inline void stop() {

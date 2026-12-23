@@ -33,6 +33,7 @@ std::uint32_t g_texture = 0;
 float g_atlas_w = 0, g_atlas_h = 0;
 AtlasFont g_font;
 AtlasRect g_button{}, g_button_a{};
+std::uint32_t g_shown_button = 0;  // the one g_button is
 
 float g_alpha = 0.0f;
 std::int32_t g_last_frame = -1;
@@ -42,9 +43,10 @@ constexpr std::string_view kWord = "CAR GAUGE";
 
 // Takes what the prompt needs from the atlas. False: it lacks something.
 bool take(const GameAtlas& a) {
+    g_shown_button = config().gauge_toggle;
     // The hints' face, drawn big enough for 19 px capitals on a 4K screen.
     const int pick = pick_font(a.fonts, "heavy", kPromptCaps * 2.0f / 0.7f);
-    const AtlasRect* button = a.find(atlas_button_icon(button_name(config().gauge_toggle)));
+    const AtlasRect* button = a.find(atlas_button_icon(button_name(g_shown_button)));
     const AtlasRect* button_a = a.find("btn_a");
     if (pick < 0 || button == nullptr || button_a == nullptr) return false;
     g_font = a.fonts[static_cast<std::size_t>(pick)];
@@ -88,6 +90,8 @@ bool draw(const Sprite& s, float vw, float vh) {
 }
 
 void VISE_CALL tick(void* /*user*/, double dt) {
+    if (config().gauge_toggle == 0) return;
+    if (g_state == Atlas::Ready && config().gauge_toggle != g_shown_button) g_state = Atlas::Asking;  // changed in the menu
     if (g_state == Atlas::Asking) {
         if (const GameAtlas* a = game_atlas()) {
             g_state = take(*a) ? Atlas::Ready : Atlas::Never;
@@ -134,7 +138,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
 }  // namespace
 
 void game_prompt_install(const vise_host_api_v1* host) {
-    if (vise_handle_valid(g_tick) || config().gauge_toggle == 0) return;
+    if (vise_handle_valid(g_tick)) return;
     g_host = host;
     g_state = Atlas::Asking;
     g_alpha = 0.0f;

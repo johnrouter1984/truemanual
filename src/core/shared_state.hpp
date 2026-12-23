@@ -214,6 +214,9 @@ struct SharedState {
     std::atomic<std::uint32_t> shift_wear{0};      // engine health lost to downshifts, in millionths, not yet taken
 
     // Script tick → everyone.
+    // Not 0: the player sat down in a car standing with its engine off, a new number each time. It starts
+    // in neutral unless the gear it was left in is known. 0 again once they shift.
+    std::atomic<std::uint32_t> cold_start{0};
     std::atomic<bool> stalled{false};              // the engine is stalled (StallWatch)
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
@@ -326,6 +329,7 @@ struct SharedState {
         neutral_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         adopt_gear.store(true, std::memory_order_relaxed);
+        cold_start.store(0, std::memory_order_relaxed);
         toggles.fetch_add(1, std::memory_order_relaxed);
     }
 

@@ -17,9 +17,12 @@
 #include <string_view>
 #include <vector>
 
+#include "core/keyboard.hpp"
+#include "core/pad.hpp"
 #include "core/pause_menu_logic.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/hud.hpp"
+#include "plugin/pad_reader.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/settings_page.hpp"
 #include "plugin/sony_hid.hpp"
@@ -36,8 +39,6 @@ constexpr float kFadeOutSec = 0.1f;
 constexpr float kBackReleaseSettleSec = 0.08f;
 constexpr float kBackReleaseMaxWaitSec = 0.65f;
 constexpr std::uint64_t kPauseTickStaleMs = 120;
-
-// VISE text weights (ABI 1.8) & gradient directions (ABI 1.10).
 
 const vise_host_api_v1* g_host = nullptr;
 std::wstring g_ini_path;
@@ -89,6 +90,7 @@ constexpr std::uint16_t kPadLB = 0x0100;
 constexpr std::uint16_t kPadRB = 0x0200;
 constexpr std::uint16_t kPadA = 0x1000;
 constexpr std::uint16_t kPadB = 0x2000;
+constexpr std::uint16_t kPadX = 0x4000;
 constexpr std::int16_t kStickDeadzone = 16000;
 
 struct XInputGamepad {
@@ -163,6 +165,9 @@ XInputGetStateFn resolve_xinput() {
     return fn;
 }
 
+// Every button down in the last look, without the stick (for setting one). As XInput has them.
+std::atomic<std::uint16_t> g_pad_raw{0};
+
 std::uint16_t poll_sdl3_mask(bool& any_connected) {
     const Sdl3PadApi api = resolve_sdl3_pad();
     if (!api.ready) return 0;
@@ -179,6 +184,11 @@ std::uint16_t poll_sdl3_mask(bool& any_connected) {
         void* pad = existing ? existing : api.open_gamepad(ids[i]);
         if (!pad) continue;
         std::uint16_t pad_mask = 0;
+        std::uint32_t raw = 0;
+        for (int b = 0; b <= 20; ++b)
+            if (const std::uint32_t bit = sdl_button_bit(b); bit != 0 && api.get_button(pad, b)) raw |= bit;
+        g_pad_raw.fetch_or(static_cast<std::uint16_t>(raw), std::memory_order_relaxed);
+        if (raw & kPadX) pad_mask |= kPadX;
         if (api.get_button(pad, 0)) pad_mask |= kPadA;
         if (api.get_button(pad, 1)) pad_mask |= kPadB;
         if (api.get_button(pad, 9)) pad_mask |= kPadLB;
@@ -211,7 +221,8 @@ std::uint16_t poll_xinput_mask(bool& any_connected) {
         XInputState st{};
         if (fn(u, &st) != 0) continue;
         any_connected = true;
-        mask |= st.gamepad.buttons & (kPadUp | kPadDown | kPadLeft | kPadRight | kPadLB | kPadRB | kPadA | kPadB);
+        g_pad_raw.fetch_or(st.gamepad.buttons & 0xF3FFu, std::memory_order_relaxed);
+        mask |= st.gamepad.buttons & (kPadX | kPadUp | kPadDown | kPadLeft | kPadRight | kPadLB | kPadRB | kPadA | kPadB);
         if (st.gamepad.thumb_ly > kStickDeadzone) mask |= kPadUp;
         else if (st.gamepad.thumb_ly < -kStickDeadzone) mask |= kPadDown;
         if (st.gamepad.thumb_lx < -kStickDeadzone) mask |= kPadLeft;
@@ -263,12 +274,13 @@ struct PadPoller {
     TimePoint next_repeat{};
 
     void reset_on_open() {
-        prev_mask = kPadA | kPadB;
+        prev_mask = kPadA | kPadB | kPadX | kPadLB | kPadRB;
         repeat_dir = 0;
         has_repeat = false;
     }
 
     std::optional<PauseAction> poll() {
+        g_pad_raw.store(0, std::memory_order_relaxed);
         bool sdl_connected = false;
         bool xi_connected = false;
         const std::uint16_t sdl_mask = poll_sdl3_mask(sdl_connected);
@@ -279,7 +291,9 @@ struct PadPoller {
         } else if (xi_mask != 0 && sdl_mask == 0) {
             g_gamepad_kind.store(0, std::memory_order_relaxed);
         }
-        const std::uint16_t mask = sdl_mask | xi_mask | sony_mask;
+        const std::uint16_t sony_raw = sony_hid::raw_buttons();
+        g_pad_raw.fetch_or(sony_raw, std::memory_order_relaxed);
+        const std::uint16_t mask = static_cast<std::uint16_t>(sdl_mask | xi_mask | sony_mask | (sony_raw & kPadX));
         const std::uint16_t pressed = static_cast<std::uint16_t>(mask & ~prev_mask);
         prev_mask = mask;
 
@@ -289,8 +303,12 @@ struct PadPoller {
             return PauseAction{PauseActionKind::Back, false};
         }
         if (pressed & kPadA) return PauseAction{PauseActionKind::Accept, false};
-        if (pressed & kPadLB) return PauseAction{PauseActionKind::Left, true};
-        if (pressed & kPadRB) return PauseAction{PauseActionKind::Right, true};
+        if (pressed & kPadX) return PauseAction{PauseActionKind::Clear, false};
+        if (pressed & (kPadLB | kPadRB)) {
+            repeat_dir = 0;
+            has_repeat = false;
+            return PauseAction{(pressed & kPadLB) ? PauseActionKind::TabLeft : PauseActionKind::TabRight, false};
+        }
 
         const auto now = Clock::now();
         const std::uint16_t dir_bits = mask & (kPadUp | kPadDown | kPadLeft | kPadRight);
@@ -325,6 +343,9 @@ std::optional<PauseAction> action_from_vk(std::uint32_t vk, std::uint32_t mods) 
         case 'A': return PauseAction{PauseActionKind::Left, fast};
         case VK_RIGHT:
         case 'D': return PauseAction{PauseActionKind::Right, fast};
+        case 'Q': return PauseAction{PauseActionKind::TabLeft, false};
+        case 'E': return PauseAction{PauseActionKind::TabRight, false};
+        case VK_DELETE: return PauseAction{PauseActionKind::Clear, false};
         case VK_RETURN:
         case VK_SPACE: return PauseAction{PauseActionKind::Accept, false};
         case VK_ESCAPE:
@@ -333,15 +354,15 @@ std::optional<PauseAction> action_from_vk(std::uint32_t vk, std::uint32_t mods) 
     }
 }
 
-constexpr std::array<std::uint32_t, 12> kPolledVks = {
-    VK_UP, 'W', VK_DOWN, 'S', VK_LEFT, 'A', VK_RIGHT, 'D', VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK};
+constexpr std::array<std::uint32_t, 15> kPolledVks = {
+    VK_UP, 'W', VK_DOWN, 'S', VK_LEFT, 'A', VK_RIGHT, 'D', VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, 'Q', 'E', VK_DELETE};
 
 struct KeyPoller {
     std::uint16_t prev_mask = 0;
     bool ignoring = false;
     TimePoint ignore_until{};
-    std::array<TimePoint, 12> last_polled{};
-    std::array<bool, 12> has_polled{};
+    std::array<TimePoint, kPolledVks.size()> last_polled{};
+    std::array<bool, kPolledVks.size()> has_polled{};
 
     static std::pair<std::uint16_t, std::uint32_t> sample() {
         HWND fg = GetForegroundWindow();
@@ -367,6 +388,7 @@ struct KeyPoller {
     }
 
     bool accept_from_vise(std::uint32_t vk) {
+        if (ignoring && Clock::now() < ignore_until) return false;
         for (std::size_t i = 0; i < kPolledVks.size(); ++i) {
             if (kPolledVks[i] == vk) {
                 prev_mask |= static_cast<std::uint16_t>(1u << i);
@@ -445,6 +467,70 @@ struct MouseTracker {
     }
 } g_mouse;
 
+// ---- Setting a button or key: the next one pressed ----
+
+constexpr int kCaptureSec = 5;
+
+struct Capture {
+    bool active = false;
+    std::uint16_t pad_down = 0;          // down when it began, or since: not new
+    std::array<bool, 256> keys_down{};
+    TimePoint until{};
+
+    static bool down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    static bool focused() {
+        DWORD pid = 0;
+        if (HWND fg = GetForegroundWindow()) GetWindowThreadProcessId(fg, &pid);
+        return pid == GetCurrentProcessId();
+    }
+
+    // Once a frame, after the pad was looked at.
+    void update(PauseMenuState& st) {
+        if (!st.capturing) {
+            active = false;
+            return;
+        }
+        const std::uint16_t pad = g_pad_raw.load(std::memory_order_relaxed);
+        const auto now = Clock::now();
+        if (!active) {
+            active = true;
+            until = now + std::chrono::seconds(kCaptureSec);
+            pad_down = pad;
+            for (int vk = 0; vk < 256; ++vk) keys_down[static_cast<std::size_t>(vk)] = down(vk);
+        }
+        const PauseRowMeta meta = pause_row_meta(static_cast<PauseRow>(st.selected));
+        const std::uint32_t pressed = pad & ~pad_down & ~button::kMenu;  // Menu is the game's pause
+        pad_down = pad;
+        std::uint8_t key = 0;
+        bool escape = false;
+        if (focused()) {
+            for (int vk = 0; vk < 256; ++vk) {
+                bool& was = keys_down[static_cast<std::size_t>(vk)];
+                const bool is = down(vk);
+                if (is && !was) {
+                    if (vk == VK_ESCAPE || vk == VK_LBUTTON) escape = true;
+                    else if (key_name(static_cast<std::uint8_t>(vk)) != "?") key = static_cast<std::uint8_t>(vk);
+                }
+                was = is;
+            }
+        }
+        if (escape || now >= until || (meta.is_key_bind && (pressed & button::kB) != 0)) {
+            st.cancel_capture();
+        } else if (meta.is_pad_bind && pressed != 0) {
+            st.bind_pad(pressed & (~pressed + 1u));  // one of them
+        } else if (meta.is_key_bind && key != 0) {
+            st.bind_key(key);
+        }
+        st.capture_left = static_cast<int>(std::ceil(std::chrono::duration<float>(until - now).count()));
+        if (st.capturing) return;
+        // That press was no command to the menu.
+        active = false;
+        g_key_poller.reset_on_open();
+        g_pad_poller.repeat_dir = 0;
+        g_pad_poller.has_repeat = false;
+    }
+} g_capture;
+
 bool g_unsaved = false;  // under g_mu
 
 // ---- Config persistence & live application -----------------------------------
@@ -470,6 +556,7 @@ void flush_state_to_live_and_ini(PauseMenuState& st) {
         Config updated = config();
         st.apply_to(updated);
         set_config(updated);
+        pad_reader_setup();
         hud_apply(updated);
     }
     if (!g_unsaved || g_mouse.dragging_row >= 0) return;
@@ -540,8 +627,9 @@ int32_t VISE_CALL on_pause_command(void* /*user*/, vise_handle_t /*entry*/, cons
 
 void VISE_CALL on_key(void* /*user*/, uint32_t vk_code, int32_t down, uint32_t modifiers) {
     if (down == 0 || !g_open.load(std::memory_order_acquire)) return;
-    g_input_is_gamepad.store(false, std::memory_order_release);
     std::lock_guard<std::mutex> lock(g_mu);
+    if (g_state.capturing) return;  // g_capture reads it
+    g_input_is_gamepad.store(false, std::memory_order_release);
     if (!g_key_poller.accept_from_vise(vk_code)) return;
     if (auto act = action_from_vk(vk_code, modifiers)) {
         g_state.apply(*act);
@@ -556,7 +644,6 @@ void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
     const float vw = d->viewport_width;
     const float vh = d->viewport_height;
     if (!(vw > 0.0f && vh > 0.0f && std::isfinite(vw) && std::isfinite(vh))) return;
-    const auto items = settings_items();
     const float unit = look::scale(vw, vh);
 
     PauseMenuState st{};
@@ -567,17 +654,20 @@ void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
     {
         std::lock_guard<std::mutex> lock(g_mu);
         if (g_open.load(std::memory_order_acquire)) {
+            const std::size_t tab_before = pause_tab_of(g_state.selected);
+            const bool was_capturing = g_state.capturing;
             if (auto pad_act = g_pad_poller.poll()) {
-                g_input_is_gamepad.store(true, std::memory_order_release);
+                if (!was_capturing) g_input_is_gamepad.store(true, std::memory_order_release);
                 g_state.apply(*pad_act);
             }
             std::vector<PauseAction> key_acts;
             g_key_poller.poll(key_acts);
-            if (!key_acts.empty()) {
+            if (!key_acts.empty() && !was_capturing) {
                 g_input_is_gamepad.store(false, std::memory_order_release);
                 for (const auto& act : key_acts) g_state.apply(act);
             }
-            if (auto m = g_mouse.query(vw, vh)) {
+            if (auto m = g_mouse.query(vw, vh); m && !was_capturing) {
+                const auto items = settings_items(pause_tab_of(g_state.selected));
                 if (m->moved || m->just_pressed) g_input_is_gamepad.store(false, std::memory_order_release);
                 const float mx = m->x / unit, my = m->y / unit;
                 const auto slide = [&](std::size_t row) {
@@ -591,13 +681,16 @@ void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
                     if (m->down) slide(g_state.selected);
                 } else if (m->just_pressed && on_back) {
                     g_state.apply(PauseAction{PauseActionKind::Back, false});
+                } else if (const int tab = m->just_pressed ? settings_tab_at(mx, my) : -1; tab >= 0) {
+                    if (static_cast<std::size_t>(tab) != pause_tab_of(g_state.selected))
+                        g_state.apply(PauseAction{PauseActionKind::TabRight, false});
                 } else if ((m->moved || m->just_pressed) && mx >= look::kListX && mx <= look::kListX + look::kListW) {
                     float y = look::kListTop;
                     const std::size_t end = look::end_shown(items, g_first);
                     for (std::size_t i = g_first; i < end; y += items[i++].height()) {
                         if (!items[i].heading.empty() || my < y || my >= y + items[i].height()) continue;
                         const std::size_t row = items[i].row;
-                        g_state.selected = row;
+                        g_state.select(row);
                         if (!m->just_pressed) break;
                         const PauseRowMeta meta = pause_row_meta(static_cast<PauseRow>(row));
                         if (meta.is_slider) {
@@ -616,7 +709,10 @@ void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
                     }
                 }
             }
-            g_first = look::first_shown(items, g_first, g_state.selected);
+            g_capture.update(g_state);
+            const std::size_t tab = pause_tab_of(g_state.selected);
+            if (tab != tab_before) g_first = 0;
+            g_first = look::first_shown(settings_items(tab), g_first, g_state.selected);
             first = g_first;
             flush_state_to_live_and_ini(g_state);
             st = g_state;

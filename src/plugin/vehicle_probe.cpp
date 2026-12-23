@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/cold_start.hpp"
 #include "core/game_facts.hpp"
 #include "core/realism.hpp"
 #include "plugin/host_log.hpp"
@@ -280,6 +281,32 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     if (was != g_stall.stalled()) MT_INFO("engine %s in gear %d", was ? "started" : "stalled", in.gear);
 }
 
+ColdStart<Handle> g_cold;
+
+// A bicycle has no engine to be off.
+bool is_bicycle(const Handle& car) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 2;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    if (!call(native::kGetEntityModel, c) || c.return_count < 1) return false;
+    vise_native_ctx_v1 k{};
+    k.arg_count = 1;
+    k.args[0] = c.returns[0];
+    return call(native::kIsThisModelABicycle, k) && k.return_count >= 1 && (k.returns[0] & 0xFF) != 0;
+}
+
+// At the wheel: a car that stood there dead starts in neutral, unless its gear is known (gearbox_hook).
+void start_cold(const Handle& car) {
+    const auto dead = g_cold.at_wheel(car, [&] { return engine_runs(car); });
+    if (!dead) return;
+    static std::uint32_t count = 0;
+    SharedState& s = shared();
+    const bool cold = *dead && !is_bicycle(car);
+    s.cold_start.store(cold ? ++count : 0, std::memory_order_relaxed);
+    if (config().log) MT_INFO("got in; the engine was %s", *dead ? "off" : "running");
+}
+
 // A native with no arguments that returns a bool; false when the call fails.
 bool ask_flag(std::uint64_t hash, bool& out) {
     vise_native_ctx_v1 c{};
@@ -358,8 +385,12 @@ InVehicle probe(float dt, bool& held) {
         // On foot, only on the way in: the car named may be the last one, and LT aims.
         bool getting_into = false;
         if (on_foot && !ask_about_ped(native::kIsPedGettingIntoAVehicle, lo, hi, getting_into)) getting_into = false;
-        if (known && (!on_foot || getting_into) && !(car == Handle{}) && has_pedals(car))
+        if (known && (!on_foot || getting_into) && !(car == Handle{}) && has_pedals(car)) {
             shared().getting_in_ms.store(now_ms(), std::memory_order_relaxed);
+            g_cold.approach(car, [&] { return engine_runs(car); });
+        } else if (on_foot && !getting_into) {
+            g_cold.away();
+        }
         return InVehicle::No;
     }
     if (!known) return InVehicle::Yes;
@@ -372,7 +403,10 @@ InVehicle probe(float dt, bool& held) {
         last_car = car;
         shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
     }
-    if (driver == Driver::Player && has_pedals(car)) shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
+    if (driver == Driver::Player && has_pedals(car)) {
+        start_cold(car);
+        shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
+    }
     if (!(car == Handle{})) read_engine(car);
     held = roll_and_hold(car, dt);
     if (driver == Driver::Player && has_pedals(car)) {
@@ -442,6 +476,8 @@ void vehicle_probe_install(const vise_host_api_v1* host) {
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_stall.reset();
+    g_cold.away();
+    shared().cold_start.store(0, std::memory_order_relaxed);
     shared().stalled.store(false, std::memory_order_relaxed);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = {};

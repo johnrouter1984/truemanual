@@ -14,7 +14,10 @@
 
 namespace mt::plugin {
 
-std::span<const look::Item> settings_items();
+std::span<const look::Item> settings_items(std::size_t tab);
+
+// The tab at a place (reference pixels), as last drawn; -1 = none. The overlay thread.
+int settings_tab_at(float x, float y);
 
 struct PageInput {
     bool gamepad = false;

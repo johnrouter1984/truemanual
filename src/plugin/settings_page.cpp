@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "core/keyboard.hpp"
+#include "core/pad.hpp"
 #include "plugin/button_icons.hpp"
 #include "plugin/game_atlas.hpp"
 #include "plugin/vise_ui_bridge.hpp"
@@ -35,10 +37,11 @@ const ViseUiBridge* bridge() {
 enum class Face { Plain, Condensed, Heavy };
 enum class Align { Left, Right, Centre };
 
-// A picture of a button: the game's own (Xbox), or one of ours.
+// A picture of a button: the game's own (Xbox), one of ours, or a key's cap with its name.
 struct Button {
     const char* game = nullptr;
-    IconId ours;
+    IconId ours = IconId::Count;
+    std::string cap{};
 };
 
 class Painter {
@@ -102,19 +105,26 @@ public:
         return w / u_;
     }
 
-    float button_width(const Button& b, float size) const {
+    float button_width(const Button& b, float size) {
         const AtlasRect* r = picture(b);
+        if (r == nullptr && b.ours == IconId::Count)
+            return std::max(size, measure(b.cap, size * kCapText, Face::Condensed, kTabTracking) + size * 0.6f);
         return r != nullptr ? size * static_cast<float>(r->w) / static_cast<float>(atlas_->find("btn_a")->h) : size;
     }
 
     // `size`: how tall a round one is.
-    void button(const Button& b, float x, float mid, float size) {
+    void button(const Button& b, float x, float mid, float size, float a = 1.0f) {
         if (const AtlasRect* r = picture(b)) {
             const float k = size / static_cast<float>(atlas_->find("btn_a")->h);
             sprite(*r, x, mid - static_cast<float>(r->h) * k * 0.5f, static_cast<float>(r->w) * k, static_cast<float>(r->h) * k,
-                   {1, 1, 1});
+                   {1, 1, 1, a});
+        } else if (b.ours == IconId::Count) {
+            const float w = button_width(b, size);
+            rect(x, mid - size * 0.5f, w, size, {kText.r, kText.g, kText.b, a}, size * 0.2f);
+            text(b.cap, x + w * 0.5f, mid - size * kCapText * 0.5f, size * kCapText, Face::Condensed, kTabTracking,
+                 {kInk.r, kInk.g, kInk.b, a}, Align::Centre);
         } else {
-            icons::draw_icon(d_, b.ours, x * u_, (mid - size * 0.5f) * u_, size * u_, kText.r, kText.g, kText.b, alpha_);
+            icons::draw_icon(d_, b.ours, x * u_, (mid - size * 0.5f) * u_, size * u_, kText.r, kText.g, kText.b, a * alpha_);
         }
     }
 
@@ -127,6 +137,7 @@ public:
     }
 
 private:
+    static constexpr float kCapText = 0.5f;  // a cap's letters by its height
     // Of VISE's own font (Segoe UI): the share of its size its capitals take, and their top.
     static constexpr float kCapShare = 0.526f, kCapTopShare = 0.285f;
     static std::int32_t weight(Face f) { return f == Face::Plain ? VISE_TEXT_WEIGHT_REGULAR : VISE_TEXT_WEIGHT_BOLD; }
@@ -158,33 +169,102 @@ private:
 
 // ---- Buttons ----
 
+// The picture of one pad button.
+Button pad_picture(std::uint32_t bit, std::uint8_t kind) {
+    struct Row {
+        std::uint32_t bit;
+        IconId xbox, ps, sw;
+        const char *ps_name, *sw_name;
+    };
+    using enum IconId;
+    static constexpr Row kRows[] = {
+        {button::kA, XboxA, PsCross, SwitchB, "", ""},
+        {button::kB, XboxB, PsCircle, SwitchA, "", ""},
+        {button::kX, XboxX, PsSquare, SwitchY, "", ""},
+        {button::kY, SwitchY, PsTriangle, XboxX, "", ""},
+        {button::kLB, XboxLb, PsL1, SwitchL, "", ""},
+        {button::kRB, XboxRb, PsR1, SwitchR, "", ""},
+        {button::kUp, XboxDpadDown, PsDpadDown, SwitchDpadDown, "", ""},
+        {button::kDown, XboxDpadDown, PsDpadDown, SwitchDpadDown, "", ""},
+        {button::kLeft, XboxDpadDown, PsDpadDown, SwitchDpadDown, "", ""},
+        {button::kRight, XboxDpadDown, PsDpadDown, SwitchDpadDown, "", ""},
+        {button::kLS, Count, Count, Count, "L3", "LS"},
+        {button::kRS, Count, Count, Count, "R3", "RS"},
+        {button::kView, Count, Count, Count, "SHARE", "MINUS"},
+        {button::kMenu, Count, Count, Count, "OPTIONS", "PLUS"},
+    };
+    for (const Row& r : kRows) {
+        if (r.bit != bit) continue;
+        if (kind == 1) return {nullptr, r.ps, r.ps_name};
+        if (kind == 2) return {nullptr, r.sw, r.sw_name};
+        static constexpr std::pair<std::uint32_t, const char*> kGame[] = {
+            {button::kA, "btn_a"}, {button::kB, "btn_b"}, {button::kX, "btn_x"}, {button::kY, "btn_y"},
+            {button::kLB, "btn_lb"}, {button::kRB, "btn_rb"}, {button::kLS, "btn_l3"}, {button::kRS, "btn_r3"},
+            {button::kUp, "btn_dpad_up"}, {button::kDown, "btn_dpad_down"}, {button::kLeft, "btn_dpad_left"},
+            {button::kRight, "btn_dpad_right"}, {button::kView, "btn_view"}, {button::kMenu, "btn_menu"}};
+        Button b{nullptr, r.xbox, std::string(button_name(bit))};
+        for (const auto& [g, name] : kGame)
+            if (g == bit) b.game = name;
+        return b;
+    }
+    return {nullptr, Count, "?"};
+}
+
+Button key_picture(std::uint8_t vk) {
+    static constexpr std::pair<std::uint8_t, const char*> kNames[] = {
+        {0x26, "UP"}, {0x28, "DOWN"}, {0x25, "LEFT"}, {0x27, "RIGHT"}, {0x21, "PG UP"}, {0x22, "PG DN"},
+        {0xA0, "L SHIFT"}, {0xA1, "R SHIFT"}, {0xA2, "L CTRL"}, {0xA3, "R CTRL"}, {0xA4, "L ALT"}, {0xA5, "R ALT"}};
+    for (const auto& [k, name] : kNames)
+        if (k == vk) return {nullptr, IconId::Count, name};
+    std::string name = key_name(vk);
+    if (name.starts_with("NUM")) name.insert(3, " ");
+    return {nullptr, IconId::Count, name};
+}
+
 struct Buttons {
-    Button accept, back, adjust, fast_left, fast_right, throttle;
-    bool two_fast;
+    Button accept, back, adjust, clear, tab_left, tab_right, throttle;
 };
 
 Buttons buttons_of(PageInput in) {
     if (!in.gamepad)
         return {{nullptr, IconId::KeyEnter}, {nullptr, IconId::KeyEsc}, {nullptr, IconId::KeyArrowsLr},
-                {nullptr, IconId::KeyShift}, {nullptr, IconId::KeyShift}, {nullptr, IconId::KeyW}, false};
-    if (in.kind == 1)
-        return {{nullptr, IconId::PsCross}, {nullptr, IconId::PsCircle}, {nullptr, IconId::PsDpadLr},
-                {nullptr, IconId::PsL1}, {nullptr, IconId::PsR1}, {nullptr, IconId::PsR2}, true};
-    if (in.kind == 2)
-        return {{nullptr, IconId::SwitchB}, {nullptr, IconId::SwitchA}, {nullptr, IconId::SwitchDpadLr},
-                {nullptr, IconId::SwitchL}, {nullptr, IconId::SwitchR}, {nullptr, IconId::SwitchZr}, true};
-    return {{"btn_a", IconId::XboxA}, {"btn_b", IconId::XboxB}, {"btn_dpad_lr", IconId::XboxDpadLr},
-            {"btn_lb", IconId::XboxLb}, {"btn_rb", IconId::XboxRb}, {"btn_rt", IconId::XboxRt}, true};
+                {nullptr, IconId::Count, "DEL"}, key_picture('Q'), key_picture('E'), {nullptr, IconId::KeyW}};
+    const auto pad = [&](std::uint32_t bit) { return pad_picture(bit, in.kind); };
+    const Button lr = in.kind == 1   ? Button{nullptr, IconId::PsDpadLr}
+                      : in.kind == 2 ? Button{nullptr, IconId::SwitchDpadLr}
+                                     : Button{"btn_dpad_lr", IconId::XboxDpadLr};
+    const Button rt = in.kind == 1   ? Button{nullptr, IconId::PsR2}
+                      : in.kind == 2 ? Button{nullptr, IconId::SwitchZr}
+                                     : Button{"btn_rt", IconId::XboxRt};
+    return {pad(button::kA), pad(button::kB), lr, pad(button::kX), pad(button::kLB), pad(button::kRB), rt};
 }
 
 // ---- Parts ----
 
-void slanted_tab(Painter& p, float x, float w) {
+void slanted_tab(Painter& p, float x, float w, Color c) {
     constexpr int kBands = 6;
     for (int i = 0; i < kBands; ++i) {
         const auto n = static_cast<float>(i);
-        p.rect(x - kTabSkew * (n + 0.5f) / kBands, kTabY + kTabH * n / kBands, w, kTabH / kBands, kText);
+        p.rect(x - kTabSkew * (n + 0.5f) / kBands, kTabY + kTabH * n / kBands, w, kTabH / kBands, c);
     }
+}
+
+constexpr std::string_view kTabs[kPauseTabCount] = {"SETTINGS", "CONTROLS"};
+std::array<std::pair<float, float>, kPauseTabCount> g_tabs{};  // left and right, as last drawn
+
+void tabs(Painter& p, std::size_t selected, const Buttons& b) {
+    p.button(b.tab_left, kTabLeftX, kTabMid, kTabButton);
+    float x = kTabsX;
+    for (std::size_t i = 0; i < kPauseTabCount; ++i) {
+        const float w = p.measure(kTabs[i], kTabCap, Face::Condensed, kTabTracking) + kTabPad;
+        slanted_tab(p, x, w, i == selected ? kText : kTabFill);
+        p.text(kTabs[i], x + kTabTextX, kTabCapTop, kTabCap, Face::Condensed, kTabTracking, i == selected ? kInk : kText);
+        g_tabs[i] = {x, x + w};
+        x += w + kTabGap;
+    }
+    x += kTabEndGap;
+    p.button(b.tab_right, x, kTabMid, kTabButton);
+    p.text("v" MT_VERSION, x + p.button_width(b.tab_right, kTabButton) + 18, kTabCapTop + 2, 14, Face::Plain, kTextTracking, kFaint);
 }
 
 void plain(Painter& p, std::string_view t, float x, float mid, Color c, Align a = Align::Left) {
@@ -231,14 +311,36 @@ void choice(Painter& p, float mid, std::string_view word, std::size_t index, std
           Align::Right);
 }
 
-void row(Painter& p, const PauseMenuState& st, std::size_t i, float y, bool selected) {
+// What a row's button or key is set to, or that it waits for a new one.
+void bound(Painter& p, const PauseMenuState& st, std::size_t i, float mid, bool waiting, std::uint8_t kind, Color c) {
+    if (waiting) {
+        plain(p, "Press a " + std::string(st.pad_bind(i) != 0 || pause_row_meta(static_cast<PauseRow>(i)).is_pad_bind ? "button" : "key") +
+                     "...  " + std::to_string(st.capture_left), kValueRight, mid, c, Align::Right);
+        return;
+    }
+    const std::uint32_t pad = st.pad_bind(i);
+    const std::uint8_t key = st.key_bind(i);
+    if (pad == 0 && key == 0) {
+        plain(p, "None", kValueRight, mid, c, Align::Right);
+        return;
+    }
+    const Button b = pad != 0 ? pad_picture(pad, kind) : key_picture(key);
+    const float x = kValueRight - p.button_width(b, kHintButton);
+    p.button(b, x, mid, kHintButton, c.a);
+    // The D-pad's picture hardly shows which way.
+    const std::string_view way = pad == button::kUp ? "Up" : pad == button::kDown ? "Down" : pad == button::kLeft ? "Left" : pad == button::kRight ? "Right" : "";
+    plain(p, way, x - 12, mid, c, Align::Right);
+}
+
+void row(Painter& p, const PauseMenuState& st, std::size_t i, float y, bool selected, std::uint8_t kind) {
     const float mid = y + kPitch * 0.5f;
     if (selected) {
         const float solid = kListW * 0.42f;
         p.rect(kListX, y, solid + 1, kBarH, kText);
         p.gradient(kListX + solid, y, kListW - solid, kBarH, kText, kBarEnd, VISE_GRADIENT_HORIZONTAL);
     }
-    const Color c = selected ? kInk : kText;
+    Color c = selected ? kInk : kText;
+    if (!st.in_use(i)) c.a = kFaint.a;  // does nothing as things are set
     const PauseRowMeta meta = pause_row_meta(static_cast<PauseRow>(i));
     plain(p, meta.label, kTextX, mid, c);
     if (meta.is_toggle) toggle(p, mid, st.toggle_value(i), c);
@@ -246,11 +348,13 @@ void row(Painter& p, const PauseMenuState& st, std::size_t i, float y, bool sele
     else if (meta.is_selector) {
         const auto [index, count] = st.selector_position(i);
         choice(p, mid, st.value_label(i, false), index, count, c);
+    } else if (meta.is_bind()) {
+        bound(p, st, i, mid, selected && st.capturing, kind, c);
     }
 }
 
 // The description: wrapped, {name} is a button's picture. Returns where its last line starts.
-float body(Painter& p, std::string_view t, float cap_top, const Buttons& b) {
+float body(Painter& p, std::string_view t, float cap_top, const Buttons& b, Color c = kText) {
     const float space = p.measure(" ", kTextCap, Face::Plain, 0) + kTextTracking * 2;
     const float right = p.width() - kBodyRight;
     float x = kDetailX;
@@ -259,45 +363,34 @@ float body(Painter& p, std::string_view t, float cap_top, const Buttons& b) {
         std::string_view word = t.substr(0, n);
         t.remove_prefix(std::min(n + 1, t.size()));
         if (word.empty()) continue;
-        std::array<const Button*, 2> pics{};
+        const Button* pic = nullptr;
         std::string_view after;
         if (const auto close = word.find('}'); word.front() == '{' && close != std::string_view::npos) {
             const std::string_view name = word.substr(1, close - 1);
             after = word.substr(close + 1);
             word = {};
-            if (name == "dpad_lr") pics = {&b.adjust, nullptr};
-            else if (name == "throttle") pics = {&b.throttle, nullptr};
-            else if (name == "fast_step") pics = {&b.fast_left, b.two_fast ? &b.fast_right : nullptr};
+            pic = name == "dpad_lr" ? &b.adjust : &b.throttle;
         }
-        const std::string_view say = pics[0] != nullptr ? after : word;
-        float w = p.measure(say, kTextCap, Face::Plain, kTextTracking);
-        for (const Button* q : pics)
-            if (q != nullptr) w += p.button_width(*q, kBodyButton) + 3;
+        const std::string_view say = pic != nullptr ? after : word;
+        const float pic_w = pic != nullptr ? p.button_width(*pic, kBodyButton) + 3 : 0.0f;
+        const float w = pic_w + p.measure(say, kTextCap, Face::Plain, kTextTracking);
         if (x > kDetailX && x + w > right) {
             x = kDetailX;
             cap_top += kBodyPitch;
         }
-        float at = x;
-        for (const Button* q : pics) {
-            if (q == nullptr) continue;
-            p.button(*q, at, cap_top + kTextCap * 0.5f, kBodyButton);
-            at += p.button_width(*q, kBodyButton) + 3;
-        }
-        p.text(say, at, cap_top, kTextCap, Face::Plain, kTextTracking, kText);
+        const float at = x + pic_w;
+        if (pic != nullptr) p.button(*pic, x, cap_top + kTextCap * 0.5f, kBodyButton);
+        p.text(say, at, cap_top, kTextCap, Face::Plain, kTextTracking, c);
         x += w + space;
     }
     return cap_top;
 }
 
 // One hint, its button's right edge at `right`. Returns the next one's.
-float hint(Painter& p, float right, std::string_view word, std::initializer_list<const Button*> pics) {
-    const float mid = kHintButtonTop + kHintButton * 0.5f;
-    for (auto it = pics.end(); it != pics.begin();) {
-        const Button& b = **--it;
-        const float w = p.button_width(b, kHintButton);
-        p.button(b, right - w, mid, kHintButton);
-        right -= w + (it != pics.begin() ? 3.0f : kHintWordGap);
-    }
+float hint(Painter& p, float right, std::string_view word, const Button& b) {
+    const float w = p.button_width(b, kHintButton);
+    p.button(b, right - w, kHintButtonTop + kHintButton * 0.5f, kHintButton);
+    right -= w + kHintWordGap;
     for (const auto& [dx, dy] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}, {1.0f, 1.0f}})
         p.text(word, right + dx * kHintOutline, kHintCapTop + dy * kHintOutline, kHintCap, Face::Heavy, kHintTracking, kOutline,
                Align::Right);
@@ -306,35 +399,46 @@ float hint(Painter& p, float right, std::string_view word, std::initializer_list
 
 }  // namespace
 
-std::span<const Item> settings_items() {
+std::span<const Item> settings_items(std::size_t tab) {
     static const auto items = [] {
-        std::vector<Item> out;
+        std::array<std::vector<Item>, kPauseTabCount> out;
         for (std::size_t i = 0; i < kPauseRowCount; ++i) {
+            auto& list = out[pause_tab_of(i)];
             switch (static_cast<PauseRow>(i)) {
-                case PauseRow::StartManual: out.push_back({"GEARBOX"}); break;
-                case PauseRow::IdleCreep: out.push_back({"REALISM"}); break;
-                case PauseRow::Gauge: out.push_back({"GAUGE"}); break;
-                case PauseRow::CheckUpdates: out.push_back({"MOD"}); break;
+                case PauseRow::StartManual: list.push_back({"GEARBOX"}); break;
+                case PauseRow::IdleCreep: list.push_back({"REALISM"}); break;
+                case PauseRow::Gauge: list.push_back({"GAUGE"}); break;
+                case PauseRow::CheckUpdates: list.push_back({"MOD"}); break;
+                case PauseRow::Input: list.push_back({"GENERAL"}); break;
+                case PauseRow::PadUp: list.push_back({"CONTROLLER"}); break;
+                case PauseRow::KeyUp: list.push_back({"KEYBOARD"}); break;
                 default: break;
             }
-            out.push_back({{}, i});
+            list.push_back({{}, i});
         }
         return out;
     }();
-    return items;
+    return items[tab];
+}
+
+int settings_tab_at(float x, float y) {
+    if (y < kTabY || y > kTabY + kTabH) return -1;
+    for (std::size_t i = 0; i < g_tabs.size(); ++i)
+        if (x >= g_tabs[i].first && x < g_tabs[i].second) return static_cast<int>(i);
+    return -1;
 }
 
 void draw_settings_page(const vise_draw_api_v1* d, const PauseMenuState& st, std::size_t first, PageInput input, float alpha) {
     Painter p(d, alpha);
     p.backdrop();
     p.text("MANUAL TRANSMISSION", kTitleX, kTitleCapTop, kTitleCap, Face::Condensed, kTitleTracking, kText);
-    const float tab_x = kListX + kTabSkew, tab_w = p.measure("SETTINGS", kTabCap, Face::Condensed, kTabTracking) + kTabPad;
-    slanted_tab(p, tab_x, tab_w);
-    p.text("SETTINGS", tab_x + kTabTextX, kTabCapTop, kTabCap, Face::Condensed, kTabTracking, kInk);
-    p.text("v" MT_VERSION, tab_x + tab_w + 16, kTabCapTop + 2, 14, Face::Plain, kTextTracking, kFaint);
+    const Buttons b = buttons_of(input);
+    const std::size_t tab = pause_tab_of(st.selected);
+    tabs(p, tab, b);
 
     // The lines, then the rows: the highlight covers its own.
-    const auto items = settings_items();
+    const auto items = settings_items(tab);
+    const auto [low, high] = pause_tab_rows(tab);
     const std::size_t end = end_shown(items, first);
     float y = kListTop;
     for (std::size_t i = first; i < end; y += items[i++].height()) {
@@ -344,7 +448,7 @@ void draw_settings_page(const vise_draw_api_v1* d, const PauseMenuState& st, std
     }
     y = kListTop;
     for (std::size_t i = first; i < end; y += items[i++].height()) {
-        if (items[i].heading.empty()) row(p, st, items[i].row, y, items[i].row == st.selected);
+        if (items[i].heading.empty()) row(p, st, items[i].row, y, items[i].row == st.selected, input.kind);
         else p.text(items[i].heading, kTitleX, y + kHeadCapTop, kHeadCap, Face::Condensed, kHeadTracking, kText);
     }
 
@@ -352,7 +456,7 @@ void draw_settings_page(const vise_draw_api_v1* d, const PauseMenuState& st, std
     if (total > room) {
         const float h = kThumbBottom - kThumbTop, len = h * room / total;
         // By what the last screenful starts at, so the thumb reaches the end.
-        const std::size_t last = first_shown(items, 0, kPauseRowCount - 1);
+        const std::size_t last = first_shown(items, 0, high - 1);
         const float most = std::max(1.0f, height_of(items, 0, last));
         const float at = kThumbTop + (h - len) * std::min(1.0f, height_of(items, 0, first) / most);
         p.rect(kThumbX, at, kThumbW, len, kThumb, kThumbW * 0.5f);
@@ -360,25 +464,28 @@ void draw_settings_page(const vise_draw_api_v1* d, const PauseMenuState& st, std
     const auto count = [&](std::string_view t, float x, Color c) {
         return x + p.text(t, x, kCounterCapTop, kTextCap, Face::Plain, 0, c) + kCounterGap;
     };
-    count(std::to_string(kPauseRowCount), count("/", count(std::to_string(st.selected + 1), kCounterX, kText), kFaint), kFaint);
+    count(std::to_string(high - low), count("/", count(std::to_string(st.selected - low + 1), kCounterX, kText), kFaint), kFaint);
 
     const PauseRowMeta meta = pause_row_meta(static_cast<PauseRow>(st.selected));
-    const Buttons b = buttons_of(input);
     p.text(meta.title, kDetailX, kDetailCapTop, kDetailCap, Face::Condensed, kHeadTracking, kText);
     const float rule = std::min(kRuleW, p.width() - 24 - kDetailX);
     p.rect(kDetailX, kRuleY, kRuleSolid, kRuleH, kPink);
     p.gradient(kDetailX + kRuleSolid, kRuleY, rule - kRuleSolid, kRuleH, kPink, {kPink.r, kPink.g, kPink.b, 0},
                VISE_GRADIENT_HORIZONTAL);
-    const float after = body(p, meta.desc1, kBodyCapTop, b);
-    body(p, meta.desc2, after + kBodyPitch * 1.5f, b);
-
-    float x = hint(p, p.width() - kHintRight, "BACK", {&b.back});
-    if (meta.is_slider || meta.is_selector) x = hint(p, x, "ADJUST", {&b.adjust});
-    else x = hint(p, x, "SELECT", {&b.accept});
-    if (meta.is_slider) {
-        if (b.two_fast) hint(p, x, "FAST STEP", {&b.fast_left, &b.fast_right});
-        else hint(p, x, "FAST STEP", {&b.fast_left});
+    if (st.capturing) {
+        const float after = body(p, meta.is_pad_bind ? "Press the new button on your controller." : "Press the new key on your keyboard.",
+                                 kBodyCapTop, b);
+        body(p, "To keep the old one, just wait.", after + kBodyPitch * 1.5f, b);
+        return;
     }
+    float y2 = body(p, meta.desc1, kBodyCapTop, b);
+    if (!meta.desc2.empty()) y2 = body(p, meta.desc2, y2 + kBodyPitch * 1.5f, b);
+    if (!st.notice.empty()) body(p, st.notice, y2 + kBodyPitch * 1.5f, b, kPink);
+
+    float x = hint(p, p.width() - kHintRight, "BACK", b.back);
+    if (meta.is_slider || meta.is_selector) hint(p, x, "ADJUST", b.adjust);
+    else x = hint(p, x, meta.is_bind() ? "CHANGE" : "SELECT", b.accept);
+    if (st.can_clear(st.selected)) hint(p, x, "CLEAR", b.clear);
 }
 
 }  // namespace mt::plugin

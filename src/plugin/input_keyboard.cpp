@@ -31,9 +31,11 @@ bool held(std::uint8_t vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) !
 void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     SharedState& s = shared();
     if (!s.input_ready.load(std::memory_order_acquire)) return;
-    const KeyBindings& k = config().keys;
+    const Config& c = config();
+    const KeyBindings& k = c.keys;
     KeysDown down{};
-    if (game_has_focus()) down = {held(k.up), held(k.down), held(k.clutch), held(k.toggle), held(k.gauge)};
+    if (uses_keys(c.input) && game_has_focus())
+        down = {held(k.up), held(k.down), c.use_clutch && held(k.clutch), held(k.toggle), held(k.gauge)};
 
     const std::uint64_t now = now_ms();
     const bool driving = s.driving(now);

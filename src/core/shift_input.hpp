@@ -39,6 +39,7 @@ struct ShiftKeys {
     bool gauge_elsewhere = false; // a key shows/hides the gauge (input = keyboard): the view still shows
                                   // the prompt, but no pad button is taken for it
     std::uint32_t menus = 0;      // while any is held, the shift and clutch buttons are the game's
+    bool operator==(const ShiftKeys&) const = default;
 };
 
 struct ShiftContext {

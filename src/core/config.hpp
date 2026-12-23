@@ -29,8 +29,8 @@ struct Config {
     // input = gamepad: shift_up, shift_down, clutch (hands_off and gauge_toggle work in both modes)
     std::uint32_t shift_up = button::kX;    // VICTORY_MANUAL_KEYS=up,down (Manual-6: B up, X down)
     std::uint32_t shift_down = button::kB;
-    std::uint32_t clutch = button::kLB;     // VICTORY_MANUAL_CLUTCH; 0 = off
-    bool use_clutch = false;                // false: no clutch at all (clutch and key_clutch are off)
+    std::uint32_t clutch = button::kLB;     // VICTORY_MANUAL_CLUTCH; 0 = none; only with use_clutch
+    bool use_clutch = false;                // false: no clutch at all (clutch and key_clutch do nothing)
     std::uint32_t hands_off = button::kDown;  // held: all buttons are the game's; 0 = off (not in Manual-6)
     float over_rev_limit = game::kOverRevLimit;  // Manual-6 hard-codes 115%; 0 = never refuse a downshift
     // Manual: reverse is a gear below first, driven with RT; LT only ever brakes.
@@ -49,7 +49,7 @@ struct Config {
     // From NativeTransmission by 0xAuro (core/realism.hpp).
     bool engine_damage = true;              // manual: redlining and bad downshifts wear the engine
     float engine_damage_scale = 1.0f;       // how much, 0.1 to 5
-    bool stall_engine = false;              // manual: standing in 2nd or higher stalls the engine
+    bool stall_engine = true;               // manual: standing in 2nd or higher stalls the engine
     bool idle_creep = true;                 // manual: the car rolls off by itself in 1st, 2nd and R
     float creep_strength = 1.0f;            // how strongly, 0.2 to 2
     bool pause_menu = true;                 // the settings page in the game's pause menu

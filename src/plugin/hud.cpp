@@ -16,6 +16,7 @@
 #include "plugin/gauge_draw.hpp"
 #include "plugin/gauge_fonts.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/pad_reader.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_ui_bridge.hpp"
 #include "plugin/vise_util.hpp"
@@ -154,14 +155,14 @@ void VISE_CALL ini_watch(void* /*user*/, double dt) {
     g_ini_written = written;
     const ConfigResult r = parse_config(*text);
     for (const auto& w : r.warnings) MT_WARN("ini: %s", w.c_str());
-    // These are only read at the start, or can't change under a gearbox that is held in reverse.
+    // Can't change under a gearbox that is held in reverse.
     Config next = r.config;
     next.reverse_gear = config().reverse_gear;
-    next.gauge_toggle = config().gauge_toggle;
     set_config(next);
+    pad_reader_setup();
     hud_apply(next);
-    MT_INFO("hud: ini saved: size %.0f, x %.1f%%, y %.1f%%, %s, prompt x %.1f%% y %.1f%% (buttons, keys and "
-            "reverse_gear apply on the next start)",
+    MT_INFO("hud: ini saved: size %.0f, x %.1f%%, y %.1f%%, %s, prompt x %.1f%% y %.1f%% (reverse_gear and "
+            "start_manual apply on the next start)",
             static_cast<double>(r.config.hud_size), static_cast<double>(r.config.hud_x),
             static_cast<double>(r.config.hud_y), r.config.speed_unit == SpeedUnit::Mph ? "mph" : "km/h",
             static_cast<double>(r.config.prompt_x), static_cast<double>(r.config.prompt_y));

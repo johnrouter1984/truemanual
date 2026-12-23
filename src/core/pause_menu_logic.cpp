@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
+#include <span>
 #include <vector>
 
 namespace mt {
 namespace {
+
+constexpr InputMode kInputs[] = {InputMode::Auto, InputMode::Gamepad, InputMode::Keyboard};
 
 std::string fixed(float v, int digits) {
     char buf[32];
@@ -70,16 +74,84 @@ bool Config::* toggle_of(PauseRow row) {
         case PauseRow::Gauge: return &Config::hud;
         case PauseRow::CheckUpdates: return &Config::check_updates;
         case PauseRow::PauseMenuEntry: return &Config::pause_menu;
+        case PauseRow::UseClutch: return &Config::use_clutch;
         default: return nullptr;
     }
 }
+
+std::uint32_t Config::* pad_of(PauseRow row) {
+    switch (row) {
+        case PauseRow::PadUp: return &Config::shift_up;
+        case PauseRow::PadDown: return &Config::shift_down;
+        case PauseRow::PadGauge: return &Config::gauge_toggle;
+        case PauseRow::PadHandsOff: return &Config::hands_off;
+        case PauseRow::PadClutch: return &Config::clutch;
+        default: return nullptr;
+    }
+}
+
+std::uint8_t KeyBindings::* key_of(PauseRow row) {
+    switch (row) {
+        case PauseRow::KeyUp: return &KeyBindings::up;
+        case PauseRow::KeyDown: return &KeyBindings::down;
+        case PauseRow::KeyToggle: return &KeyBindings::toggle;
+        case PauseRow::KeyGauge: return &KeyBindings::gauge;
+        case PauseRow::KeyClutch: return &KeyBindings::clutch;
+        default: return nullptr;
+    }
+}
+
+constexpr PauseRow kPadRows[] = {PauseRow::PadUp, PauseRow::PadDown, PauseRow::PadGauge, PauseRow::PadHandsOff,
+                                 PauseRow::PadClutch};
+constexpr PauseRow kKeyRows[] = {PauseRow::KeyUp, PauseRow::KeyDown, PauseRow::KeyToggle, PauseRow::KeyGauge,
+                                 PauseRow::KeyClutch};
+
+bool is_shift(PauseRow r) {
+    return r == PauseRow::PadUp || r == PauseRow::PadDown || r == PauseRow::KeyUp || r == PauseRow::KeyDown;
+}
+
+// Whether two rows can't have the same button. The gauge's is pressed with Hands-Off held, when
+// the others do nothing.
+bool clash(PauseRow a, PauseRow b) {
+    if (a == PauseRow::PadGauge) return b == PauseRow::PadHandsOff;
+    if (b == PauseRow::PadGauge) return a == PauseRow::PadHandsOff;
+    return true;
+}
+
+template <typename Get>
+bool all_apart(std::span<const PauseRow> rows, Get get) {
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (get(rows[i]) == 0 && is_shift(rows[i])) return false;
+        for (std::size_t j = i + 1; j < rows.size(); ++j)
+            if (get(rows[i]) != 0 && get(rows[i]) == get(rows[j]) && clash(rows[i], rows[j])) return false;
+    }
+    return true;
+}
+
+// Puts `to` on `row`; any it can't share it with get what `row` had. Whether one did that is in use.
+template <typename T, typename Get, typename Used>
+bool swap_in(std::span<const PauseRow> rows, PauseRow row, T to, Get get, Used used) {
+    const T before = get(row);
+    bool swapped = false;
+    for (const PauseRow r : rows) {
+        if (r == row || get(r) != to || !clash(r, row)) continue;
+        get(r) = before;
+        swapped = swapped || used(r);
+    }
+    get(row) = to;
+    return swapped;
+}
+
+constexpr std::string_view kSwapped = "It was in use, so the two have swapped places.";
+constexpr std::string_view kRefused = "That one is needed by another control. Change that one first.";
 
 }  // namespace
 
 PauseRowMeta pause_row_meta(PauseRow row) {
     const bool slider = slider_of(row) != nullptr, toggle = toggle_of(row) != nullptr;
     const auto meta = [&](std::string_view label, std::string_view title, std::string_view a, std::string_view b) {
-        return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit};
+        return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit || row == PauseRow::Input,
+                            pad_of(row) != nullptr, key_of(row) != nullptr};
     };
     switch (row) {
         case PauseRow::StartManual:
@@ -90,19 +162,19 @@ PauseRowMeta pause_row_meta(PauseRow row) {
                         "Off: down from 1st goes straight to reverse.");
         case PauseRow::OverRevLimit:
             return meta("Downshift Guard", "DOWNSHIFT GUARD", "Refuses a downshift that would rev past this share of the redline.",
-                        "Default 1.15x. Adjust with {dpad_lr} or {fast_step}. Off refuses none.");
+                        "Default 1.15x. Adjust with {dpad_lr}. Off refuses none.");
         case PauseRow::IdleCreep:
             return meta("Idle Creep", "IDLE CREEP", "The car rolls off slowly in 1st, 2nd and R with both pedals let go.",
                         "Hold the brake or shift to neutral to stand still.");
         case PauseRow::CreepStrength:
             return meta("Creep Strength", "CREEP STRENGTH", "How strongly the car creeps, with Idle Creep on.",
-                        "Default 1.0x. Adjust with {dpad_lr} or {fast_step}.");
+                        "Default 1.0x. Adjust with {dpad_lr}.");
         case PauseRow::EngineDamage:
             return meta("Engine Wear", "ENGINE WEAR", "Long redlining and bad downshifts wear the engine.",
                         "Never below 10% health: it won't blow up.");
         case PauseRow::EngineDamageScale:
             return meta("Engine Wear Scale", "ENGINE WEAR SCALE", "How fast the engine wears, with Engine Wear on.",
-                        "Default 1.0x. Adjust with {dpad_lr} or {fast_step}.");
+                        "Default 1.0x. Adjust with {dpad_lr}.");
         case PauseRow::StallEngine:
             return meta("Stalling", "STALLING", "Stopping in 2nd or higher stalls the engine.",
                         "Shift down to 1st, N or R and press {throttle} to start it.");
@@ -110,7 +182,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Gauge", "GAUGE", "Show the gear, speed and rev line while you drive.", "");
         case PauseRow::HudSize:
             return meta("Gauge Size", "GAUGE SIZE", "The gauge's size in pixels on a 1080p screen.",
-                        "Default 150. Adjust with {dpad_lr} or {fast_step}.");
+                        "Default 150. Adjust with {dpad_lr}.");
         case PauseRow::SpeedUnit:
             return meta("Speed Unit", "SPEED UNIT", "Show the speed in MPH or KM/H.", "Choose with {dpad_lr}.");
         case PauseRow::CheckUpdates:
@@ -121,7 +193,35 @@ PauseRowMeta pause_row_meta(PauseRow row) {
                         "To get it back once off: pause_menu = true in the ini.");
         case PauseRow::ResetDefaults:
             return meta("Reset to Defaults", "RESET TO DEFAULTS", "Puts the settings above back to how they came.",
-                        "Start in Manual and Speed Unit stay as you have them.");
+                        "Start in Manual, Speed Unit and the controls stay as you have them.");
+        case PauseRow::Input:
+            return meta("Shift With", "SHIFT WITH", "Whether the controller, the keyboard or both shift gears.",
+                        "Choose with {dpad_lr}. What isn't in use is greyed out below.");
+        case PauseRow::UseClutch:
+            return meta("Clutch", "CLUTCH", "Hold a button or key to disengage the clutch.",
+                        "Off: that button and key keep their normal jobs.");
+        case PauseRow::ResetControls:
+            return meta("Reset Controls", "RESET CONTROLS", "Puts every button and key here back to how it came.", "");
+        case PauseRow::PadUp:
+            return meta("Shift Up", "SHIFT UP", "Tap to shift up. Hold for the button's normal job.",
+                        "Press both shift buttons together to switch manual and automatic.");
+        case PauseRow::PadDown:
+            return meta("Shift Down", "SHIFT DOWN", "Tap to shift down. Hold for the button's normal job.",
+                        "Press both shift buttons together to switch manual and automatic.");
+        case PauseRow::PadGauge:
+            return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "In a car, hold Hands-Off and press this.", "");
+        case PauseRow::PadHandsOff:
+            return meta("Hands-Off (Hold)", "HANDS-OFF", "While you hold it, every button does its normal job in the game.",
+                        "");
+        case PauseRow::PadClutch:
+            return meta("Clutch (Hold)", "CLUTCH BUTTON", "Hold it and the engine revs free.", "Needs Clutch turned on above.");
+        case PauseRow::KeyUp: return meta("Shift Up", "SHIFT UP", "Press to shift up.", "");
+        case PauseRow::KeyDown: return meta("Shift Down", "SHIFT DOWN", "Press to shift down.", "");
+        case PauseRow::KeyToggle:
+            return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to switch between the two.", "");
+        case PauseRow::KeyGauge: return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "Press in a car.", "");
+        case PauseRow::KeyClutch:
+            return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it and the engine revs free.", "Needs Clutch turned on above.");
     }
     return {};
 }
@@ -133,39 +233,75 @@ void PauseMenuState::apply_to(Config& c) const {
         const auto row = static_cast<PauseRow>(i);
         if (const Slider* s = slider_of(row)) c.*(s->field) = values.*(s->field);
         if (const auto t = toggle_of(row)) c.*t = values.*t;
+        if (const auto b = pad_of(row)) c.*b = values.*b;
+        if (const auto k = key_of(row)) c.keys.*k = values.keys.*k;
     }
     c.speed_unit = values.speed_unit;
+    c.input = values.input;
 }
 
 void PauseMenuState::open_with(const Config& c) {
     load_from(c);
     open = true;
     selected = 0;
+    capturing = false;
+    notice = {};
     dirty = false;
     close_requested = false;
 }
 
 void PauseMenuState::close() {
     open = false;
+    capturing = false;
     close_requested = false;
 }
 
 void PauseMenuState::apply(PauseAction action) {
-    if (!open) return;
+    if (!open || capturing) return;
     const auto row = static_cast<PauseRow>(selected);
     switch (action.kind) {
-        case PauseActionKind::Up: selected = (selected + kPauseRowCount - 1) % kPauseRowCount; return;
-        case PauseActionKind::Down: selected = (selected + 1) % kPauseRowCount; return;
+        case PauseActionKind::Up:
+        case PauseActionKind::Down: {
+            const auto [low, end] = pause_tab_rows(pause_tab_of(selected));
+            const std::size_t n = end - low;
+            select(low + (selected - low + (action.kind == PauseActionKind::Up ? n - 1 : 1)) % n);
+            return;
+        }
+        case PauseActionKind::TabLeft:
+        case PauseActionKind::TabRight:  // two tabs: either way it is the other
+            select(pause_tab_rows(1 - pause_tab_of(selected)).first);
+            return;
+        case PauseActionKind::Clear:
+            if (!can_clear(selected)) return;
+            if (const auto b = pad_of(row)) values.*b = 0;
+            if (const auto k = key_of(row)) values.keys.*k = 0;
+            notice = {};
+            dirty = true;
+            return;
         case PauseActionKind::Back: close_requested = true; return;
         case PauseActionKind::Accept:
             if (row == PauseRow::ResetDefaults) {
                 Config fresh;
                 fresh.start_manual = values.start_manual;
                 fresh.speed_unit = values.speed_unit;
+                for (const PauseRow r : kPadRows) fresh.*pad_of(r) = values.*pad_of(r);
+                fresh.keys = values.keys;
+                fresh.input = values.input;
+                fresh.use_clutch = values.use_clutch;
                 PauseMenuState d;
                 d.values = fresh;
                 d.apply_to(values);
                 dirty = true;
+            } else if (row == PauseRow::ResetControls) {
+                const Config fresh;
+                for (const PauseRow r : kPadRows) values.*pad_of(r) = fresh.*pad_of(r);
+                values.keys = fresh.keys;
+                values.input = fresh.input;
+                values.use_clutch = fresh.use_clutch;
+                dirty = true;
+            } else if (pad_of(row) != nullptr || key_of(row) != nullptr) {
+                capturing = true;
+                notice = {};
             } else if (slider_of(row) == nullptr) {
                 apply({PauseActionKind::Right, false});
             }
@@ -183,10 +319,85 @@ void PauseMenuState::apply(PauseAction action) {
         values.*t = !(values.*t);
     } else if (row == PauseRow::SpeedUnit) {
         values.speed_unit = values.speed_unit == SpeedUnit::Mph ? SpeedUnit::Kmh : SpeedUnit::Mph;
+    } else if (row == PauseRow::Input) {
+        const auto [index, count] = selector_position(selected);
+        values.input = kInputs[(index - 1 + count + static_cast<std::size_t>(dir + 1) - 1) % count];
     } else {
         return;
     }
     dirty = true;
+}
+
+void PauseMenuState::select(std::size_t row) {
+    if (row != selected) notice = {};
+    selected = row;
+}
+
+void PauseMenuState::cancel_capture() {
+    capturing = false;
+    notice = {};
+}
+
+void PauseMenuState::bind_pad(std::uint32_t to) {
+    const auto row = static_cast<PauseRow>(selected);
+    if (!capturing || pad_of(row) == nullptr) return;
+    cancel_capture();
+    if (values.*pad_of(row) == to) return;
+    Config next = values;
+    const auto get = [&next](PauseRow r) -> std::uint32_t& { return next.*pad_of(r); };
+    const auto used = [this](PauseRow r) { return in_use(static_cast<std::size_t>(r)); };
+    const bool swapped = swap_in(std::span<const PauseRow>(kPadRows), row, to, get, used);
+    // Pressed together they switch manual and automatic, and L3 + R3 is the special ability.
+    if ((next.shift_up | next.shift_down) == (button::kLS | button::kRS)) {
+        notice = "Left stick and right stick can't be the two shift buttons: pressed together they can crash the game.";
+        return;
+    }
+    if (!all_apart(kPadRows, get)) {
+        notice = kRefused;
+        return;
+    }
+    if (swapped) notice = kSwapped;
+    values = next;
+    dirty = true;
+}
+
+void PauseMenuState::bind_key(std::uint8_t to) {
+    const auto row = static_cast<PauseRow>(selected);
+    if (!capturing || key_of(row) == nullptr) return;
+    cancel_capture();
+    if (values.keys.*key_of(row) == to) return;
+    KeyBindings next = values.keys;
+    const auto get = [&next](PauseRow r) -> std::uint8_t& { return next.*key_of(r); };
+    const auto used = [this](PauseRow r) { return in_use(static_cast<std::size_t>(r)); };
+    const bool swapped = swap_in(std::span<const PauseRow>(kKeyRows), row, to, get, used);
+    if (!all_apart(kKeyRows, get)) {
+        notice = kRefused;
+        return;
+    }
+    if (swapped) notice = kSwapped;
+    values.keys = next;
+    dirty = true;
+}
+
+std::uint32_t PauseMenuState::pad_bind(std::size_t i) const {
+    const auto b = pad_of(static_cast<PauseRow>(i));
+    return b == nullptr ? 0 : values.*b;
+}
+
+std::uint8_t PauseMenuState::key_bind(std::size_t i) const {
+    const auto k = key_of(static_cast<PauseRow>(i));
+    return k == nullptr ? std::uint8_t{0} : values.keys.*k;
+}
+
+bool PauseMenuState::can_clear(std::size_t i) const {
+    return !is_shift(static_cast<PauseRow>(i)) && (pad_bind(i) != 0 || key_bind(i) != 0);
+}
+
+bool PauseMenuState::in_use(std::size_t i) const {
+    const auto row = static_cast<PauseRow>(i);
+    if ((row == PauseRow::PadClutch || row == PauseRow::KeyClutch) && !values.use_clutch) return false;
+    if (row == PauseRow::PadHandsOff) return true;  // the game's own view with the gauge's hint
+    return pad_of(row) != nullptr ? uses_pad(values.input) : key_of(row) == nullptr || uses_keys(values.input);
 }
 
 float PauseMenuState::slider_fraction(std::size_t i) const {
@@ -209,6 +420,10 @@ bool PauseMenuState::toggle_value(std::size_t i) const {
 }
 
 std::pair<std::size_t, std::size_t> PauseMenuState::selector_position(std::size_t i) const {
+    if (static_cast<PauseRow>(i) == PauseRow::Input) {
+        const auto at = std::find(std::begin(kInputs), std::end(kInputs), values.input);
+        return {static_cast<std::size_t>(at - std::begin(kInputs)) + 1u, std::size(kInputs)};
+    }
     if (static_cast<PauseRow>(i) != PauseRow::SpeedUnit) return {1u, 1u};
     return {values.speed_unit == SpeedUnit::Mph ? 1u : 2u, 2u};
 }
@@ -222,6 +437,8 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
         case PauseRow::EngineDamageScale: return fixed(values.engine_damage_scale, 1) + "x";
         case PauseRow::HudSize: return fixed(values.hud_size, 0);
         case PauseRow::SpeedUnit: return values.speed_unit == SpeedUnit::Mph ? "MPH" : "KM/H";
+        case PauseRow::Input:
+            return values.input == InputMode::Auto ? "Both" : values.input == InputMode::Gamepad ? "Controller" : "Keyboard";
         default: return is_gamepad ? "Press A" : "Enter / Click";
     }
 }
@@ -234,7 +451,8 @@ std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuSta
     };
     const Config& c = st.values;
     // What the file says already is left exactly as it is written.
-    const Config old = parse_config(ini).config;
+    const ConfigResult parsed = parse_config(ini);
+    const Config& old = parsed.config;
     std::vector<Entry> entries;
     const auto flag = [&](std::string_view key, bool Config::* f) {
         if (c.*f != old.*f) entries.push_back({key, c.*f ? "true" : "false"});
@@ -256,6 +474,24 @@ std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuSta
     if (c.speed_unit != old.speed_unit) entries.push_back({"speed_unit", c.speed_unit == SpeedUnit::Mph ? "mph" : "kmh"});
     flag("check_updates", &Config::check_updates);
     flag("pause_menu", &Config::pause_menu);
+    flag("use_clutch", &Config::use_clutch);
+    if (c.input != old.input)
+        entries.push_back({"input", c.input == InputMode::Auto ? "auto" : c.input == InputMode::Gamepad ? "gamepad" : "keyboard"});
+    // Buttons that clash in the file are read as others: once one changes, write them all.
+    constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch"};
+    constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch"};
+    bool pads = false, keys = false;
+    for (const PauseRow r : kPadRows) pads = pads || c.*pad_of(r) != old.*pad_of(r);
+    for (const PauseRow r : kKeyRows) keys = keys || c.keys.*key_of(r) != old.keys.*key_of(r);
+    const bool all = !parsed.warnings.empty();
+    for (std::size_t i = 0; i < std::size(kPadRows); ++i) {
+        const auto b = pad_of(kPadRows[i]);
+        if (pads && (all || c.*b != old.*b)) entries.push_back({kPadKeys[i], c.*b == 0 ? "off" : std::string(button_name(c.*b))});
+    }
+    for (std::size_t i = 0; i < std::size(kKeyRows); ++i) {
+        const auto k = key_of(kKeyRows[i]);
+        if (keys && (all || c.keys.*k != old.keys.*k)) entries.push_back({kKeyKeys[i], c.keys.*k == 0 ? "off" : key_name(c.keys.*k)});
+    }
 
     const std::string_view eol = ini.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
     std::string out;

@@ -78,7 +78,7 @@ void load_config() {
     g_config = result.config;
     auto name_or_off = [](std::uint32_t b) { return b ? button_name(b) : std::string_view("off"); };
     const auto up = button_name(g_config.shift_up), down = button_name(g_config.shift_down);
-    const auto clutch = name_or_off(g_config.clutch), hands_off = name_or_off(g_config.hands_off);
+    const auto clutch = name_or_off(g_config.use_clutch ? g_config.clutch : 0), hands_off = name_or_off(g_config.hands_off);
     const auto gauge_toggle = name_or_off(g_config.gauge_toggle);
     MT_INFO("settings: up=%.*s down=%.*s clutch=%.*s hands_off=%.*s gauge_toggle=%.*s start=%s hud=%d speed=%.*s log=%d",
             static_cast<int>(up.size()), up.data(), static_cast<int>(down.size()), down.data(),
@@ -92,7 +92,7 @@ void load_config() {
         MT_INFO("settings: input=%s key_up=%s key_down=%s key_clutch=%s key_toggle=%s key_gauge=%s",
                 uses_pad(g_config.input) ? "auto" : "keyboard (the pad's buttons above are unused)",
                 key_name(g_config.keys.up).c_str(), key_name(g_config.keys.down).c_str(),
-                key_or_off(g_config.keys.clutch).c_str(), key_or_off(g_config.keys.toggle).c_str(),
+                key_or_off(g_config.use_clutch ? g_config.keys.clutch : std::uint8_t{0}).c_str(), key_or_off(g_config.keys.toggle).c_str(),
                 key_or_off(g_config.keys.gauge).c_str());
     } else {
         MT_INFO("settings: input=gamepad");
@@ -161,7 +161,7 @@ bool check_target_image() {
     plugin::game_prompt_install(g_host);
     plugin::pause_menu_install(g_host, overlay_draw, ini_path());
     plugin::update_check_install(g_host, overlay_draw);
-    if (uses_keys(g_config.input)) plugin::keyboard_install(g_host);
+    plugin::keyboard_install(g_host);
     plugin::pad_reader_setup();
     plugin::gameinput_install(g_host, static_cast<std::uintptr_t>(info.base_address), static_cast<std::size_t>(info.image_size),
                               &input_ready);

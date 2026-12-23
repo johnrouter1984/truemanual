@@ -28,15 +28,37 @@ enum class PauseRow : std::size_t {
     CheckUpdates,
     PauseMenuEntry,
     ResetDefaults,
+    // The second tab, the controls.
+    Input,
+    UseClutch,
+    ResetControls,
+    PadUp,
+    PadDown,
+    PadGauge,
+    PadHandsOff,
+    PadClutch,
+    KeyUp,
+    KeyDown,
+    KeyToggle,
+    KeyGauge,
+    KeyClutch,
 };
 
-inline constexpr std::size_t kPauseRowCount = static_cast<std::size_t>(PauseRow::ResetDefaults) + 1;
+inline constexpr std::size_t kPauseRowCount = static_cast<std::size_t>(PauseRow::KeyClutch) + 1;
+inline constexpr std::size_t kPauseTabCount = 2;
 
-enum class PauseActionKind : std::uint8_t { Up, Down, Left, Right, Accept, Back };
+// A tab's rows: the first, and one past the last.
+constexpr std::pair<std::size_t, std::size_t> pause_tab_rows(std::size_t tab) {
+    constexpr auto kSplit = static_cast<std::size_t>(PauseRow::Input);
+    return tab == 0 ? std::pair{std::size_t{0}, kSplit} : std::pair{kSplit, kPauseRowCount};
+}
+constexpr std::size_t pause_tab_of(std::size_t row) { return row < pause_tab_rows(0).second ? 0 : 1; }
+
+enum class PauseActionKind : std::uint8_t { Up, Down, Left, Right, Accept, Back, Clear, TabLeft, TabRight };
 
 struct PauseAction {
     PauseActionKind kind = PauseActionKind::Up;
-    bool fast = false;  // Shift / LB / RB larger step
+    bool fast = false;  // Shift: larger step
 };
 
 struct PauseRowMeta {
@@ -47,6 +69,9 @@ struct PauseRowMeta {
     bool is_slider = false;
     bool is_toggle = false;
     bool is_selector = false;
+    bool is_pad_bind = false;  // a controller button to set
+    bool is_key_bind = false;  // a key to set
+    bool is_bind() const { return is_pad_bind || is_key_bind; }
 };
 
 PauseRowMeta pause_row_meta(PauseRow row);
@@ -57,6 +82,10 @@ struct PauseMenuState {
     bool dirty = false;
     bool close_requested = false;
 
+    bool capturing = false;    // the selected row waits for its new button or key
+    int capture_left = 0;      // whole seconds it still waits, for the page
+    std::string_view notice;   // what came of the last one, if there is something to say
+
     Config values;  // as shown; what has no row stays as it was
 
     void load_from(const Config& c);
@@ -64,6 +93,16 @@ struct PauseMenuState {
     void open_with(const Config& c);
     void close();
     void apply(PauseAction action);
+    void select(std::size_t row);
+    // The new button or key for the selected row. One in use elsewhere swaps places with it; one
+    // that can't be is refused. Either way the waiting is over.
+    void bind_pad(std::uint32_t button);
+    void bind_key(std::uint8_t vk);
+    void cancel_capture();
+    std::uint32_t pad_bind(std::size_t row_idx) const;  // 0 = none
+    std::uint8_t key_bind(std::size_t row_idx) const;
+    bool can_clear(std::size_t row_idx) const;
+    bool in_use(std::size_t row_idx) const;  // false: the settings make it do nothing now
     void set_slider_fraction(std::size_t row_idx, float frac);
     float slider_fraction(std::size_t row_idx) const;
     bool toggle_value(std::size_t row_idx) const;

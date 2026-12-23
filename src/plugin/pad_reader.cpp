@@ -1,6 +1,7 @@
 #include "plugin/pad_reader.hpp"
 
 #include <atomic>
+#include <thread>
 
 #include "core/pad.hpp"
 #include "core/phone_use.hpp"
@@ -15,10 +16,11 @@ constexpr auto kRelaxed = std::memory_order_relaxed;
 
 PadSource g_source;
 
-// Set by pad_reader_setup, constant after.
-std::uint32_t g_watched = 0;  // shift up | shift down | clutch | hands-off | gauge toggle | menus
-std::uint32_t g_listened = 0;
-bool g_pad_shifts = false;  // the pad shifts and has the clutch
+// Set by pad_reader_setup.
+std::atomic<std::uint32_t> g_watched{0};  // shift up | shift down | clutch | hands-off | gauge toggle | menus
+std::atomic<std::uint32_t> g_listened{0};
+std::atomic<bool> g_pad_shifts{false};  // the pad shifts and has the clutch
+ShiftKeys g_shift_keys;                 // what g_shift goes by; under g_busy
 
 ShiftInput g_shift{ShiftKeys{}};
 PhoneKeys g_phone_keys;
@@ -30,8 +32,8 @@ std::atomic_flag g_busy = ATOMIC_FLAG_INIT;
 }  // namespace
 
 PadSource& pad_source() { return g_source; }
-std::uint32_t pad_watched() { return g_watched; }
-std::uint32_t pad_listened() { return g_listened; }
+std::uint32_t pad_watched() { return g_watched.load(kRelaxed); }
+std::uint32_t pad_listened() { return g_listened.load(kRelaxed); }
 
 void pad_reader_setup() {
     // input = keyboard: the keys shift and show/hide the gauge (input_keyboard);
@@ -39,16 +41,26 @@ void pad_reader_setup() {
     // hold-DOWN view still shows the gauge prompt (its glyph is the pad's
     // gauge_toggle button, not the key).
     const Config& c = config();
-    g_pad_shifts = uses_pad(c.input);
-    const std::uint32_t up = g_pad_shifts ? c.shift_up : 0, down = g_pad_shifts ? c.shift_down : 0;
-    const std::uint32_t clutch = g_pad_shifts ? c.clutch : 0;
-    const std::uint32_t gauge = g_pad_shifts ? c.gauge_toggle : 0;
-    const bool gauge_elsewhere = !g_pad_shifts && c.keys.gauge != 0;
+    const bool pad = uses_pad(c.input);
+    const std::uint32_t up = pad ? c.shift_up : 0, down = pad ? c.shift_down : 0;
+    const std::uint32_t clutch = pad && c.use_clutch ? c.clutch : 0;
+    const std::uint32_t gauge = pad ? c.gauge_toggle : 0;
+    const bool gauge_elsewhere = !pad && c.keys.gauge != 0;
     // The game's in-car wheels and menus: open while LB or DPAD LEFT is held.
-    const std::uint32_t menus = g_pad_shifts ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
-    g_shift = ShiftInput(ShiftKeys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus});
-    g_watched = up | down | clutch | c.hands_off | gauge | menus;
-    g_listened = PhoneKeys::kButtons & ~g_watched;
+    const std::uint32_t menus = pad ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
+    const ShiftKeys keys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus};
+    // Held for moments only, by a reading of the pad.
+    while (g_busy.test_and_set(std::memory_order_acquire)) std::this_thread::yield();
+    if (!(keys == g_shift_keys)) {
+        g_shift_keys = keys;
+        g_shift = ShiftInput(keys);
+    }
+    const std::uint32_t watched = up | down | clutch | c.hands_off | gauge | menus;
+    g_watched.store(watched, kRelaxed);
+    g_listened.store(PhoneKeys::kButtons & ~watched, kRelaxed);
+    g_pad_shifts.store(pad, kRelaxed);
+    if (!pad) shared().hold_clutch(shared().pad_clutch, false);
+    g_busy.clear(std::memory_order_release);
 }
 
 std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
@@ -64,7 +76,7 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
     if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(kRelaxed), kRelaxed);
     s.gauge_prompt.store(o.gauge_prompt, kRelaxed);
     if (o.shift != 0) s.pending.fetch_add(o.shift, kRelaxed);
-    if (g_pad_shifts) s.hold_clutch(s.pad_clutch, o.clutch);
+    if (g_pad_shifts.load(kRelaxed)) s.hold_clutch(s.pad_clutch, o.clutch);
     g_out.store(o.buttons, kRelaxed);
     g_busy.clear(std::memory_order_release);
     return o.buttons;

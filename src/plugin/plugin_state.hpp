@@ -13,8 +13,7 @@ namespace mt::plugin {
 
 SharedState& shared();
 
-// The settings now, from any thread. Which buttons and keys are used is fixed at the start
-// (pad_reader_setup); everything else applies at once.
+// The settings now, from any thread. After changing the pad's buttons: pad_reader_setup.
 const Config& config();
 void set_config(const Config& c);
 

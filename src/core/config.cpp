@@ -142,17 +142,20 @@ ConfigResult parse_config(std::string_view text) {
         }
     }
 
-    // No clutch: its button and key are the game's / unused.
-    if (!r.config.use_clutch) {
-        r.config.clutch = 0;
-        r.config.keys.clutch = 0;
-    }
-
     if (r.config.shift_up == r.config.shift_down) {
         r.warnings.push_back("shift_up and shift_down are the same button; using X up and B down");
         r.config.shift_up = button::kX;
         r.config.shift_down = button::kB;
     }
+    // The clutch gives way: without use_clutch it isn't in use at all.
+    if (auto& c = r.config; c.clutch != 0 && (c.clutch == c.shift_up || c.clutch == c.shift_down ||
+                                              (!c.use_clutch && c.clutch == c.hands_off))) {
+        if (c.use_clutch) r.warnings.push_back("clutch is also a shift button; clutch is off");
+        c.clutch = 0;
+    }
+    if (auto& k = r.config.keys; !r.config.use_clutch && (k.clutch == k.up || k.clutch == k.down ||
+                                                          k.clutch == k.toggle || k.clutch == k.gauge))
+        k.clutch = 0;
     {
         const auto& k = r.config.keys;
         const std::uint8_t all[] = {k.up, k.down, k.clutch, k.toggle, k.gauge};

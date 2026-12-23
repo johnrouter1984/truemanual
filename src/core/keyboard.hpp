@@ -27,8 +27,8 @@ enum class InputMode : std::uint8_t { Keyboard, Gamepad, Auto };
 inline bool uses_keys(InputMode m) { return m != InputMode::Gamepad; }
 inline bool uses_pad(InputMode m) { return m != InputMode::Keyboard; }
 
-// A key's ini name → its virtual-key code: A-Z, 0-9, F1-F24 and the punctuation
-// keys - = [ ] \ ' , . / ` (not ; or #, which start an ini comment).
+// A key's ini name → its virtual-key code: A-Z, 0-9, F1-F24, the punctuation
+// keys - = [ ] \ ' , . / ` (not ; or #, which start an ini comment) and named ones (SPACE, NUM1, ...).
 // Case-insensitive. nullopt for anything else.
 std::optional<std::uint8_t> parse_key(std::string_view name);
 

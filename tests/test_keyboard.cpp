@@ -97,7 +97,6 @@ TEST_CASE("ini: pad and keyboard by default, the keys [ ] - = 0") {
     CHECK(r.config.input == InputMode::Auto);
     CHECK(r.config.keys.up == key::kLBracket);
     CHECK(r.config.keys.down == key::kRBracket);
-    CHECK(r.config.keys.clutch == 0);  // this fork: no clutch unless use_clutch = true
     CHECK(parse_config("use_clutch = true\n").config.keys.clutch == key::kMinus);
     CHECK(r.config.keys.toggle == key::kEquals);
     CHECK(r.config.keys.gauge == key::k0);
@@ -156,4 +155,16 @@ TEST_CASE("no key shifts or switches with the phone or a menu open") {
     CHECK_FALSE(k.update(gauge(), menu).gauge_toggled);
     k.update({}, kManual);
     CHECK(k.update(up(), kManual).shift == 1);
+}
+
+TEST_CASE("every key with a name reads back as itself") {
+    int named = 0;
+    for (int vk = 1; vk < 256; ++vk) {
+        const auto name = key_name(static_cast<std::uint8_t>(vk));
+        if (name == "?") continue;
+        ++named;
+        CHECK(parse_key(name) == static_cast<std::uint8_t>(vk));
+    }
+    CHECK(named == 26 + 10 + 24 + 10 + 34);
+    CHECK(parse_key("space") == 0x20);
 }
