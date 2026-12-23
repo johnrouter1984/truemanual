@@ -5,6 +5,12 @@
 
 namespace mt {
 
+void PlayerDetect::seat(bool seated, std::uint32_t seat) {
+    if (seated != seated_ || seat != seat_) sure_ = 0;
+    seated_ = seated;
+    seat_ = seat;
+}
+
 bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now,
                            bool braking) {
     // Forget gearboxes not seen for a while; the player goes with its slot.
@@ -14,6 +20,7 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
         if (c.gearbox != 0 && c.gearbox == player_) player_kept = true;
     }
     if (!player_kept) player_ = 0;
+    if (player_ == 0) sure_ = 0;
 
     int gain;
     if (rt > 0.05f && rt < 0.95f) {
@@ -27,6 +34,16 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
     if (gain < 0 && cut && throttle < 0.05f) gain = 0;
     // Under the brake the throttle may follow LT instead: no reason to lose the player's car.
     if (gain < 0 && braking && gearbox == player_) gain = 0;
+
+    if (gearbox == player_ && seated_) {
+        if (gain >= 0) agreed_ = now;
+        if (gain == 3) sure_ = std::min(sure_ + 1, kSure);
+        else if (gain < 0 && !sure()) sure_ -= std::min(sure_, 2u);
+        if (sure()) {
+            if (now > agreed_ && now - agreed_ >= kUnsureMs) sure_ = 0;
+            else if (gain < 0) gain = 0;
+        }
+    }
 
     Candidate* c = nullptr;
     Candidate* empty = nullptr;
@@ -63,7 +80,11 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
         for (const auto& k : candidates_) {
             if (k.gearbox != 0) best = std::max(best, k.score);
         }
-        if (score >= best) player_ = gearbox;
+        if (score >= best) {
+            player_ = gearbox;
+            sure_ = 0;
+            agreed_ = now;
+        }
     }
     return player_ == gearbox;
 }

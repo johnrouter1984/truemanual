@@ -32,6 +32,15 @@ public:
     bool observe(std::uint64_t gearbox, float throttle, float rt, bool cut, std::uint64_t now_ms,
                  bool braking = false);
 
+    // The player sits at the wheel (`seated`), in the seat taken as the `seat`-th. Once
+    // the trigger has been followed long enough there, the car is sure to be theirs and
+    // stays so until the seat changes, however the game cuts the throttle (traction,
+    // damage, a scene): only disagreeing for kUnsureMs without a break ends it.
+    void seat(bool seated, std::uint32_t seat);
+    static constexpr std::uint32_t kSure = 40;       // partly pressed triggers followed
+    static constexpr std::uint64_t kUnsureMs = 5000;
+    bool sure() const { return seated_ && sure_ >= kSure; }
+
     // No evidence either way: `gearbox` was updated at `now` (so it isn't forgotten)
     // and keeps its score and place. Whether it is the player's.
     bool keep(std::uint64_t gearbox, std::uint64_t now_ms);
@@ -46,6 +55,10 @@ private:
     };
     std::array<Candidate, kCapacity> candidates_{};
     std::uint64_t player_ = 0;
+    bool seated_ = false;
+    std::uint32_t seat_ = 0;
+    std::uint32_t sure_ = 0;       // for player_, in this seat
+    std::uint64_t agreed_ = 0;     // when player_ last did not disagree
 };
 
 // Whether the game may be holding the throttle shut itself: a shift under way

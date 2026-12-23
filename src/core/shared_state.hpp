@@ -26,6 +26,34 @@ inline InVehicle in_vehicle_from(bool sitting, bool on_foot, Driver driver = Dri
     return sitting && !on_foot && driver != Driver::NotPlayer ? InVehicle::Yes : InVehicle::No;
 }
 
+// The probe's answer, steadied: out of the car only once it has said so for 300 ms, so a
+// single odd answer doesn't let the car go (gauge, gears, triggers). One thread.
+class SeatWatch {
+public:
+    InVehicle update(InVehicle now_in, std::uint64_t now_ms) {
+        if (now_in == InVehicle::Yes) yes_ms_ = now_ms;
+        else if (out_ == InVehicle::Yes && now_ms - yes_ms_ < 300) return out_;
+        return out_ = now_in;
+    }
+
+private:
+    InVehicle out_ = InVehicle::Unknown;
+    std::uint64_t yes_ms_ = 0;
+};
+
+// On once it has been so for `ms`, off at once. One thread.
+class Steady {
+public:
+    bool update(bool on, std::uint64_t now_ms, std::uint64_t ms) {
+        if (!on) since_ = 0;
+        else if (since_ == 0) since_ = now_ms;
+        return on && now_ms - since_ >= ms;
+    }
+
+private:
+    std::uint64_t since_ = 0;
+};
+
 // Whether something stamped `at` (0: never) happened less than `within` ms ago. Another
 // thread may have stamped it just after `now` was taken: that counts as now.
 inline bool recent(std::uint64_t at, std::uint64_t now, std::uint64_t within) {

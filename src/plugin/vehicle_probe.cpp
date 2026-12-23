@@ -18,6 +18,8 @@ const vise_host_api_v1* g_host = nullptr;
 vise_handle_t g_tick{};
 bool g_natives_live = false;
 InVehicle g_last = InVehicle::Unknown;
+SeatWatch g_seat;
+Steady g_hidden;
 bool g_last_hidden = false;
 
 bool call(std::uint64_t hash, vise_native_ctx_v1& c) { return call_native(g_host, hash, c); }
@@ -250,6 +252,12 @@ InVehicle probe(float dt, bool& held) {
     const Driver driver = driver_of(car, ped);
     const InVehicle in = in_vehicle_from(sitting, on_foot, driver);
     if (in != InVehicle::Yes) return in;
+    // Into another car without getting out: a new seat too.
+    static Handle last_car;
+    if (!(car == Handle{}) && !(car == last_car)) {
+        last_car = car;
+        shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
+    }
     if (driver == Driver::Player && has_pedals(car)) shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
     held = roll_and_hold(car, dt);
     return in;
@@ -266,14 +274,15 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     }
     const bool shop = in_shop();
     shared().shop_ms.store(shop ? now_ms() : 0, std::memory_order_relaxed);
-    const bool hidden = screen_hidden() || shop;
+    // Not for a moment's answer: real ones last.
+    const bool hidden = g_hidden.update(screen_hidden(), now_ms(), 200) || shop;
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
         if (config().log) MT_INFO("screen hidden (loading, cutscene, shop or faded out): %s", hidden ? "yes" : "no");
         g_last_hidden = hidden;
     }
     bool held = false;
-    const InVehicle now = probe(static_cast<float>(dt), held);
+    const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
     if (!held) let_go();
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
     if (now != g_last) {

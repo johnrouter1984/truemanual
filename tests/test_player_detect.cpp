@@ -130,3 +130,43 @@ TEST_CASE("braking: the throttle following LT doesn't lose the player's car to a
     for (int i = 0; i < 40; ++i, t += 16) d.observe(me, 1.0f, 0.0f, false, t);
     CHECK(d.player() != me);
 }
+
+TEST_CASE("once surely the player's, the car isn't lost when the game cuts its throttle") {
+    PlayerDetect d;
+    std::uint64_t now = 1000;
+    const auto run = [&](std::uint64_t car, float throttle, float rt, int steps) {
+        bool all = true;
+        for (int i = 0; i < steps; ++i, now += 8) all = d.observe(car, throttle, rt, false, now) && all;
+        return all;
+    };
+    d.seat(true, 1);
+    run(7, 0.5f, 0.5f, 100);
+    CHECK(d.sure());
+    CHECK(run(7, 0.0f, 1.0f, 300));
+    CHECK(run(7, 0.6f, 1.0f, 300));
+    CHECK(run(7, 1.0f, 1.0f, 10));
+    CHECK(run(7, 0.0f, 1.0f, 300));
+    // Wrong for good: another car is the player's after all.
+    run(7, 0.0f, 1.0f, 700);
+    CHECK_FALSE(d.sure());
+    CHECK(d.player() == 0);
+}
+
+TEST_CASE("another seat, or none, and the car has to show itself again") {
+    PlayerDetect d;
+    std::uint64_t now = 1000;
+    const auto run = [&](std::uint64_t car, float throttle, float rt, int steps) {
+        for (int i = 0; i < steps; ++i, now += 8) d.observe(car, throttle, rt, false, now);
+        return d.player();
+    };
+    d.seat(false, 0);
+    run(7, 0.5f, 0.5f, 100);
+    CHECK_FALSE(d.sure());  // on foot nothing is sure
+    d.seat(true, 1);
+    run(7, 0.5f, 0.5f, 100);
+    CHECK(d.sure());
+    d.seat(true, 2);
+    CHECK_FALSE(d.sure());
+    CHECK(run(7, 0.0f, 0.5f, 60) == 0);
+    CHECK(run(8, 0.5f, 0.5f, 60) == 8);
+}

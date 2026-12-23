@@ -222,3 +222,21 @@ TEST_CASE("a shop has the shift buttons like a menu") {
     s.shop_ms = 0;
     CHECK_FALSE(s.menu_open(1100));
 }
+
+TEST_CASE("one odd answer about the seat or the screen changes nothing") {
+    SeatWatch w;
+    CHECK(w.update(InVehicle::No, 1000) == InVehicle::No);
+    CHECK(w.update(InVehicle::Yes, 1016) == InVehicle::Yes);
+    CHECK(w.update(InVehicle::No, 1032) == InVehicle::Yes);
+    CHECK(w.update(InVehicle::Unknown, 1048) == InVehicle::Yes);
+    CHECK(w.update(InVehicle::Yes, 1064) == InVehicle::Yes);
+    CHECK(w.update(InVehicle::No, 1300) == InVehicle::Yes);
+    CHECK(w.update(InVehicle::No, 1364) == InVehicle::No);
+
+    Steady s;
+    CHECK_FALSE(s.update(true, 1000, 200));
+    CHECK_FALSE(s.update(false, 1100, 200));
+    CHECK_FALSE(s.update(true, 1200, 200));
+    CHECK(s.update(true, 1400, 200));
+    CHECK_FALSE(s.update(false, 1416, 200));
+}
