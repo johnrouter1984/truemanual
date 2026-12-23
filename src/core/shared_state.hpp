@@ -12,14 +12,18 @@
 
 namespace mt {
 
-// The game's word on whether the player sits in a vehicle (spike S4), or
+// The game's word on whether the player sits at the wheel of a vehicle (spike S4), or
 // unknown while the probe has no answer (natives not live, a call failed).
 enum class InVehicle : std::int8_t { Unknown = -1, No = 0, Yes = 1 };
 
-// The vehicle probe's answer from the two natives: seated and not on foot.
-// Getting in or out, both read false: that counts as not in a vehicle.
-inline InVehicle in_vehicle_from(bool sitting, bool on_foot) {
-    return sitting && !on_foot ? InVehicle::Yes : InVehicle::No;
+// Who the game says is in the driver's seat; Unknown when a call failed.
+enum class Driver : std::int8_t { Unknown, Player, NotPlayer };
+
+// The vehicle probe's answer: seated and not on foot, and nobody else driving. Getting
+// in or out, both read false: that counts as not in a vehicle. So does a passenger (or
+// someone in a truck's bed): the car isn't theirs to shift, and there is no gauge.
+inline InVehicle in_vehicle_from(bool sitting, bool on_foot, Driver driver = Driver::Unknown) {
+    return sitting && !on_foot && driver != Driver::NotPlayer ? InVehicle::Yes : InVehicle::No;
 }
 
 // Whether something stamped `at` (0: never) happened less than `within` ms ago. Another
@@ -39,7 +43,7 @@ inline bool is_driving(InVehicle in, std::uint64_t player, std::uint64_t player_
 }
 
 // Whether the gauge shows: while driving, and not while the game shows a
-// loading screen or has faded the screen out (spike S5: the player is seated
+// loading screen, plays a cutscene or has faded the screen out (spike S5: the player is seated
 // and the car updating before the loading screen goes), and not when the
 // player hid it (the gauge button in the hold-DOWN view).
 inline bool gauge_shown(bool driving, bool screen_hidden, bool switched_on = true) {
@@ -111,7 +115,7 @@ struct SharedState {
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
     std::atomic<std::uint64_t> rolling_ms{0};  // when that was last read successfully
     std::atomic<bool> brake_hold{false};       // the plugin holds the car still for the brake (hold_brake)
-    std::atomic<bool> screen_hidden{false};  // a loading screen is up or the screen is faded out
+    std::atomic<bool> screen_hidden{false};  // a loading screen, a cutscene, or the screen is faded out
 
     // Event counters for the log (the script tick logs what changed).
     std::atomic<std::uint32_t> toggles{0};

@@ -9,6 +9,10 @@ TEST_CASE("in a vehicle means seated and not on foot; getting in or out is not")
     CHECK(in_vehicle_from(false, true) == InVehicle::No);
     CHECK(in_vehicle_from(false, false) == InVehicle::No);  // climbing in or out (S4)
     CHECK(in_vehicle_from(true, true) == InVehicle::No);
+    CHECK(in_vehicle_from(true, false, Driver::Player) == InVehicle::Yes);
+    CHECK(in_vehicle_from(true, false, Driver::Unknown) == InVehicle::Yes);   // the call failed: as before
+    CHECK(in_vehicle_from(true, false, Driver::NotPlayer) == InVehicle::No);  // someone else drives
+    CHECK(in_vehicle_from(false, false, Driver::Player) == InVehicle::No);
 }
 
 TEST_CASE("the gauge shows while driving, not over a loading screen or a fade-out") {

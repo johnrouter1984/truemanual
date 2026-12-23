@@ -123,32 +123,36 @@ bool has_pedals(const Handle& car) {
     return any;
 }
 
+// The vehicle the player is in (0, 0: none). False when the call failed.
+bool vehicle_of(const Handle& ped, Handle& car) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;  // the last false: not the last car once out of it
+    c.args[0] = ped.lo;
+    c.args[1] = ped.hi;
+    if (!call(native::kGetVehiclePedIsUsing, c) || c.return_count < 2) return false;
+    car = {c.returns[0], c.returns[1]};
+    return true;
+}
+
 // Whether the player sits in the vehicle's driver's seat.
-bool in_drivers_seat(const Handle& car, const Handle& ped) {
+Driver driver_of(const Handle& car, const Handle& ped) {
+    if (car == Handle{}) return Driver::NotPlayer;
     vise_native_ctx_v1 c{};
     c.arg_count = 3;
     c.args[0] = car.lo;
     c.args[1] = car.hi;
     c.args[2] = static_cast<std::uint32_t>(-1);
-    return call(native::kGetPedInVehicleSeat, c) && c.return_count >= 2 && Handle{c.returns[0], c.returns[1]} == ped;
+    if (!call(native::kGetPedInVehicleSeat, c) || c.return_count < 2) return Driver::Unknown;
+    return Handle{c.returns[0], c.returns[1]} == ped ? Driver::Player : Driver::NotPlayer;
 }
 
 // Reads which way the player's car rolls, and holds it still when the brake asks. A
 // call that fails leaves the last direction, which counts for a moment only.
 // Whether the car is held.
-bool roll_and_hold(std::uint64_t ped_lo, std::uint64_t ped_hi, float dt) {
-    vise_native_ctx_v1 c{};
-    c.arg_count = 3;  // the last false: not the last car once out of it
-    c.args[0] = ped_lo;
-    c.args[1] = ped_hi;
-    if (!call(native::kGetVehiclePedIsUsing, c) || c.return_count < 2) return false;
-    const std::uint64_t lo = c.returns[0], hi = c.returns[1];
-    if (lo == 0 && hi == 0) return false;
-    if (in_drivers_seat({lo, hi}, {ped_lo, ped_hi}) && has_pedals({lo, hi}))
-        shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
+bool roll_and_hold(const Handle& car, float dt) {
     Vec3 facing, velocity;
-    if (!ask_vector(native::kGetEntityForwardVector, lo, hi, 2, facing) ||
-        !ask_vector(native::kGetEntitySpeedVector, lo, hi, 3, velocity))
+    if (!ask_vector(native::kGetEntityForwardVector, car.lo, car.hi, 2, facing) ||
+        !ask_vector(native::kGetEntitySpeedVector, car.lo, car.hi, 3, velocity))
         return false;
     const auto v = forward_speed(facing, velocity);
     if (!v) return false;
@@ -157,7 +161,7 @@ bool roll_and_hold(std::uint64_t ped_lo, std::uint64_t ped_hi, float dt) {
                     std::memory_order_relaxed);
     s.rolling_ms.store(now_ms(), std::memory_order_relaxed);
     if (!config().reverse_gear || !s.wants_hold(now_ms())) return false;
-    hold_still({lo, hi}, *v, dt);
+    hold_still(car, *v, dt);
     return s.brake_hold.load(std::memory_order_relaxed);
 }
 
@@ -169,19 +173,20 @@ bool ask_flag(std::uint64_t hash, bool& out) {
     return true;
 }
 
-// Whether the game shows a loading screen or has faded the screen out. A call
-// that fails counts as not hidden.
+// Whether the game shows a loading screen, plays a cutscene or has faded the screen
+// out. A call that fails counts as not hidden.
 bool screen_hidden() {
-    bool loading = false, faded = false;
+    bool loading = false, faded = false, cutscene = false;
     const bool l = ask_flag(native::kGetIsLoadingScreenActive, loading);
     const bool f = ask_flag(native::kIsScreenFadedOut, faded);
+    const bool s = ask_flag(native::kIsCutscenePlaying, cutscene);
     static bool said = false;
-    if ((!l || !f) && !said) {
+    if ((!l || !f || !s) && !said) {
         said = true;
         MT_WARN("vehicle probe: %s failed; the gauge may show over it",
-                !l ? "GET_IS_LOADING_SCREEN_ACTIVE" : "IS_SCREEN_FADED_OUT");
+                !l ? "GET_IS_LOADING_SCREEN_ACTIVE" : !f ? "IS_SCREEN_FADED_OUT" : "_IS_CUTSCENE_PLAYING");
     }
-    return (l && loading) || (f && faded);
+    return (l && loading) || (f && faded) || (s && cutscene);
 }
 
 InVehicle probe(float dt, bool& held) {
@@ -194,8 +199,15 @@ InVehicle probe(float dt, bool& held) {
     if (!ask_about_ped(native::kIsPedSittingInAnyVehicle, lo, hi, sitting) ||
         !ask_about_ped(native::kIsPedOnFoot, lo, hi, on_foot))
         return InVehicle::Unknown;
-    const InVehicle in = in_vehicle_from(sitting, on_foot);
-    if (in == InVehicle::Yes) held = roll_and_hold(lo, hi, dt);
+    if (in_vehicle_from(sitting, on_foot) != InVehicle::Yes) return InVehicle::No;
+    const Handle ped{lo, hi};
+    Handle car;
+    if (!vehicle_of(ped, car)) return InVehicle::Yes;
+    const Driver driver = driver_of(car, ped);
+    const InVehicle in = in_vehicle_from(sitting, on_foot, driver);
+    if (in != InVehicle::Yes) return in;
+    if (driver == Driver::Player && has_pedals(car)) shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
+    held = roll_and_hold(car, dt);
     return in;
 }
 
@@ -211,7 +223,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     const bool hidden = screen_hidden();
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
-        if (config().log) MT_INFO("screen hidden (loading or faded out): %s", hidden ? "yes" : "no");
+        if (config().log) MT_INFO("screen hidden (loading, cutscene or faded out): %s", hidden ? "yes" : "no");
         g_last_hidden = hidden;
     }
     bool held = false;
@@ -220,7 +232,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
     if (now != g_last) {
         if (config().log)
-            MT_INFO("in a vehicle: %s", now == InVehicle::Yes ? "yes" : now == InVehicle::No ? "no" : "unknown");
+            MT_INFO("driving a vehicle: %s", now == InVehicle::Yes ? "yes" : now == InVehicle::No ? "no" : "unknown");
         g_last = now;
     }
 }

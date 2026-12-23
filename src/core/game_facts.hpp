@@ -63,6 +63,7 @@ inline constexpr std::uint64_t kIsThisModelAQuadbike = 0xEAFCEB0E8164EABFull;
 inline constexpr std::uint64_t kSetVehicleForwardSpeed = 0x60ED09180606D50Bull;  // (vehicle, f32 m/s, bool) -> nothing
 // (vehicle, bool): true lights them, false gives them back to the game (VISE docs/re-deep/vehicle-paints-cosmetics).
 inline constexpr std::uint64_t kSetVehicleBrakeLights = 0x50DA6AD7E0691AF6ull;
+inline constexpr std::uint64_t kIsCutscenePlaying = 0x5729033625EDA6F2ull;  // ANIMSCENE::_IS_CUTSCENE_PLAYING () -> bool
 inline constexpr std::uint64_t kIsScreenFadedOut = 0x20D007B80AB8D37Full;         // () -> bool
 inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull;  // () -> bool
 // GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV: dict key u64, texture hash u32, centre x, centre y, w, h (screen
