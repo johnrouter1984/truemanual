@@ -73,6 +73,10 @@ private:
     std::atomic<std::uint32_t> bits_{0};
 };
 
+// Whether the phone has the shift buttons: open, and not merely on a call (one can
+// drive and talk). A call still ringing is answered or declined with them.
+inline bool phone_has_buttons(bool open, bool on_call) { return open && !on_call; }
+
 // Whether the game's frame count stands still, as in the pause menu (VISE
 // docs/re-deep/world-time-density). One thread.
 class FrameWatch {

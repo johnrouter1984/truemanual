@@ -147,3 +147,10 @@ TEST_CASE("a menu counts as open only while it is still seen; a frozen frame cou
     CHECK(f.frozen(8, 5200));
     CHECK_FALSE(f.frozen(9, 5210));
 }
+
+TEST_CASE("the phone takes the shift buttons, but not during a call") {
+    CHECK(phone_has_buttons(true, false));
+    CHECK_FALSE(phone_has_buttons(true, true));
+    CHECK_FALSE(phone_has_buttons(false, false));
+    CHECK_FALSE(phone_has_buttons(false, true));
+}

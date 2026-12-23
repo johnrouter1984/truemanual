@@ -22,9 +22,9 @@ using GetGameUiFn = int(VISE_CALL*)(void* out_api, std::uint32_t api_size);
 const vise_host_api_v1* g_host = nullptr;
 vise_handle_t g_tick{};
 vise_gameui_api_v1 g_ui{};
-bool g_vise_knows_phone = false;
+bool g_vise_knows_phone = false, g_vise_knows_calls = false;
 FrameWatch g_frames;
-bool g_last_phone = false, g_last_paused = false, g_last_vise = false;
+bool g_last_phone = false, g_last_call = false, g_last_paused = false, g_last_vise = false;
 
 // VISE follows the phone's own screen opening and closing. An older VISE doesn't:
 // then the game's word on whether the player has the phone out.
@@ -44,6 +44,14 @@ bool phone_open() {
            (c.returns[0] & 0xFF) != 0;
 }
 
+// Whether a call is connected: the game's own flag on its call screen, as VISE reads it.
+bool on_call() {
+    if (!g_vise_knows_calls) return false;
+    vise_gameui_phone_call_info_t info{};
+    info.size = sizeof(info);
+    return g_ui.phone_call_state(g_ui.ctx, &info) == VISE_OK && info.is_on_call != 0;
+}
+
 // The pause menu freezes the game's frame count while scripts go on.
 bool paused(std::uint64_t now) {
     vise_native_ctx_v1 c{};
@@ -54,17 +62,18 @@ bool paused(std::uint64_t now) {
 void say(bool& last, bool now, const char* what) {
     if (now == last) return;
     last = now;
-    if (config().log) MT_INFO("%s: %s", what, now ? "open, no shifting" : "closed");
+    if (config().log) MT_INFO("%s: %s", what, now ? "yes" : "no");
 }
 
 void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     const std::uint64_t now = now_ms();
-    const bool phone = phone_open(), pause = paused(now), vise_menu = vise::Host(g_host).is_menu_open();
-    if (phone || pause || vise_menu) shared().menu_open_ms.store(now, std::memory_order_relaxed);
+    const bool phone = phone_open(), call = on_call(), pause = paused(now), vise_menu = vise::Host(g_host).is_menu_open();
+    if (phone_has_buttons(phone, call) || pause || vise_menu) shared().menu_open_ms.store(now, std::memory_order_relaxed);
     else shared().menu_open_ms.store(0, std::memory_order_relaxed);
-    say(g_last_phone, phone, "phone");
-    say(g_last_paused, pause, "pause menu");
-    say(g_last_vise, vise_menu, "VISE menu");
+    say(g_last_phone, phone, "phone open");
+    say(g_last_call, call, "on a phone call (shifting allowed)");
+    say(g_last_paused, pause, "pause menu open");
+    say(g_last_vise, vise_menu, "VISE menu open");
 }
 
 }  // namespace
@@ -78,6 +87,9 @@ void menu_watch_install(const vise_host_api_v1* host) {
     constexpr std::size_t kNeeded = offsetof(vise_gameui_api_v1, phone_is_open) + sizeof(g_ui.phone_is_open);
     g_vise_knows_phone = get != nullptr && get(&g_ui, sizeof(g_ui)) != 0 && g_ui.size >= kNeeded &&
                          g_ui.version == VISE_GAMEUI_API_VERSION && g_ui.phone_is_open != nullptr;
+    constexpr std::size_t kCalls = offsetof(vise_gameui_api_v1, phone_call_state) + sizeof(g_ui.phone_call_state);
+    g_vise_knows_calls = g_vise_knows_phone && g_ui.size >= kCalls && g_ui.phone_call_state != nullptr;
+    if (!g_vise_knows_calls) MT_INFO("menus: this VISE can't tell a phone call; no shifting during one");
     if (!g_vise_knows_phone) MT_INFO("menus: this VISE can't tell when the phone is open; asking the game");
     g_host = host;
     g_frames = {};
