@@ -92,9 +92,9 @@ TEST_CASE("clutch held while shifting: both") {
     CHECK(o.clutch);
 }
 
-TEST_CASE("ini: keyboard input with [ ] - = 0 by default") {
+TEST_CASE("ini: pad and keyboard by default, the keys [ ] - = 0") {
     const auto r = parse_config("");
-    CHECK(r.config.input == InputMode::Keyboard);
+    CHECK(r.config.input == InputMode::Auto);
     CHECK(r.config.keys.up == key::kLBracket);
     CHECK(r.config.keys.down == key::kRBracket);
     CHECK(r.config.keys.clutch == 0);  // this fork: no clutch unless use_clutch = true
@@ -115,7 +115,9 @@ TEST_CASE("ini: input mode and keys") {
 
     const auto bad = parse_config("input = mouse\nkey_up = off\nkey_down = LB\n");
     CHECK(bad.warnings.size() == 3);
-    CHECK(bad.config.input == InputMode::Keyboard);
+    CHECK(bad.config.input == InputMode::Auto);
+    CHECK(parse_config("input = keyboard\n").config.input == InputMode::Keyboard);
+    CHECK(parse_config("input = auto\n").config.input == InputMode::Auto);
     CHECK(bad.config.keys.up == key::kLBracket);
     CHECK(bad.config.keys.down == key::kRBracket);
 }

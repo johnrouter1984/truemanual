@@ -1,5 +1,5 @@
-// What the plugin's parts share: the settings (read once at load, then
-// constant) and the lock-free SharedState, plus one clock for every thread.
+// What the plugin's parts share: the settings (read at load, and again
+// when the ini is saved or the pause menu changes one) and the lock-free SharedState, plus one clock for every thread.
 #pragma once
 
 #include <cstdint>
@@ -13,7 +13,8 @@ namespace mt::plugin {
 
 SharedState& shared();
 
-// Set once in vise_plugin_init, before any hook or tick is installed.
+// The settings now, from any thread. Which buttons and keys are used is fixed at the start
+// (pad_reader_setup); everything else applies at once.
 const Config& config();
 void set_config(const Config& c);
 

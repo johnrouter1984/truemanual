@@ -22,8 +22,10 @@ inline constexpr std::uint8_t kRBracket = 0xDD;  // VK_OEM_6      ]
 inline constexpr std::uint8_t k0 = '0';          // the 0 key above the letters (not the numpad)
 }  // namespace key
 
-// Which device the shift controls are read from.
-enum class InputMode : std::uint8_t { Keyboard, Gamepad };
+// Which device the shift controls are read from; Auto: both at once.
+enum class InputMode : std::uint8_t { Keyboard, Gamepad, Auto };
+inline bool uses_keys(InputMode m) { return m != InputMode::Gamepad; }
+inline bool uses_pad(InputMode m) { return m != InputMode::Keyboard; }
 
 // A key's ini name → its virtual-key code: A-Z, 0-9, F1-F24 and the punctuation
 // keys - = [ ] \ ' , . / ` (not ; or #, which start an ini comment).

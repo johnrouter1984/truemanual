@@ -1,13 +1,16 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(ManualTransmission
-    VERSION 0.1.0
+    VERSION 0.2
     DESCRIPTION "Drop-in manual gearbox for GTA VI 1.0.2.1 (VISE plugin), ported from Manual-6"
     LANGUAGES CXX)
 
+# What the release is tagged, less the v. The update check compares it with GitHub's releases.
+set(MT_VERSION "${PROJECT_VERSION}-rc1")
+
 option(MT_BUILD_TESTS "Build the core unit tests" ON)
 set(MT_VISE_SDK_DIR "" CACHE PATH "Use a local VISE sdk/include folder instead of downloading the SDK")
-set(MT_VISE_TAG "v0.5.2" CACHE STRING "VISE release whose SDK headers we build against (ABI 1.6)")
+set(MT_VISE_TAG "v0.9.8" CACHE STRING "VISE release whose SDK headers we build against (ABI 1.10)")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,9 +84,11 @@ add_library(mt_core STATIC
     src/core/hud.cpp
     src/core/keyboard.cpp
     src/core/pad.cpp
+    src/core/pause_menu_logic.cpp
     src/core/player_detect.cpp
     src/core/shift_input.cpp
-    src/core/triggers.cpp)
+    src/core/triggers.cpp
+    src/core/version.cpp)
 target_include_directories(mt_core PUBLIC src)
 target_link_libraries(mt_core PRIVATE mt_warnings)
 
@@ -96,14 +101,20 @@ if(WIN32)
         src/plugin/gauge_draw.cpp
         src/plugin/gearbox_hook.cpp
         src/plugin/hud.cpp
+        src/plugin/input_gameinput.cpp
         src/plugin/input_keyboard.cpp
         src/plugin/input_sdl3.cpp
+        src/plugin/memory.cpp
         src/plugin/menu_watch.cpp
+        src/plugin/pad_reader.cpp
+        src/plugin/pause_menu.cpp
         src/plugin/plugin_state.cpp
+        src/plugin/update_check.cpp
         src/plugin/vehicle_probe.cpp)
-    target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings)
+    target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings
+        winhttp bcrypt setupapi hid)
     target_compile_definitions(ManualTransmission PRIVATE
-        MT_VERSION="${PROJECT_VERSION}"
+        MT_VERSION="${MT_VERSION}"
         WIN32_LEAN_AND_MEAN NOMINMAX)
     set_target_properties(ManualTransmission PROPERTIES
         PREFIX ""
@@ -142,12 +153,15 @@ if(MT_BUILD_TESTS)
         tests/test_hud.cpp
         tests/test_keyboard.cpp
         tests/test_pad.cpp
+        tests/test_pause_menu.cpp
         tests/test_phone_use.cpp
         tests/test_player_detect.cpp
+        tests/test_realism.cpp
         tests/test_rpm_match.cpp
         tests/test_shared_state.cpp
         tests/test_shift_input.cpp
-        tests/test_triggers.cpp)
+        tests/test_triggers.cpp
+        tests/test_version.cpp)
     target_link_libraries(mt_tests PRIVATE mt_core doctest::doctest mt_warnings)
     add_test(NAME core COMMAND mt_tests)
 endif()

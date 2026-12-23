@@ -1,4 +1,4 @@
-// The PC-key input mode (input = keyboard): a VISE script tick reads the bound
+// The PC-key input mode (input = keyboard or auto): a VISE script tick reads the bound
 // keys (GetAsyncKeyState, only while the game's window has focus) and turns them
 // into shifts, the clutch, the manual/auto switch and the gauge's show/hide
 // through core KeyboardInput.

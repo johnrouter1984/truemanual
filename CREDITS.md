@@ -5,8 +5,13 @@
   controller layout) come from Manual-6 and its SPEC.md. Reference commit: `b81bb192aa336523c74605e4d77ef92b6b6534c8`.
   Manual-6 in turn credits VIctory for its hook code. The gauge follows Manual-6's `extras/larp-gauge`.
 - **VISE** (VI Script Extender) by **letilav0**: https://github.com/letilav0/VISE (MIT). Plugin host, hooks,
-  native calls, overlay, the game UI atlas. SDK pinned to `v0.5.2` (`81f76bf3e4a48b5b092cae2b6a53da9c9bdb5ca2`).
+  native calls, overlay, the game UI atlas. SDK pinned to `v0.9.8` (`3e5177ef8791db513c12c6522a041d66af00e963`).
   `src/plugin/vise_ui_bridge.hpp` mirrors a struct from VISE's `core/include/vise/dx12_imgui_overlay.hpp`.
+- **NativeTransmission** by **0xAuro**: https://github.com/0xAuro/NativeTransmission (GPL-3.0-or-later). Engine wear,
+  stalling, idle creep, the pause menu settings page, reading pads through GameInput and the idea of the update
+  check are adapted from it (reference commit `3c81721`), with the natives they use.
+  - Its PlayStation pad reader (`src/plugin/sony_hid.hpp`) is adapted from **@nickolasdeluca**'s.
+  - Its button pictures (`src/plugin/button_icons.hpp`) are **Kenney** Input Prompts (CC0) and by **@thyaguster** (MIT).
 - **MinHook** by **Tsuda Kageyu**: https://github.com/TsudaKageyu/minhook (BSD-2-Clause). Inline hooks on the
   runner's SDL3.dll ([D3](docs/decisions/0003-input-path.md) path B). Pinned to `v1.3.4`
   (`c3fcafdc10146beb5919319d0683e44e3c30d537`). BSD-2 asks for its copyright notice and license to ship with

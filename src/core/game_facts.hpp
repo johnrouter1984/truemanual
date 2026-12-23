@@ -74,6 +74,12 @@ inline constexpr std::uint64_t kGetMobilePhoneStateForPed = 0xA0567FFC02A30D36ul
 // (VISE docs/re-deep/vehicle-paints-cosmetics; its menu shows it). (vehicle) -> f32
 inline constexpr std::uint64_t kGetVehicleEngineRpm = 0xC69FD0AC27EBDCDCull;
 inline constexpr std::uint64_t kIsPedGettingIntoAVehicle = 0xA8DDB87144F9D4D4ull;  // (ped) -> bool
+// From NativeTransmission by 0xAuro. Health is 0..1; what is set counts five times as far below 1 as what is
+// read back (vehicle_probe). SET_VEHICLE_ENGINE_ON: (vehicle, bool on, bool instantly, bool no auto start).
+inline constexpr std::uint64_t kGetVehicleEngineHealth = 0xBC4DDF7E6F240053ull;     // (vehicle) -> f32
+inline constexpr std::uint64_t kSetVehicleEngineHealth = 0x74B9AB107423A466ull;     // (vehicle, f32) -> nothing
+inline constexpr std::uint64_t kGetIsVehicleEngineRunning = 0xD33613CFE552CF8Aull;  // (vehicle) -> bool
+inline constexpr std::uint64_t kSetVehicleEngineOn = 0x3465D18749B305EBull;
 // INTERIOR::GET_INTERIOR_FROM_ENTITY (entity) -> i32, 0 = outdoors
 inline constexpr std::uint64_t kGetInteriorFromEntity = 0xA89B909E4BE89767ull;
 // GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV: dict key u64, texture hash u32, centre x, centre y, w, h (screen

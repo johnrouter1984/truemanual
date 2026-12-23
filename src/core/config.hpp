@@ -24,7 +24,7 @@ inline std::string_view speed_unit_name(SpeedUnit u) { return u == SpeedUnit::Mp
 struct Config {
     bool enabled = true;                    // VICTORY_MANUAL=0 → enabled = false
     bool start_manual = false;              // VICTORY_MANUAL=1
-    InputMode input = InputMode::Keyboard;  // where the shift controls are (not in Manual-6)
+    InputMode input = InputMode::Auto;      // where the shift controls are (not in Manual-6)
     KeyBindings keys;                       // input = keyboard: [ up, ] down, - clutch, = manual/auto
     // input = gamepad: shift_up, shift_down, clutch (hands_off and gauge_toggle work in both modes)
     std::uint32_t shift_up = button::kX;    // VICTORY_MANUAL_KEYS=up,down (Manual-6: B up, X down)
@@ -32,7 +32,7 @@ struct Config {
     std::uint32_t clutch = button::kLB;     // VICTORY_MANUAL_CLUTCH; 0 = off
     bool use_clutch = false;                // false: no clutch at all (clutch and key_clutch are off)
     std::uint32_t hands_off = button::kDown;  // held: all buttons are the game's; 0 = off (not in Manual-6)
-    float over_rev_limit = game::kOverRevLimit;  // Manual-6 hard-codes 115%
+    float over_rev_limit = game::kOverRevLimit;  // Manual-6 hard-codes 115%; 0 = never refuse a downshift
     // Manual: reverse is a gear below first, driven with RT; LT only ever brakes.
     // false: stock (LT brakes, then reverses once stopped in first).
     bool reverse_gear = true;
@@ -46,6 +46,14 @@ struct Config {
     float prompt_x = 98.0f;                 // that view's button column: right edge, % of the width
     float prompt_y = 86.4f;                 // the game's CINEMATIC row's centre, % of the height (ours goes above)
     SpeedUnit speed_unit = SpeedUnit::Kmh;  // not in Manual-6
+    // From NativeTransmission by 0xAuro (core/realism.hpp).
+    bool engine_damage = true;              // manual: redlining and bad downshifts wear the engine
+    float engine_damage_scale = 1.0f;       // how much, 0.1 to 5
+    bool stall_engine = false;              // manual: standing in 2nd or higher stalls the engine
+    bool idle_creep = false;                // manual: the car rolls off by itself in 1st, 2nd and R
+    float creep_strength = 1.0f;            // how strongly, 0.2 to 2
+    bool pause_menu = true;                 // the settings page in the game's pause menu
+    bool check_updates = true;              // asks GitHub for a newer release when the game starts
     bool log = false;                       // VICTORY_MANUAL_LOG=1
 };
 

@@ -13,9 +13,9 @@ A drop-in manual gearbox for GTA VI
 
 - A runner VISE supports
   ([VISE's list](https://github.com/letilav0/VISE#install-30-seconds)).
-- **[VISE](https://github.com/letilav0/VISE/releases/latest)**, the latest release, installed beside the runner exe.
+- **[VISE](https://github.com/letilav0/VISE/releases/latest)**, 0.9.8 or newer, installed beside the runner exe.
 - Game build 1.0.2.1.
-- For the gauge: `enable_overlay = true` in `vise.ini`. Without it the gearbox works and there is no gauge.
+- For the gauge: `enable_overlay = true` in `vise.ini`. Without it the gearbox works, but there is no gauge or settings page.
 
 ## Install
 
@@ -24,7 +24,11 @@ A drop-in manual gearbox for GTA VI
 2. Drag both files into VISE's `plugins\` folder, next to your runner
 
 
-Settings are in `ManualTransmission.ini`
+Settings are in the game's pause menu, under **VISE Plugins > Manual Transmission**, and in `ManualTransmission.ini` (buttons and keys only there).
+
+- **Realism:** engine wear from redlining and bad downshifts (on), stalling (off), idle creep (off)
+- **Input:** controller and keyboard at the same time, Xbox and PlayStation pads
+- **Updates:** checks GitHub for a newer release when the game starts and tells you on screen. It never downloads anything, and can be turned off
 
 
 ## License and credits

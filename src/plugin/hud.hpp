@@ -10,12 +10,16 @@
 
 #include <vise.h>
 
+#include "core/config.hpp"
+
 namespace mt::plugin {
 
 // `ini_path`: ManualTransmission.ini; VISE's scripts folder is beside its
-// folder. Saving the ini applies hud_size, hud_x, hud_y, prompt_x, prompt_y and
-// speed_unit at once (watched from a script tick).
+// folder. Saving the ini applies its settings at once (watched from a script tick), but
+// for the buttons and keys used and reverse_gear.
 void hud_install(const vise_host_api_v1* host, bool overlay_draw, const std::wstring& ini_path);
+// The gauge's part of new settings. Any thread.
+void hud_apply(const Config& c);
 void hud_shutdown(const vise_host_api_v1* host);
 
 // For the gauge button's prompt (game_prompt.*): the screen as the overlay

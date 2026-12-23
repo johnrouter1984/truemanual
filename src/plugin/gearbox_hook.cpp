@@ -16,6 +16,7 @@
 #include "core/gear_logic.hpp"
 #include "core/hud.hpp"
 #include "core/player_detect.hpp"
+#include "core/realism.hpp"
 #include "core/rpm_match.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
@@ -241,7 +242,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         s.reverse_held.store(false, kRelaxed);
     const bool frozen = s.reverse_held.load(kRelaxed);
     const bool guess = frozen ? s.player.load(kRelaxed) == key
-                              : observe(key, throttle, s.rt.load(), throttle_may_be_cut(b, e), now);
+                              : observe(key, throttle, std::max(s.rt.load(), s.creep.load()), throttle_may_be_cut(b, e), now);
     if (frozen && guess) keep(key, now);
     const Match match = match_rpm(key, speed, now);
     const bool player = match == Match::Unknown ? guess : match == Match::Yes;
@@ -280,7 +281,9 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     std::array<float, kMaxGears> ratios{};
     std::copy_n(table, b.count, ratios.begin());
     const std::int32_t pending = s.pending.exchange(0, kRelaxed);
-    const bool reverse_gear = config().reverse_gear;
+    const Config& cfg = config();
+    const bool reverse_gear = cfg.reverse_gear;
+    const float over_rev_limit = cfg.over_rev_limit > 0.0f ? cfg.over_rev_limit : 1e9f;
     if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b);
     // The gear held so far, before any new shift.
     if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
@@ -288,9 +291,16 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         b = view_of(gearbox);
     }
     // Into reverse only when (nearly) stopped; 0 = speed never read, allowed.
-    const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, config().neutral_gear};
-    const GearChoice c = decide(b, s.held.load(kRelaxed), pending, config().over_rev_limit,
-                                std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e, opt);
+    const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, cfg.neutral_gear};
+    const std::span<const float> ratio_span(ratios.data(), static_cast<std::size_t>(b.count));
+    const std::int32_t before = s.held.load(kRelaxed);
+    const GearChoice c = decide(b, before, pending, over_rev_limit, ratio_span, e, opt);
+    if (pending < 0 && cfg.engine_damage) {
+        const bool down = before > c.gear && c.gear >= b.first;
+        const float revs = down ? revs_share_after(b, ratio_span, e, c.gear).value_or(0.0f) : 0.0f;
+        const float wear = downshift_wear(c.refused, revs, cfg.engine_damage_scale);
+        s.shift_wear.fetch_add(static_cast<std::uint32_t>(wear * 1e6f), kRelaxed);
+    }
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
     s.held.store(c.gear, kRelaxed);
     if (reverse_gear) remember_gear(gearbox, key, c.gear);

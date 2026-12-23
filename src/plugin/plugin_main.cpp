@@ -16,10 +16,15 @@
 #include "plugin/gearbox_hook.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/hud.hpp"
+#include "plugin/input_gameinput.hpp"
 #include "plugin/input_keyboard.hpp"
 #include "plugin/input_sdl3.hpp"
+#include "plugin/memory.hpp"
 #include "plugin/menu_watch.hpp"
+#include "plugin/pad_reader.hpp"
+#include "plugin/pause_menu.hpp"
 #include "plugin/plugin_state.hpp"
+#include "plugin/update_check.hpp"
 #include "plugin/vehicle_probe.hpp"
 #include "plugin/vise_util.hpp"
 
@@ -81,49 +86,36 @@ void load_config() {
             g_config.start_manual ? "manual" : "auto", g_config.hud,
             static_cast<int>(speed_unit_name(g_config.speed_unit).size()), speed_unit_name(g_config.speed_unit).data(),
             g_config.log);
-    if (g_config.input == InputMode::Keyboard) {
+    if (uses_keys(g_config.input)) {
         auto key_or_off = [](std::uint8_t k) { return k ? key_name(k) : std::string("off"); };
-        MT_INFO("settings: input=keyboard (the pad's up/down/clutch/gauge_toggle above are unused) key_up=%s "
-                "key_down=%s key_clutch=%s key_toggle=%s key_gauge=%s",
+        MT_INFO("settings: input=%s key_up=%s key_down=%s key_clutch=%s key_toggle=%s key_gauge=%s",
+                uses_pad(g_config.input) ? "auto" : "keyboard (the pad's buttons above are unused)",
                 key_name(g_config.keys.up).c_str(), key_name(g_config.keys.down).c_str(),
                 key_or_off(g_config.keys.clutch).c_str(), key_or_off(g_config.keys.toggle).c_str(),
                 key_or_off(g_config.keys.gauge).c_str());
     } else {
         MT_INFO("settings: input=gamepad");
     }
+    MT_INFO("settings: engine_damage=%d (%.1fx) stall_engine=%d idle_creep=%d (%.1fx) pause_menu=%d check_updates=%d",
+            g_config.engine_damage, static_cast<double>(g_config.engine_damage_scale), g_config.stall_engine,
+            g_config.idle_creep, static_cast<double>(g_config.creep_strength), g_config.pause_menu, g_config.check_updates);
 }
 
-// Compares game memory without faulting if it isn't readable.
-// (SEH needs a function without C++ objects that unwind.)
-#ifdef _MSC_VER
 bool bytes_match(const void* at, const void* expected, std::size_t len) {
-    __try {
-        return std::memcmp(at, expected, len) == 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return plugin::readable(at, len) && std::memcmp(at, expected, len) == 0;
 }
-#else
-// No SEH outside MSVC: check every page of the range is committed and readable first.
-bool bytes_match(const void* at, const void* expected, std::size_t len) {
-    auto p = reinterpret_cast<std::uintptr_t>(at);
-    const std::uintptr_t end = p + len;
-    while (p < end) {
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (VirtualQuery(reinterpret_cast<const void*>(p), &mbi, sizeof(mbi)) == 0) return false;
-        constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
-                                    PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-        if (mbi.State != MEM_COMMIT || (mbi.Protect & kReadable) == 0 || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
-            return false;
-        p = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    }
-    return std::memcmp(at, expected, len) == 0;
-}
-#endif
 
 bool has_capability(std::string_view name) {
     int32_t present = 0;
     return g_host->query_capability(g_host->ctx, sv(name), &present) == VISE_OK && present != 0;
+}
+
+// An input path works: from here on the plugin may shift.
+void input_ready() {
+    SharedState& s = plugin::shared();
+    if (s.input_ready.load(std::memory_order_relaxed)) return;
+    s.manual.store(g_config.start_manual, std::memory_order_relaxed);
+    s.input_ready.store(true, std::memory_order_release);
 }
 
 // Returns true once the image question is settled (matched or not).
@@ -165,7 +157,12 @@ bool check_target_image() {
     plugin::menu_watch_install(g_host);
     plugin::hud_install(g_host, overlay_draw, ini_path());
     plugin::game_prompt_install(g_host);
-    if (g_config.input == InputMode::Keyboard) plugin::keyboard_install(g_host);
+    plugin::pause_menu_install(g_host, overlay_draw, ini_path());
+    plugin::update_check_install(g_host, overlay_draw);
+    if (uses_keys(g_config.input)) plugin::keyboard_install(g_host);
+    plugin::pad_reader_setup();
+    plugin::gameinput_install(g_host, static_cast<std::uintptr_t>(info.base_address), static_cast<std::size_t>(info.image_size),
+                              &input_ready);
     g_input_settled = false;  // the input path next, from try_inputs()
     return true;
 }
@@ -179,16 +176,15 @@ void try_inputs() {
         case plugin::InstallResult::Installed: {
             g_input = in;
             g_input_settled = true;
-            SharedState& s = plugin::shared();
-            s.manual.store(g_config.start_manual, std::memory_order_relaxed);
-            s.input_ready.store(true, std::memory_order_release);
-            const std::string how =
-                g_config.input == InputMode::Keyboard
-                    ? (g_config.keys.toggle ? "press the " + key_name(g_config.keys.toggle) + " key" : "no switch key")
-                    : "press " + std::string(button_name(g_config.shift_up)) + " + " +
-                          std::string(button_name(g_config.shift_down)) + " together";
-            MT_INFO("input: %s%s; starting in %s (%s to switch)", in->name(),
-                    g_config.input == InputMode::Keyboard ? " + keyboard" : "",
+            input_ready();
+            std::string how;
+            if (uses_pad(g_config.input))
+                how = "press " + std::string(button_name(g_config.shift_up)) + " + " +
+                      std::string(button_name(g_config.shift_down)) + " together";
+            if (uses_keys(g_config.input) && g_config.keys.toggle)
+                how += (how.empty() ? "press the " : " or the ") + key_name(g_config.keys.toggle) + " key";
+            if (how.empty()) how = "no switch key";
+            MT_INFO("input: %s%s; starting in %s (%s to switch)", in->name(), uses_keys(g_config.input) ? " + keyboard" : "",
                     g_config.start_manual ? "MANUAL" : "automatic", how.c_str());
             return;
         }
@@ -199,7 +195,7 @@ void try_inputs() {
         }
     }
     g_input_settled = true;
-    MT_WARN("input: no way to read the pad and hide buttons here; staying in automatic");
+    MT_WARN("input: no way to read the pad and hide buttons here; staying in automatic unless the game's GameInput has it");
 }
 
 void VISE_CALL startup_tick(void* /*user*/, double /*dt*/) {
@@ -248,6 +244,9 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (vise_handle_valid(g_wait_tick)) host->unregister_tick(host->ctx, g_wait_tick);
     if (g_input != nullptr) g_input->uninstall();
     mt::plugin::shared().input_ready.store(false, std::memory_order_relaxed);
+    mt::plugin::update_check_shutdown(host);
+    mt::plugin::pause_menu_shutdown(host);
+    mt::plugin::gameinput_shutdown(host);
     mt::plugin::keyboard_shutdown(host);
     mt::plugin::game_prompt_shutdown(host);
     mt::plugin::hud_shutdown(host);

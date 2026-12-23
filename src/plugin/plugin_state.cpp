@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -9,7 +10,8 @@
 namespace mt::plugin {
 namespace {
 SharedState g_shared;
-Config g_config;
+const Config g_defaults;
+std::atomic<const Config*> g_config{&g_defaults};
 
 std::int64_t qpc_frequency() {
     LARGE_INTEGER f;
@@ -21,8 +23,10 @@ const std::int64_t g_frequency = qpc_frequency();
 
 SharedState& shared() { return g_shared; }
 
-const Config& config() { return g_config; }
-void set_config(const Config& c) { g_config = c; }
+const Config& config() { return *g_config.load(std::memory_order_acquire); }
+// The old settings are never freed: another thread may be reading them. They change only when
+// a person changes one, so that is a few hundred bytes each.
+void set_config(const Config& c) { g_config.store(new Config(c), std::memory_order_release); }
 
 std::uint64_t now_ms() {
     LARGE_INTEGER t;

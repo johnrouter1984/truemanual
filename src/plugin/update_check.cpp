@@ -1,0 +1,177 @@
+#include "plugin/update_check.hpp"
+
+#include <windows.h>
+#include <winhttp.h>
+#include <bcrypt.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include "core/version.hpp"
+#include "plugin/host_log.hpp"
+#include "plugin/plugin_state.hpp"
+#include "plugin/vise_util.hpp"
+
+namespace mt::plugin {
+namespace {
+
+constexpr wchar_t kHost[] = L"api.github.com";
+constexpr wchar_t kPath[] = L"/repos/johnrouter1984/Eq-Transmission-control-truebrake/releases?per_page=20";
+constexpr std::size_t kMostBytes = 1024 * 1024;
+constexpr float kShowSec = 12.0f, kFadeSec = 0.4f;
+
+vise_handle_t g_hud{};
+vise_handle_t g_tick{};
+std::thread* g_thread = nullptr;  // a pointer: if the game just exits, nothing destroys a running thread
+std::atomic<bool> g_stop{false}, g_found{false}, g_logged{false};
+std::string g_line;  // written by the thread before g_found
+float g_shown = 0.0f;  // overlay thread
+std::uint64_t g_last_frame = 0;
+
+struct Handle {
+    HINTERNET h;
+    explicit Handle(HINTERNET handle) : h(handle) {}
+    ~Handle() {
+        if (h != nullptr) WinHttpCloseHandle(h);
+    }
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+};
+
+std::optional<std::string> fetch() {
+    Handle session(WinHttpOpen(L"ManualTransmission", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                               WINHTTP_NO_PROXY_BYPASS, 0));
+    if (session.h == nullptr) return std::nullopt;
+    WinHttpSetTimeouts(session.h, 4000, 4000, 4000, 4000);
+    Handle connection(WinHttpConnect(session.h, kHost, INTERNET_DEFAULT_HTTPS_PORT, 0));
+    if (connection.h == nullptr) return std::nullopt;
+    Handle request(WinHttpOpenRequest(connection.h, L"GET", kPath, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                      WINHTTP_FLAG_SECURE));
+    if (request.h == nullptr ||
+        !WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request.h, nullptr))
+        return std::nullopt;
+    DWORD status = 0, size = sizeof(status);
+    if (!WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+                             &status, &size, WINHTTP_NO_HEADER_INDEX) ||
+        status != 200)
+        return std::nullopt;
+    std::string body;
+    std::array<char, 8192> part{};
+    for (DWORD got = 0; body.size() < kMostBytes && !g_stop.load(); body.append(part.data(), got))
+        if (!WinHttpReadData(request.h, part.data(), static_cast<DWORD>(part.size()), &got)) return std::nullopt;
+        else if (got == 0) return body;
+    return std::nullopt;
+}
+
+// SHA-256 of this .asi, in hex; empty when it can't be had.
+std::string own_sha256() {
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&own_sha256), &self);
+    std::array<wchar_t, 1024> path{};
+    const DWORD n = GetModuleFileNameW(self, path.data(), static_cast<DWORD>(path.size()));
+    if (n == 0 || n >= path.size()) return {};
+    auto file = read_text_file(std::wstring(path.data(), n));
+    if (!file) return {};
+    std::array<UCHAR, 32> hash{};
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) return {};
+    BCRYPT_HASH_HANDLE h = nullptr;
+    bool ok = BCryptCreateHash(alg, &h, nullptr, 0, nullptr, 0, 0) == 0;
+    ok = ok && BCryptHashData(h, reinterpret_cast<PUCHAR>(file->data()), static_cast<ULONG>(file->size()), 0) == 0 &&
+         BCryptFinishHash(h, hash.data(), static_cast<ULONG>(hash.size()), 0) == 0;
+    if (h != nullptr) BCryptDestroyHash(h);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    if (!ok) return {};
+    std::string hex;
+    for (const UCHAR b : hash) {
+        hex += "0123456789abcdef"[b >> 4];
+        hex += "0123456789abcdef"[b & 15];
+    }
+    return hex;
+}
+
+void check() {
+    const auto body = fetch();
+    if (!body || g_stop.load()) return;
+    const auto update = find_update(*body, MT_VERSION, own_sha256());
+    if (!update) return;
+    const auto v = [](const std::string& tag) { return tag.starts_with('v') ? tag : "v" + tag; };
+    g_line = v(update->tag) + " is out (you have " + v(update->installed) + ")";
+    g_found.store(true, std::memory_order_release);
+}
+
+void VISE_CALL tick(void* /*user*/, double /*dt*/) {
+    if (g_found.load(std::memory_order_acquire) && !g_logged.exchange(true)) MT_INFO("update: %s", g_line.c_str());
+}
+
+void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
+    if (!g_found.load(std::memory_order_acquire) || g_shown >= kShowSec) return;
+    if (d == nullptr || d->size < offsetof(vise_draw_api_v1, measure_text_px) + sizeof(void*) || !d->draw_rect ||
+        !d->draw_text_px || !d->measure_text_px || !(d->viewport_height > 0.0f))
+        return;
+    // In the game only: its time stands still over a loading screen, a cutscene and in menus.
+    const SharedState& s = shared();
+    const std::uint64_t now = now_ms();
+    const std::uint64_t ms = now - g_last_frame;
+    g_last_frame = now;
+    if (s.screen_hidden.load(std::memory_order_relaxed) || s.menu_open(now) || s.vehicle() == InVehicle::Unknown) return;
+    g_shown += ms < 200 ? static_cast<float>(ms) / 1000.0f : 0.0f;
+    const float a = std::clamp(std::min(g_shown, kShowSec - g_shown) / kFadeSec, 0.0f, 1.0f);
+    if (a <= 0.0f) return;
+
+    const float u = std::clamp(d->viewport_height / 1080.0f, 0.6f, 3.0f);
+    const std::string_view title = "Manual Transmission update", where = "Get it from the mod's GitHub releases page";
+    float w = 0.0f;
+    const auto wide = [&](std::string_view text, float px, std::int32_t weight) {
+        float tw = 0.0f, th = 0.0f;
+        d->measure_text_px(d->ctx, sv(text), px * u, weight, &tw, &th);
+        w = std::max(w, tw);
+    };
+    wide(title, 20, VISE_TEXT_WEIGHT_BOLD);
+    wide(g_line, 17, VISE_TEXT_WEIGHT_REGULAR);
+    wide(where, 15, VISE_TEXT_WEIGHT_REGULAR);
+    const float x = 34.0f * u, y = d->viewport_height * 0.30f, pad = 18.0f * u;
+    d->draw_rect(d->ctx, x, y, w + 2.0f * pad + 4.0f * u, 100.0f * u, 0.05f, 0.05f, 0.07f, 0.86f * a, 6.0f * u);
+    d->draw_rect(d->ctx, x, y, 4.0f * u, 100.0f * u, 0.937f, 0.459f, 0.663f, a, 2.0f * u);
+    const auto text = [&](std::string_view t, float dy, float px, std::int32_t weight, float c) {
+        d->draw_text_px(d->ctx, x + 4.0f * u + pad, y + dy * u, sv(t), px * u, weight, c, c, c, a, VISE_TEXT_ALIGN_LEFT);
+    };
+    text(title, 13, 20, VISE_TEXT_WEIGHT_BOLD, 1.0f);
+    text(g_line, 42, 17, VISE_TEXT_WEIGHT_REGULAR, 0.93f);
+    text(where, 69, 15, VISE_TEXT_WEIGHT_REGULAR, 0.70f);
+}
+
+}  // namespace
+
+void update_check_install(const vise_host_api_v1* host, bool overlay_draw) {
+    if (!config().check_updates || g_thread != nullptr) return;
+    if (host->register_tick(host->ctx, &tick, nullptr, &g_tick) != VISE_OK) g_tick = {};
+    if (overlay_draw && host->register_hud != nullptr && host->register_hud(host->ctx, &draw, nullptr, &g_hud) != VISE_OK) g_hud = {};
+    g_stop.store(false);
+    g_thread = new std::thread(check);
+}
+
+void update_check_shutdown(const vise_host_api_v1* host) {
+    g_stop.store(true);
+    if (g_thread != nullptr) {
+        g_thread->join();  // its waits are a few seconds at most
+        delete g_thread;
+        g_thread = nullptr;
+    }
+    if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
+    if (vise_handle_valid(g_hud) && host->unregister_hud != nullptr) host->unregister_hud(host->ctx, g_hud);
+    g_tick = {};
+    g_hud = {};
+    g_found.store(false);
+}
+
+}  // namespace mt::plugin

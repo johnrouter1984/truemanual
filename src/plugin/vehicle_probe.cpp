@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "core/game_facts.hpp"
+#include "core/realism.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
@@ -182,6 +183,103 @@ bool roll_and_hold(const Handle& car, float dt) {
     return s.brake_hold.load(std::memory_order_relaxed);
 }
 
+// ---- Engine wear and stalling (core/realism.hpp) ----
+
+RedlineWear g_redline;
+float g_wear = 0.0f;  // health lost and not yet taken off
+StallWatch g_stall;
+Handle g_stalled_car;
+
+void take_health(const Handle& car, float wear) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 2;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    if (!call(native::kGetVehicleEngineHealth, c) || c.return_count < 1) return;
+    const float health = std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
+    if (!(health >= 0.0f && health <= 1.0f)) return;
+    const float next = worn_health(health, wear);
+    if (!(next < health)) return;
+    vise_native_ctx_v1 w{};
+    w.arg_count = 3;
+    w.args[0] = car.lo;
+    w.args[1] = car.hi;
+    w.args[2] = std::bit_cast<std::uint32_t>(1.0f - (1.0f - next) / 5.0f);
+    call(native::kSetVehicleEngineHealth, w);
+    static bool said = false;
+    if (!said || config().log) {
+        said = true;
+        MT_INFO("engine wear: health %.1f%% -> %.1f%%", static_cast<double>(health * 100.0f), static_cast<double>(next * 100.0f));
+    }
+}
+
+void wear_engine(const Handle& car, bool driving, float dt) {
+    SharedState& s = shared();
+    const std::uint32_t shifts = s.shift_wear.exchange(0, std::memory_order_relaxed);
+    const Config& c = config();
+    if (!driving || !c.engine_damage) {
+        g_redline.reset();
+        g_wear = 0.0f;
+        return;
+    }
+    g_wear += static_cast<float>(shifts) * 1e-6f + g_redline.update(s.rpm.load(), s.top_rpm.load(), c.engine_damage_scale, dt);
+    if (g_wear < 0.001f) return;
+    take_health(car, g_wear);
+    g_wear = 0.0f;
+}
+
+void set_engine(const Handle& car, bool on, bool instantly, bool no_auto_start) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 5;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    c.args[2] = on ? 1 : 0;
+    c.args[3] = instantly ? 1 : 0;
+    c.args[4] = no_auto_start ? 1 : 0;
+    call(native::kSetVehicleEngineOn, c);
+}
+
+bool engine_runs(const Handle& car) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 2;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    return !call(native::kGetIsVehicleEngineRunning, c) || c.return_count < 1 || (c.returns[0] & 0xFF) != 0;
+}
+
+// No longer stalled for a reason other than the throttle. `seated`: the engine runs again; else
+// it stays off, but the game may start it when someone gets in.
+void end_stall(bool seated) {
+    if (g_stall.stalled()) set_engine(g_stalled_car, seated, !seated, false);
+    g_stall.reset();
+    g_stalled_car = {};
+    shared().stalled.store(false, std::memory_order_relaxed);
+}
+
+void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
+    SharedState& s = shared();
+    if (g_stall.stalled() && !(g_stalled_car == car)) end_stall(false);
+    // In a cutscene or a shop the game may need the car to run.
+    if (!config().stall_engine || !manual || s.screen_hidden.load(std::memory_order_relaxed)) {
+        end_stall(true);
+        return;
+    }
+    const bool was = g_stall.stalled();
+    StallIn in;
+    in.engine_on = was || engine_runs(car);
+    in.driving = driving;
+    in.clutch = s.clutch.load(std::memory_order_relaxed);
+    in.gear = s.gear.load(std::memory_order_relaxed);
+    in.speed = s.road_speed.load();
+    in.rt = s.rt.load();
+    const EngineCmd cmd = g_stall.update(in, dt);
+    s.stalled.store(g_stall.stalled(), std::memory_order_relaxed);
+    if (cmd == EngineCmd::None) return;
+    g_stalled_car = car;
+    set_engine(car, cmd == EngineCmd::Restart, cmd == EngineCmd::KeepOff, cmd == EngineCmd::KeepOff);
+    if (was != g_stall.stalled()) MT_INFO("engine %s in gear %d", was ? "started" : "stalled", in.gear);
+}
+
 // A native with no arguments that returns a bool; false when the call fails.
 bool ask_flag(std::uint64_t hash, bool& out) {
     vise_native_ctx_v1 c{};
@@ -277,6 +375,15 @@ InVehicle probe(float dt, bool& held) {
     if (driver == Driver::Player && has_pedals(car)) shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
     if (!(car == Handle{})) read_engine(car);
     held = roll_and_hold(car, dt);
+    if (driver == Driver::Player && has_pedals(car)) {
+        SharedState& s = shared();
+        const bool manual = s.input_ready.load(std::memory_order_relaxed) && s.manual.load(std::memory_order_relaxed);
+        // The gearbox's own word, not driving(): that also holds while stalled.
+        const bool live = manual && s.player.load(std::memory_order_relaxed) != 0 &&
+                          recent(s.player_seen_ms.load(std::memory_order_relaxed), now_ms(), kPlayerFreshMs);
+        wear_engine(car, live, dt);
+        stall_engine(car, manual, live, dt);
+    }
     return in;
 }
 
@@ -301,6 +408,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     bool held = false;
     const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
     if (!held) let_go();
+    if (now != InVehicle::Yes) end_stall(false);
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
     if (now != g_last) {
         shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
@@ -333,6 +441,8 @@ void vehicle_probe_install(const vise_host_api_v1* host) {
 }
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
+    g_stall.reset();
+    shared().stalled.store(false, std::memory_order_relaxed);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = {};
     g_host = nullptr;

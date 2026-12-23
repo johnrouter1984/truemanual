@@ -199,7 +199,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
 }  // namespace
 
 void game_prompt_install(const vise_host_api_v1* host) {
-    if (vise_handle_valid(g_tick) || !shared().gauge_ready.load(kRelaxed) || config().gauge_toggle == 0) return;
+    if (vise_handle_valid(g_tick) || config().gauge_toggle == 0) return;
     const HMODULE core = GetModuleHandleW(L"vise_core.dll");
     const auto get = core ? reinterpret_cast<GetGameUiFn>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
     vise_gameui_api_v1 ui{};

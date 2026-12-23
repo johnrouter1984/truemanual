@@ -43,7 +43,7 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     if (o.toggled) s.toggle();
     if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(std::memory_order_relaxed), std::memory_order_relaxed);
     if (o.shift != 0) s.pending.fetch_add(o.shift, std::memory_order_relaxed);
-    s.clutch.store(o.clutch, std::memory_order_relaxed);
+    s.hold_clutch(s.key_clutch, o.clutch);
 }
 
 }  // namespace
@@ -60,7 +60,7 @@ void keyboard_install(const vise_host_api_v1* host) {
 void keyboard_shutdown(const vise_host_api_v1* host) {
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = {};
-    shared().clutch.store(false, std::memory_order_relaxed);
+    shared().hold_clutch(shared().key_clutch, false);
 }
 
 }  // namespace mt::plugin

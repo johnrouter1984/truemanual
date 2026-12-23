@@ -95,7 +95,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     // Only while driving: the player's gearbox stops updating when the game
     // pauses (menus), so this also hides the gauge there.
-    if (!gauge_shown(s.driving(now_ms()), hidden, s.gauge_on.load(kRelaxed))) {
+    if (!gauge_shown(config().hud && s.driving(now_ms()), hidden, s.gauge_on.load(kRelaxed))) {
         g_rpm_shown = g_speed_shown = std::numeric_limits<float>::quiet_NaN();
         g_motion = {};
         return;
@@ -103,7 +103,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     const float top_rpm = s.top_rpm.load();
     const DialScale dial = dial_scale(top_rpm);
-    g_rpm_shown = ease_toward(g_rpm_shown, s.rpm.load(), dt, 18.0f);
+    g_rpm_shown = ease_toward(g_rpm_shown, s.stalled.load(kRelaxed) ? 0.0f : s.rpm.load(), dt, 18.0f);
     const SpeedUnit unit_of_speed = g_live.mph.load(kRelaxed) ? SpeedUnit::Mph : SpeedUnit::Kmh;
     float speed = speed_in(unit_of_speed, s.road_speed.load());
     if (!std::isfinite(speed) || speed < 0.0f) speed = 0.0f;
@@ -142,8 +142,7 @@ bool ini_written(FILETIME& out) {
     return true;
 }
 
-// Twice a second: if the ini was saved since, apply its gauge settings. Other
-// settings stay as they were loaded (they are read without locks elsewhere).
+// Twice a second: if the ini was saved since, apply its settings.
 void VISE_CALL ini_watch(void* /*user*/, double dt) {
     g_since_check += dt;
     if (g_since_check < 0.5) return;
@@ -155,9 +154,14 @@ void VISE_CALL ini_watch(void* /*user*/, double dt) {
     g_ini_written = written;
     const ConfigResult r = parse_config(*text);
     for (const auto& w : r.warnings) MT_WARN("ini: %s", w.c_str());
-    g_live.set(r.config);
-    MT_INFO("hud: ini saved: size %.0f, x %.1f%%, y %.1f%%, %s, prompt x %.1f%% y %.1f%% (other settings apply on the "
-            "next start)",
+    // These are only read at the start, or can't change under a gearbox that is held in reverse.
+    Config next = r.config;
+    next.reverse_gear = config().reverse_gear;
+    next.gauge_toggle = config().gauge_toggle;
+    set_config(next);
+    hud_apply(next);
+    MT_INFO("hud: ini saved: size %.0f, x %.1f%%, y %.1f%%, %s, prompt x %.1f%% y %.1f%% (buttons, keys and "
+            "reverse_gear apply on the next start)",
             static_cast<double>(r.config.hud_size), static_cast<double>(r.config.hud_x),
             static_cast<double>(r.config.hud_y), r.config.speed_unit == SpeedUnit::Mph ? "mph" : "km/h",
             static_cast<double>(r.config.prompt_x), static_cast<double>(r.config.prompt_y));
@@ -216,10 +220,6 @@ bool prepare_fonts(const std::wstring& plugins_dir) {
 
 void hud_install(const vise_host_api_v1* host, bool overlay_draw, const std::wstring& ini_path) {
     if (vise_handle_valid(g_hud)) return;
-    if (!config().hud) {
-        MT_INFO("hud: off in the ini");
-        return;
-    }
     if (!overlay_draw || host->register_hud == nullptr) {
         MT_INFO("hud: VISE offers no overlay_draw (enable_overlay = false in vise.ini?); no gauge");
         return;
@@ -238,10 +238,16 @@ void hud_install(const vise_host_api_v1* host, bool overlay_draw, const std::wst
     g_since_check = 0;
     if (!ini_written(g_ini_written)) g_ini_written = {};
     if (host->register_tick(host->ctx, &ini_watch, nullptr, &g_watch) != VISE_OK) g_watch = {};
-    shared().gauge_ready.store(true, kRelaxed);
+    hud_apply(config());
+    if (!config().hud) MT_INFO("hud: off in the ini");
     MT_INFO("hud: gauge registered (size %.0f px at 1080p, at x %.1f%% y %.1f%%; saving the ini moves it)",
             static_cast<double>(config().hud_size), static_cast<double>(config().hud_x),
             static_cast<double>(config().hud_y));
+}
+
+void hud_apply(const Config& c) {
+    g_live.set(c);
+    shared().gauge_ready.store(vise_handle_valid(g_hud) && c.hud, kRelaxed);
 }
 
 PromptPlace hud_prompt_place() {

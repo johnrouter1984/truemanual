@@ -181,7 +181,9 @@ struct SharedState {
     // Input thread → physics thread.
     std::atomic<bool> manual{false};
     std::atomic<std::int32_t> pending{0};  // shifts asked for and not yet applied: + up, - down
-    std::atomic<bool> clutch{false};       // the clutch button is held (manual, in a car)
+    std::atomic<bool> clutch{false};       // the clutch button or key is held (manual, in a car)
+    std::atomic<bool> pad_clutch{false}, key_clutch{false};  // which of the two (hold_clutch)
+    AtomicFloat creep;                     // the throttle idle creep gives now, on top of rt
     AtomicFloat rt;                        // right trigger 0..1, for finding the player's car
 
     // Input thread → HUD (overlay thread).
@@ -209,7 +211,10 @@ struct SharedState {
     AtomicFloat rpm;                               // the player's engine speed, rpm, for the HUD
     AtomicFloat top_rpm;                           // the player's limiter (top speed), rpm, for the HUD
 
+    std::atomic<std::uint32_t> shift_wear{0};      // engine health lost to downshifts, in millionths, not yet taken
+
     // Script tick → everyone.
+    std::atomic<bool> stalled{false};              // the engine is stalled (StallWatch)
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
     std::atomic<std::uint64_t> getting_in_ms{0};  // when the player was last seen getting in or out of a car or bike
@@ -281,7 +286,12 @@ struct SharedState {
         return recent(rolling_ms.load(std::memory_order_relaxed), now_ms, 250) ? rolling.load(std::memory_order_relaxed) : 0;
     }
 
+    // With the engine stalled the gearbox may stand still: the seat is enough, or one couldn't shift
+    // down to start it again.
     bool driving(std::uint64_t now_ms) const {
+        if (stalled.load(std::memory_order_relaxed) && vehicle() == InVehicle::Yes && !menu_open(now_ms) &&
+            recent(at_wheel_ms.load(std::memory_order_relaxed), now_ms, 500) && player.load(std::memory_order_relaxed) != 0)
+            return true;
         return is_driving(vehicle(), player.load(std::memory_order_relaxed),
                           player_seen_ms.load(std::memory_order_relaxed), now_ms);
     }
@@ -299,6 +309,13 @@ struct SharedState {
     // Getting in or out: the game may drive on LT before the player counts as seated, so it gets none.
     bool getting_in(std::uint64_t now_ms) const {
         return vehicle() != InVehicle::Yes && recent(getting_in_ms.load(std::memory_order_relaxed), now_ms, 250);
+    }
+
+    // The clutch, from the pad or the keys: either will do.
+    void hold_clutch(std::atomic<bool>& which, bool down) {
+        which.store(down, std::memory_order_relaxed);
+        clutch.store(pad_clutch.load(std::memory_order_relaxed) || key_clutch.load(std::memory_order_relaxed),
+                     std::memory_order_relaxed);
     }
 
     // The switch was pressed: flip manual and start from the gear in.
