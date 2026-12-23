@@ -30,5 +30,4 @@ Settings are in `ManualTransmission.ini`
 ## License and credits
 
 GPL-3.0-or-later, the same as Manual-6, whose design, game research and SPEC this project is based on. The VISE
-plugin port is by [MonolithBI](https://github.com/MonolithBI/Eq-Transmission-control); this fork adds the reverse
-gear and brake. See [CREDITS.md](CREDITS.md). No game files or game code are included.
+plugin port is by [MonolithBI](https://github.com/MonolithBI/Eq-Transmission-control) See [CREDITS.md](CREDITS.md). No game files or game code are included.
