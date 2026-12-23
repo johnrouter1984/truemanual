@@ -69,19 +69,6 @@ inline std::optional<Samples> find_samples(const std::vector<std::uint8_t>& w) {
     return std::nullopt;
 }
 
-// Turns such a file down, 0..1.
-inline void set_volume(std::vector<std::uint8_t>& w, float volume) {
-    const auto s = find_samples(w);
-    if (!s) return;
-    volume = volume > 0.0f ? std::min(volume, 1.0f) : 0.0f;
-    for (std::size_t at = s->at; at < s->at + s->bytes; at += 2) {
-        const auto v = static_cast<std::int16_t>(static_cast<std::uint16_t>(w[at] | w[at + 1] << 8));
-        const auto q = static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lround(static_cast<float>(v) * volume)));
-        w[at] = static_cast<std::uint8_t>(q);
-        w[at + 1] = static_cast<std::uint8_t>(q >> 8);
-    }
-}
-
 // `volume` 0..1; `revs`: the engine speed as a share of its limiter; `grinds`: for how many
 // seconds; `seed`: another one makes another noise.
 inline std::vector<std::uint8_t> grind_wav(float volume, float revs, float grinds = 0.5f, std::uint32_t seed = 0x2545F491u) {

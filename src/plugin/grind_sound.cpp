@@ -78,7 +78,7 @@ void load_grinds(const std::wstring& folder) {
             static_cast<unsigned>(built_in), files + built_in == 0 ? ": the mod makes the noise" : "");
 }
 
-void play_grind(GrindKind kind, float volume, float revs) {
+void play_grind(GrindKind kind, float volume, float revs, const SoundPlace& from) {
     if (!(volume > 0.0f)) return;
     const auto k = static_cast<std::size_t>(kind);
     g_seed = g_seed * 1664525u + static_cast<std::uint32_t>(now_ms()) + 1013904223u;
@@ -86,11 +86,11 @@ void play_grind(GrindKind kind, float volume, float revs) {
     g_next = 1 - g_next;
     if (const auto& all = g_recorded[k]; !all.empty()) {
         g_last[k] = pick_other(g_last[k], all.size(), g_seed >> 8);
-        wav = all[g_last[k]];
-        set_volume(wav, volume);
+        wav = place_sound(all[g_last[k]], from, volume);
     } else {
-        wav = grind_wav(volume, revs, grind_seconds(kind, g_seed), g_seed);
+        wav = place_sound(grind_wav(0.7f, revs, grind_seconds(kind, g_seed), g_seed), from, volume);
     }
+    if (wav.empty()) return;
     g_played = true;
     if (PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT)) return;
     static bool said = false;

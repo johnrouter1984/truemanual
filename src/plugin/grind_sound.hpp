@@ -6,6 +6,7 @@
 #include <string>
 
 #include "core/grind_sound.hpp"
+#include "core/sound_place.hpp"
 
 namespace mt::plugin {
 
@@ -13,8 +14,9 @@ namespace mt::plugin {
 // and for a kind it has none of, those built in.
 void load_grinds(const std::wstring& folder);
 
-// `volume` 0..1, 0 = silent; `revs`: the engine speed as a share of its limiter. One thread.
-void play_grind(GrindKind kind, float volume, float revs);
+// `volume` 0..1, 0 = silent; `revs`: the engine speed as a share of its limiter;
+// `from`: where the engine is from the camera. One thread.
+void play_grind(GrindKind kind, float volume, float revs, const SoundPlace& from);
 
 // Stops it: Windows reads the sound from this module's memory.
 void stop_grind();

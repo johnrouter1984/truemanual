@@ -4,6 +4,7 @@
 #include "core/pad.hpp"
 #include "core/pad_source.hpp"
 #include "core/realism.hpp"
+#include "core/sound_place.hpp"
 
 using namespace mt;
 
@@ -236,13 +237,54 @@ TEST_CASE("grinds vary: never the same recording twice running, never the same m
     CHECK(grind_wav(0.5f, 0.5f, 0.2f, 1).size() < grind_wav(0.5f, 0.5f, 0.9f, 1).size());
 }
 
-TEST_CASE("recordings: turned down in place, and a broken file is left out") {
-    auto w = grind_wav(1.0f, 0.5f, 0.1f);
-    const auto full = w;
-    set_volume(w, 0.5f);
-    REQUIRE(w.size() == full.size());
-    const auto sample = [](const auto& v, std::size_t at) { return static_cast<int>(static_cast<std::int16_t>(v[at] | v[at + 1] << 8)); };
-    for (std::size_t at = kWavHeader; at < w.size(); at += 202) CHECK(std::abs(2 * sample(w, at) - sample(full, at)) <= 1);
+namespace {
+// How loud each ear is.
+std::array<double, 2> ears(const std::vector<std::uint8_t>& w) {
+    std::array<double, 2> sum{};
+    for (std::size_t at = kWavHeader; at + 4 <= w.size(); at += 4)
+        for (std::size_t c = 0; c < 2; ++c) {
+            const double v = static_cast<std::int16_t>(w[at + 2 * c] | w[at + 2 * c + 1] << 8);
+            sum[c] += v * v;
+        }
+    return {std::sqrt(sum[0]), std::sqrt(sum[1])};
+}
+}  // namespace
+
+TEST_CASE("the grind comes from where the engine is") {
+    const auto dry = grind_wav(0.7f, 0.5f, 0.3f);
+    const auto front = ears(place_sound(dry, kUsualPlace, 0.7f));
+    CHECK(front[0] == doctest::Approx(front[1]).epsilon(0.15));
+    const auto left = ears(place_sound(dry, {-5, 3, -1}, 0.7f));
+    CHECK(left[0] > 2.0 * left[1]);
+    const auto right = ears(place_sound(dry, {5, 3, -1}, 0.7f));
+    CHECK(right[1] > 2.0 * right[0]);
+    CHECK(ears(place_sound(dry, {0, 20, -1}, 0.7f))[0] < 0.7 * front[0]);
+    CHECK(ears(place_sound(dry, kUsualPlace, 0.35f))[0] == doctest::Approx(front[0] / 2).epsilon(0.02));
+    CHECK(ears(place_sound(dry, kUsualPlace, 0.0f))[0] == 0.0);
+    CHECK(find_samples(place_sound(dry, kUsualPlace, 0.7f)));
+    CHECK(place_sound({}, kUsualPlace, 0.7f).empty());
+}
+
+TEST_CASE("the camera's view of a place in the world") {
+    const float quarter = 1.5707963f;
+    auto p = place_from({10, 10, 5}, {0, 0, 0}, {13, 14, 5});  // facing +y
+    REQUIRE(p);
+    CHECK(p->right == doctest::Approx(3));
+    CHECK(p->front == doctest::Approx(4));
+    p = place_from({0, 0, 0}, {0, 0, quarter}, {-6, 2, 0});  // turned left, facing -x
+    REQUIRE(p);
+    CHECK(p->front == doctest::Approx(6));
+    CHECK(p->right == doctest::Approx(2));
+    p = place_from({0, 0, 3}, {-quarter / 2, 0, 0}, {0, 3, 0});  // looking down at it
+    REQUIRE(p);
+    CHECK(p->front == doctest::Approx(std::sqrt(18.0f)));
+    CHECK(std::abs(p->up) < 0.001f);
+    CHECK_FALSE(place_from({0, 0, 0}, {0, 0, 0}, {500, 0, 0}));
+    CHECK_FALSE(place_from({0, 0, 0}, {NAN, 0, 0}, {1, 0, 0}));
+}
+
+TEST_CASE("recordings: a broken file is left out") {
+    const auto full = grind_wav(1.0f, 0.5f, 0.1f);
     CHECK_FALSE(find_samples({}));
     auto cut = full;
     cut.resize(cut.size() / 2);

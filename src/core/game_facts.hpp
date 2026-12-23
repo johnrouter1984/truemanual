@@ -88,6 +88,14 @@ inline constexpr std::uint64_t kGetInteriorFromEntity = 0xA89B909E4BE89767ull;
 inline constexpr std::uint64_t kDrawScriptSpriteWithUv = 0x9F47B86CD5A28148ull;
 // PAD::SET_CONTROL_SHAKE (i32 0 = the player's pad, i32 ms, i32 strength 0..255) -> nothing (VISE's phone uses it)
 inline constexpr std::uint64_t kSetControlShake = 0xECA72F2AB74C7793ull;
+// VISE docs/re-deep/cam-hud-streaming and re-shards: the camera drawn from now, in world metres; its rotation
+// in radians ((i32 order, 2) -> vector). Bones: (entity, i32 name hash) -> i32, -1 = none; (entity, i32) -> vector.
+inline constexpr std::uint64_t kGetFinalRenderedCamCoord = 0x13D4BE90ACAD1FDAull;
+inline constexpr std::uint64_t kGetFinalRenderedCamRot = 0x7A22D9359FD97A42ull;
+inline constexpr std::uint64_t kGetEntityCoords = 0x6C660BB25792A0F9ull;  // (entity, bool) -> vector
+inline constexpr std::uint64_t kGetEntityBoneIndexByName = 0x3893EDB145357016ull;
+inline constexpr std::uint64_t kGetWorldPositionOfEntityBone = 0xCB97E35A7D305AF1ull;
+inline constexpr std::uint32_t kEngineBone = 0x1324C9DAu;  // joaat("engine")
 inline constexpr std::uint64_t kGetFrameCount = 0x030EFF3E882056A7ull;  // MISC::GET_FRAME_COUNT () -> int
 }  // namespace native
 

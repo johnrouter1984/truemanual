@@ -243,8 +243,59 @@ void wear_engine(const Handle& car, bool driving, float dt) {
     g_wear = 0.0f;
 }
 
+// A native without an entity that returns a vector.
+bool ask_world(std::uint64_t hash, std::uint32_t args, std::uint64_t arg, Vec3& out) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = args;
+    c.args[0] = arg;
+    if (!call(hash, c) || c.return_count < 2) return false;
+    const auto f = [](std::uint64_t bits) { return std::bit_cast<float>(static_cast<std::uint32_t>(bits)); };
+    out = {f(c.returns[0]), f(c.returns[0] >> 32), f(c.returns[1])};
+    return true;
+}
+
+// Where the car's engine is from the camera, so the noise comes from where the revving does.
+SoundPlace engine_place(const Handle& car) {
+    Vec3 camera, rotation, at, facing;
+    if (!ask_world(native::kGetFinalRenderedCamCoord, 0, 0, camera) || !ask_world(native::kGetFinalRenderedCamRot, 1, 2, rotation) ||
+        !ask_vector(native::kGetEntityCoords, car.lo, car.hi, 3, at))
+        return kUsualPlace;
+    const Vec3 middle = at;
+    bool bone = false;
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    c.args[2] = native::kEngineBone;
+    if (call(native::kGetEntityBoneIndexByName, c) && c.return_count >= 1) {
+        const auto index = static_cast<std::int32_t>(static_cast<std::uint32_t>(c.returns[0]));
+        vise_native_ctx_v1 w{};
+        w.arg_count = 3;
+        w.args[0] = car.lo;
+        w.args[1] = car.hi;
+        w.args[2] = static_cast<std::uint32_t>(index);
+        if (index >= 0 && call(native::kGetWorldPositionOfEntityBone, w) && w.return_count >= 2) {
+            const auto f = [](std::uint64_t bits) { return std::bit_cast<float>(static_cast<std::uint32_t>(bits)); };
+            const Vec3 p{f(w.returns[0]), f(w.returns[0] >> 32), f(w.returns[1])};
+            bone = std::hypot(p.x - middle.x, p.y - middle.y, p.z - middle.z) < 8.0f;
+            if (bone) at = p;
+        }
+    }
+    // No engine bone: most have it in front.
+    if (!bone && ask_vector(native::kGetEntityForwardVector, car.lo, car.hi, 2, facing))
+        at = {middle.x + 1.3f * facing.x, middle.y + 1.3f * facing.y, middle.z + 1.3f * facing.z};
+    const auto place = place_from(camera, rotation, at);
+    static int left = 5;
+    if (config().log || (left > 0 && left-- > 0)) {
+        const SoundPlace p = place.value_or(kUsualPlace);
+        MT_INFO("grind from %.1f m right, %.1f ahead, %.1f up of the camera (%s%s)", static_cast<double>(p.right),
+                static_cast<double>(p.front), static_cast<double>(p.up), bone ? "engine bone" : "no engine bone", place ? "" : ", made no sense");
+    }
+    return place.value_or(kUsualPlace);
+}
+
 // A gear that wouldn't go in: heard, and felt in the pad.
-void grind() {
+void grind(const Handle& car) {
     static std::uint32_t last = 0;
     SharedState& s = shared();
     const std::uint32_t count = s.grinds.load(std::memory_order_acquire);
@@ -252,7 +303,7 @@ void grind() {
     last = count;
     const float top = s.top_rpm.load();
     const auto kind = static_cast<GrindKind>(std::min<std::size_t>(s.grind_kind.load(std::memory_order_relaxed), kGrindKinds - 1));
-    play_grind(kind, config().grind_volume / 100.0f, top > 0.0f ? s.rpm.load() / top : 0.0f);
+    play_grind(kind, config().grind_volume / 100.0f, top > 0.0f ? s.rpm.load() / top : 0.0f, engine_place(car));
     vise_native_ctx_v1 c{};
     c.arg_count = 3;
     c.args[0] = 0;
@@ -469,7 +520,7 @@ InVehicle probe(float dt, bool& held) {
         // The gearbox's own word, not driving(): that also holds while stalled.
         const bool live = manual && s.player.load(std::memory_order_relaxed) != 0 &&
                           recent(s.player_seen_ms.load(std::memory_order_relaxed), now_ms(), kPlayerFreshMs);
-        grind();
+        grind(car);
         wear_engine(car, live, dt);
         stall_engine(car, manual, live, dt);
     }
