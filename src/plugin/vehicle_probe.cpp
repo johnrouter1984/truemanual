@@ -399,14 +399,11 @@ bool is_bicycle(const Handle& car) {
     return call(native::kIsThisModelABicycle, k) && k.return_count >= 1 && (k.returns[0] & 0xFF) != 0;
 }
 
-// At the wheel: a car that stood there dead starts in neutral, unless its gear is known (gearbox_hook).
+// At the wheel: a car that stood there dead stays off until the driver starts it. It is in the gear it was left in.
 void start_cold(const Handle& car) {
     const auto dead = g_cold.at_wheel(car, [&] { return engine_runs(car); });
     if (!dead) return;
-    static std::uint32_t count = 0;
-    SharedState& s = shared();
     const bool cold = *dead && !is_bicycle(car);
-    s.cold_start.store(cold ? ++count : 0, std::memory_order_relaxed);
     g_dead_car = cold ? car : Handle{};
     if (config().log) MT_INFO("got in; the engine was %s", *dead ? "off" : "running");
 }
@@ -586,7 +583,6 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_dead_car = {};
     g_cold.away();
     shared().engine_off.store(false, std::memory_order_relaxed);
-    shared().cold_start.store(0, std::memory_order_relaxed);
     shared().stalled.store(false, std::memory_order_relaxed);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = {};

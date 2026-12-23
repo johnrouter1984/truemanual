@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(ManualTransmission
-    VERSION 0.3
+    VERSION 0.2.2
     DESCRIPTION "Drop-in manual gearbox for GTA VI 1.0.2.1 (VISE plugin), ported from Manual-6"
     LANGUAGES CXX)
 
 # What the release is tagged, less the v. The update check compares it with GitHub's releases.
-set(MT_VERSION "${PROJECT_VERSION}-rc1")
+set(MT_VERSION "${PROJECT_VERSION}")
 
 option(MT_BUILD_TESTS "Build the core unit tests" ON)
 set(MT_SOUNDS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/sounds" CACHE PATH "Build the grinding recordings (light1.wav, normal1.wav, hard1.wav, reverse1.wav, ...) in this folder into the .asi")

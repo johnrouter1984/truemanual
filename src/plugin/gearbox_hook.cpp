@@ -137,25 +137,6 @@ void start_in(void* gearbox, std::uintptr_t key, const GearboxView& b) {
     if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in)) s.held.store(starting_gear(b, left_in), kRelaxed);
 }
 
-// A car that stood there dead starts in neutral, unless it is known which gear it was left in
-// (stalled or not): once each time in, and again if another gearbox turns out to be the
-// player's before they shifted.
-void start_cold(void* gearbox, std::uintptr_t key, std::int32_t pending) {
-    static std::atomic<std::uint32_t> done{0};
-    SharedState& s = shared();
-    std::uint32_t cold = s.cold_start.load(kRelaxed);
-    if (cold == 0) return;
-    // The gearbox found only once driving off: no neutral under way.
-    const bool under_way = s.rt.load() > 0.3f && s.road_speed.load() > 3.0f;
-    if (!under_way && (s.held.load(kRelaxed) == -1 || done.load(kRelaxed) != cold)) {
-        std::optional<std::int32_t> left_in;
-        if (!recall_gear(gearbox, key, left_in)) return;
-        if (!left_in) s.held.store(kNeutral, kRelaxed);
-    }
-    done.store(cold, kRelaxed);
-    if (pending != 0 || under_way) s.cold_start.compare_exchange_strong(cold, 0, kRelaxed);
-}
-
 void remember_gear(void* gearbox, std::uintptr_t key, std::int32_t gear) {
     if (g_memory_busy.test_and_set(std::memory_order_acquire)) return;
     if (const auto t = shared().toggles.load(kRelaxed); t != g_memory_toggles) {
@@ -337,7 +318,6 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     const Config& cfg = config();
     const bool reverse_gear = cfg.reverse_gear;
     const float over_rev_limit = cfg.over_rev_limit > 0.0f ? cfg.over_rev_limit : 1e9f;
-    if (reverse_gear && cfg.neutral_gear) start_cold(gearbox, key, pending);
     if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b);
     // The gear held so far, before any new shift.
     if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
