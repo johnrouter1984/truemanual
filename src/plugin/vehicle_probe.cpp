@@ -173,6 +173,29 @@ bool ask_flag(std::uint64_t hash, bool& out) {
     return true;
 }
 
+// Whether the player is in a shop with the car (shop_view). A call that fails counts as no.
+bool in_shop() {
+    vise_native_ctx_v1 id{}, c{};
+    bool control_off = false;
+    if (call(native::kPlayerId, id) && id.return_count >= 1) {
+        c.arg_count = 1;
+        c.args[0] = static_cast<std::uint32_t>(id.returns[0]);
+        control_off = call(native::kIsPlayerControlOn, c) && c.return_count >= 1 && (c.returns[0] & 0xFF) == 0;
+    }
+    bool driving = false, cinematic = false, idle = false;
+    const bool known = ask_flag(native::kIsGameplayCamRendering, driving) &&
+                       ask_flag(native::kIsCinematicCamRendering, cinematic) &&
+                       ask_flag(native::kIsCinematicIdleCamRendering, idle);
+    const bool game_camera = known && !driving && !cinematic && !idle;
+    static bool last_off = false, last_camera = false;
+    if (config().log && (control_off != last_off || game_camera != last_camera))
+        MT_INFO("controls taken by the game: %s, the game's own camera: %s", control_off ? "yes" : "no",
+                game_camera ? "yes" : "no");
+    last_off = control_off;
+    last_camera = game_camera;
+    return shop_view(control_off, game_camera, shared().road_speed.load());
+}
+
 // Whether the game shows a loading screen, plays a cutscene or has faded the screen
 // out. A call that fails counts as not hidden.
 bool screen_hidden() {
@@ -227,10 +250,11 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         g_natives_live = true;
         MT_INFO("vehicle probe: natives live");
     }
-    const bool hidden = screen_hidden();
+    const bool shop = in_shop();
+    const bool hidden = screen_hidden() || shop;
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
-        if (config().log) MT_INFO("screen hidden (loading, cutscene or faded out): %s", hidden ? "yes" : "no");
+        if (config().log) MT_INFO("screen hidden (loading, cutscene, shop or faded out): %s", hidden ? "yes" : "no");
         g_last_hidden = hidden;
     }
     bool held = false;

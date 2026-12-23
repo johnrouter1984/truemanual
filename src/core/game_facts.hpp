@@ -67,6 +67,12 @@ inline constexpr std::uint64_t kSetVehicleBrakeLights = 0x50DA6AD7E0691AF6ull;
 inline constexpr std::uint64_t kIsCutscenePlaying = 0x5729033625EDA6F2ull;  // ANIMSCENE::_IS_CUTSCENE_PLAYING () -> bool
 inline constexpr std::uint64_t kIsScreenFadedOut = 0x20D007B80AB8D37Full;         // () -> bool
 inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull;  // () -> bool
+// For shops (shop_view); what they answer in one is not verified yet.
+inline constexpr std::uint64_t kPlayerId = 0xBE0F39BFDF49C015ull;           // () -> player
+inline constexpr std::uint64_t kIsPlayerControlOn = 0xBF3072E0CFFAE89Eull;  // (i32 player) -> bool
+inline constexpr std::uint64_t kIsGameplayCamRendering = 0xB7CB1BED799F158Eull;       // () -> bool
+inline constexpr std::uint64_t kIsCinematicCamRendering = 0xCE552407408387F8ull;      // () -> bool
+inline constexpr std::uint64_t kIsCinematicIdleCamRendering = 0x7A1B32DF74B52D9Aull;  // () -> bool
 // GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV: dict key u64, texture hash u32, centre x, centre y, w, h (screen
 // shares), heading (rad), r, g, b, a (0..255 ints), u1, v1, u2, v2 -> nothing (VISE's UI kit).
 inline constexpr std::uint64_t kDrawScriptSpriteWithUv = 0x9F47B86CD5A28148ull;

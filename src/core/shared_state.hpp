@@ -50,6 +50,13 @@ inline bool gauge_shown(bool driving, bool screen_hidden, bool switched_on = tru
     return driving && !screen_hidden && switched_on;
 }
 
+// Whether the game shows the car off itself, as in a mod shop or a Pay 'n' Spray: it took the
+// controls, or its own camera has the picture (neither the driving nor the cinematic one).
+// Only at a crawl (m/s): the gauge never goes while really driving.
+inline bool shop_view(bool control_off, bool game_camera, float speed) {
+    return (control_off || game_camera) && speed < 5.0f;
+}
+
 // Whether the player sits in a car, for the clutch button: the game's word
 // when it has one, else whether they drive.
 inline bool is_in_car(InVehicle in, bool driving) {
@@ -140,7 +147,7 @@ struct SharedState {
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
     std::atomic<std::uint64_t> rolling_ms{0};  // when that was last read successfully
     std::atomic<bool> brake_hold{false};       // the plugin holds the car still for the brake (hold_brake)
-    std::atomic<bool> screen_hidden{false};  // a loading screen, a cutscene, or the screen is faded out
+    std::atomic<bool> screen_hidden{false};  // a loading screen, a cutscene, a shop, or the screen is faded out
 
     // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).
     std::atomic<std::uint64_t> menu_open_ms{0};

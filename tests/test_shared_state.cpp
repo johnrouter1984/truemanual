@@ -167,3 +167,10 @@ TEST_CASE("getting in or out, the game gets no LT until the seat is taken") {
     s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
     CHECK_FALSE(s.getting_in(1100));  // seated: the mapping has it
 }
+
+TEST_CASE("the gauge goes in a shop, never while really driving") {
+    CHECK(shop_view(true, false, 0.0f));
+    CHECK(shop_view(false, true, 0.0f));
+    CHECK_FALSE(shop_view(false, false, 0.0f));  // standing at a light
+    CHECK_FALSE(shop_view(true, true, 20.0f));
+}
