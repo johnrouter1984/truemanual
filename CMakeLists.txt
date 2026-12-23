@@ -9,7 +9,7 @@ project(ManualTransmission
 set(MT_VERSION "${PROJECT_VERSION}-rc1")
 
 option(MT_BUILD_TESTS "Build the core unit tests" ON)
-set(MT_SOUNDS_DIR "" CACHE PATH "Build the grinding recordings (light1.wav, normal1.wav, hard1.wav, reverse1.wav, ...) in this folder into the .asi")
+set(MT_SOUNDS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/sounds" CACHE PATH "Build the grinding recordings (light1.wav, normal1.wav, hard1.wav, reverse1.wav, ...) in this folder into the .asi")
 set(MT_VISE_SDK_DIR "" CACHE PATH "Use a local VISE sdk/include folder instead of downloading the SDK")
 set(MT_VISE_TAG "v0.9.8" CACHE STRING "VISE release whose SDK headers we build against (ABI 1.10)")
 
