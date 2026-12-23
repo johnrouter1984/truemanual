@@ -27,6 +27,25 @@ std::array<Wav, 2> g_wavs;
 std::size_t g_next = 0;
 std::uint32_t g_seed = 0;
 bool g_played = false;
+
+// The recordings of one kind built into this .asi: LIGHT1, LIGHT2, ...
+std::size_t load_built_in(std::size_t k) {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&load_built_in), &self))
+        return 0;
+    for (std::size_t n = 1; n <= kMostFiles; ++n) {
+        const std::wstring name = kNames[k] + std::to_wstring(n);  // resource names have no case
+        const HRSRC at = FindResourceW(self, name.c_str(), MAKEINTRESOURCEW(10));  // RT_RCDATA
+        if (at == nullptr) break;
+        const HGLOBAL loaded = LoadResource(self, at);
+        const auto* bytes = loaded != nullptr ? static_cast<const std::uint8_t*>(LockResource(loaded)) : nullptr;
+        if (bytes == nullptr) break;
+        Wav wav(bytes, bytes + SizeofResource(self, at));
+        if (find_samples(wav)) g_recorded[k].push_back(std::move(wav));
+    }
+    return g_recorded[k].size();
+}
 }  // namespace
 
 void load_grinds(const std::wstring& folder) {
@@ -52,7 +71,11 @@ void load_grinds(const std::wstring& folder) {
             }
         }
     }
-    MT_INFO("sounds: %u recordings of grinding gears (%s)", static_cast<unsigned>(files), files != 0 ? "light, normal, hard, reverse" : "none: made by the mod");
+    std::size_t built_in = 0;
+    for (std::size_t k = 0; k < kNames.size(); ++k)
+        if (g_recorded[k].empty()) built_in += load_built_in(k);
+    MT_INFO("sounds: %u recordings of grinding gears in the folder, %u built in%s", static_cast<unsigned>(files),
+            static_cast<unsigned>(built_in), files + built_in == 0 ? ": the mod makes the noise" : "");
 }
 
 void play_grind(GrindKind kind, float volume, float revs) {

@@ -9,6 +9,7 @@ project(ManualTransmission
 set(MT_VERSION "${PROJECT_VERSION}-rc1")
 
 option(MT_BUILD_TESTS "Build the core unit tests" ON)
+set(MT_SOUNDS_DIR "" CACHE PATH "Build the grinding recordings (light1.wav, normal1.wav, hard1.wav, reverse1.wav, ...) in this folder into the .asi")
 set(MT_VISE_SDK_DIR "" CACHE PATH "Use a local VISE sdk/include folder instead of downloading the SDK")
 set(MT_VISE_TAG "v0.9.8" CACHE STRING "VISE release whose SDK headers we build against (ABI 1.10)")
 
@@ -116,6 +117,19 @@ if(WIN32)
         src/plugin/vehicle_probe.cpp)
     target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings
         winhttp bcrypt setupapi hid winmm)
+    if(MT_SOUNDS_DIR)
+        enable_language(RC)
+        file(GLOB _sounds CONFIGURE_DEPENDS "${MT_SOUNDS_DIR}/*.wav")
+        set(_rc "")
+        foreach(_wav IN LISTS _sounds)
+            get_filename_component(_name "${_wav}" NAME_WE)
+            string(TOUPPER "${_name}" _name)
+            string(APPEND _rc "${_name} RCDATA \"${_wav}\"\n")
+        endforeach()
+        file(CONFIGURE OUTPUT sounds.rc CONTENT "${_rc}" @ONLY)
+        target_sources(ManualTransmission PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/sounds.rc")
+        set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/sounds.rc" PROPERTIES OBJECT_DEPENDS "${_sounds}")
+    endif()
     target_compile_definitions(ManualTransmission PRIVATE
         MT_VERSION="${MT_VERSION}"
         WIN32_LEAN_AND_MEAN NOMINMAX)
