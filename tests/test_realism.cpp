@@ -29,35 +29,118 @@ TEST_CASE("engine wear: downshifts, and never below the floor") {
     CHECK(worn_health(0.05f, 0.1f) == doctest::Approx(0.05f));
 }
 
-TEST_CASE("stalling: standing in 2nd stalls, 1st and neutral don't, the throttle in 1st starts it") {
+namespace {
+// Seconds until it stalls, -1 = not within `most`.
+float stalls_after(StallWatch& s, const StallIn& in, float most = 5.0f) {
+    for (float t = 0.01f; t < most; t += 0.01f)
+        if (s.update(in, 0.01f) == EngineCmd::KeepOff) return t;
+    return -1.0f;
+}
+StallIn driving(int gear, float speed, float rt, bool own_clutch = false) {
+    StallIn in;
+    in.driving = true;
+    in.gear = gear;
+    in.speed = speed;
+    in.rt = rt;
+    in.idle_speed = 3.5f;
+    in.revs = 1.0f;
+    in.needs_clutch = own_clutch;
+    return in;
+}
+}  // namespace
+
+TEST_CASE("stalling: braking in 2nd stalls while still rolling, at once") {
     StallWatch s;
-    StallIn in{true, true, false, 2, 0.0f, 0.0f};
-    CHECK(s.update(in, 0.3f) == EngineCmd::None);
-    CHECK(s.update(in, 0.31f) == EngineCmd::KeepOff);
-    CHECK(s.stalled());
-    in.rt = 1.0f;
-    CHECK(s.update(in, 0.01f) == EngineCmd::KeepOff);
-    in.gear = 1;
-    CHECK(s.update(in, 0.01f) == EngineCmd::Restart);
-    CHECK_FALSE(s.stalled());
-    in.rt = 0.0f;
-    for (const int gear : {1, 0, -1}) {
-        in.gear = gear;
-        for (int i = 0; i < 50; ++i) CHECK(s.update(in, 0.1f) == EngineCmd::None);
-    }
+    CHECK(stalls_after(s, driving(2, 6.0f, 0.0f)) < 0.0f);
+    CHECK(stalls_after(s, driving(2, 2.0f, 0.0f)) < 0.0f);
+    const float t = stalls_after(s, driving(2, 1.6f, 0.0f));
+    CHECK(t > 0.1f);
+    CHECK(t < 0.2f);
 }
 
-TEST_CASE("stalling: never stuck when the gearbox stands still with the engine") {
+TEST_CASE("stalling: standing, the car's own clutch saves 1st, N and R; 2nd needs throttle, 3rd never pulls away") {
+    for (const int gear : {1, 0, -1}) {
+        StallWatch s;
+        CHECK(stalls_after(s, driving(gear, 0.0f, 0.0f)) < 0.0f);
+    }
+    StallWatch a, b, c, d;
+    CHECK(stalls_after(a, driving(2, 0.0f, 0.0f)) < 0.5f);
+    CHECK(stalls_after(b, driving(2, 0.0f, 0.5f)) < 0.0f);
+    StallIn third = driving(3, 0.0f, 1.0f);
+    third.revs = 5.0f;
+    CHECK(stalls_after(c, third) > 0.0f);
+    // Donuts in 3rd: the wheels were spinning already.
+    third.speed = 6.0f;
+    d.update(third, 0.01f);
+    third.speed = 0.5f;
+    CHECK(stalls_after(d, third) < 0.0f);
+}
+
+TEST_CASE("stalling with the clutch: 1st stalls too, and letting it out needs throttle") {
     StallWatch s;
-    StallIn in{true, true, false, 3, 0.0f, 1.0f};
-    for (int i = 0; i < 10; ++i) s.update(in, 0.1f);
-    REQUIRE(s.stalled());
+    StallIn in = driving(1, 0.0f, 0.0f, true);
+    in.clutch = true;
+    CHECK(stalls_after(s, in) < 0.0f);
+    in.clutch = false;  // let out
+    const float t = stalls_after(s, in);
+    CHECK(t > 0.3f);
+    CHECK(t < 0.5f);
+    s.reset();
+    in.rt = 0.3f;
+    CHECK(stalls_after(s, in) < 0.0f);
+    s.reset();
+    CHECK(stalls_after(s, driving(-1, 0.0f, 0.0f, true)) > 0.0f);
+    s.reset();
+    CHECK(stalls_after(s, driving(0, 0.0f, 0.0f, true)) < 0.0f);
+    s.reset();
+    in.rt = 0.0f;
+    in.can_stall = false;
+    CHECK(stalls_after(s, in) < 0.0f);
+}
+
+TEST_CASE("starting: 1st, N or R and the throttle; with the clutch only with it in") {
+    StallWatch s;
+    s.stop();
+    CHECK(s.update(driving(3, 0, 1.0f), 0.01f) == EngineCmd::KeepOff);
+    CHECK(s.update(driving(1, 0, 0.0f), 0.01f) == EngineCmd::KeepOff);
+    CHECK(s.update(driving(1, 0, 1.0f), 0.01f) == EngineCmd::Restart);
+    CHECK_FALSE(s.stalled());
+    s.stop();
+    for (const int gear : {-1, 0, 1, 4}) CHECK(s.update(driving(gear, 0, 1.0f, true), 0.01f) == EngineCmd::KeepOff);
+    StallIn in = driving(4, 0, 0.0f, true);
+    in.clutch = true;
+    in.driving = false;  // a car just got into: its gearbox isn't found yet
+    CHECK(s.update(in, 0.01f) == EngineCmd::KeepOff);
+    in.rt = 1.0f;
+    CHECK(s.update(in, 0.01f) == EngineCmd::Restart);
+}
+
+TEST_CASE("starting: never stuck when the gearbox stands still with the engine") {
+    StallWatch s;
+    s.stop();
+    StallIn in = driving(3, 0.0f, 1.0f);
     in.driving = false;
     CHECK(s.update(in, 0.1f) == EngineCmd::KeepOff);  // the same press: no
     in.rt = 0.0f;
     s.update(in, 0.1f);
     in.rt = 1.0f;
     CHECK(s.update(in, 0.1f) == EngineCmd::Restart);
+}
+
+TEST_CASE("the speed a gear idles at: a guess, then learnt, wheelspin aside") {
+    IdleSpeed i;
+    CHECK(i.in_gear(3.3f) == 0.0f);
+    i.update(7, 80, 80, 3.3f, 3.3f, 0, false);
+    CHECK(i.in_gear(3.3f) == doctest::Approx(2.2f));
+    CHECK(i.in_gear(-3.3f) == doctest::Approx(2.2f));
+    CHECK(i.in_gear(1.65f) == doctest::Approx(4.4f));
+    // 300 rad/s in 2nd at 12 m/s: idles there at 3.2 m/s.
+    for (int n = 0; n < 200; ++n) i.update(7, 300, 80, 1.65f, 3.3f, 12, true);
+    CHECK(i.in_gear(1.65f) == doctest::Approx(3.2f).epsilon(0.01));
+    for (int n = 0; n < 20; ++n) i.update(7, 600, 80, 1.65f, 3.3f, 12, true);
+    CHECK(i.in_gear(1.65f) > 2.8f);
+    i.update(8, 80, 80, 3.3f, 3.3f, 0, false);  // another car
+    CHECK(i.in_gear(3.3f) == doctest::Approx(2.2f));
 }
 
 TEST_CASE("idle creep: 1st, 2nd and reverse, none with the brake or the clutch or at speed") {
@@ -70,6 +153,7 @@ TEST_CASE("idle creep: 1st, 2nd and reverse, none with the brake or the clutch o
     CHECK(creep_throttle(1, false, 0.02f, 0, 1) == 0.0f);
     CHECK(creep_throttle(1, false, 0, 2.2f, 1) == 0.0f);
     CHECK(creep_throttle(1, false, 0, 0, 2) <= kCreepMaxTrigger);
+    CHECK(creep_throttle(2, false, 0, 2.5f, 1, 3.5f) > 0.0f);  // quick enough not to stall
     CHECK(add_creep({0, 0.5f}, false, 0.16f) == TriggersOut{0, 0.5f});
     CHECK(add_creep({0, 0}, true, 0.1f) == TriggersOut{0.1f, 0});
 }

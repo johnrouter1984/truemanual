@@ -49,13 +49,19 @@ struct Config {
     // From NativeTransmission by 0xAuro (core/realism.hpp).
     bool engine_damage = true;              // manual: redlining and bad downshifts wear the engine
     float engine_damage_scale = 1.0f;       // how much, 0.1 to 5
-    bool stall_engine = true;               // manual: standing in 2nd or higher stalls the engine
+    bool stall_engine = true;               // manual: too slow for the gear in stalls the engine
     bool idle_creep = true;                 // manual: the car rolls off by itself in 1st, 2nd and R
     float creep_strength = 1.0f;            // how strongly, 0.2 to 2
     bool pause_menu = true;                 // the settings page in the game's pause menu
     bool check_updates = true;              // asks GitHub for a newer release when the game starts
     bool log = false;                       // VICTORY_MANUAL_LOG=1
 };
+
+// Whether the clutch has to be worked by the driver: on, with a button or key that is in use.
+// Without one nobody could press it, so then the car works its own clutch.
+inline bool clutch_in_use(const Config& c) {
+    return c.use_clutch && ((uses_pad(c.input) && c.clutch != 0) || (uses_keys(c.input) && c.keys.clutch != 0));
+}
 
 struct ConfigResult {
     Config config;

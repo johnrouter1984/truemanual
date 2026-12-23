@@ -211,6 +211,10 @@ struct SharedState {
     AtomicFloat rpm;                               // the player's engine speed, rpm, for the HUD
     AtomicFloat top_rpm;                           // the player's limiter (top speed), rpm, for the HUD
 
+    AtomicFloat idle_speed;                        // m/s at which the gear in turns the engine at idle, 0 = unknown
+    AtomicFloat revs_of_idle;                      // the engine speed as a share of idle, 0 = unknown
+    std::atomic<std::uint64_t> grind_ms{0};        // when a shift last failed for want of the clutch
+    std::atomic<std::uint32_t> grinds{0};          // how many have
     std::atomic<std::uint32_t> shift_wear{0};      // engine health lost to downshifts, in millionths, not yet taken
 
     // Script tick → everyone.
@@ -218,6 +222,8 @@ struct SharedState {
     // in neutral unless the gear it was left in is known. 0 again once they shift.
     std::atomic<std::uint32_t> cold_start{0};
     std::atomic<bool> stalled{false};              // the engine is stalled (StallWatch)
+    std::atomic<bool> engine_off{false};           // that, or a dead car that waits for the clutch and the throttle
+    std::atomic<std::uint64_t> start_hint_ms{0};   // when the throttle was last pressed in vain, for the hint
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
     std::atomic<std::uint64_t> getting_in_ms{0};  // when the player was last seen getting in or out of a car or bike

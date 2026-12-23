@@ -102,8 +102,8 @@ TEST_CASE("the limit itself is allowed, just above it is not") {
     b.engaged = 4;  // ratio 1.0
     const std::array<float, 7> flat = {-3.5f, 3.2f, 1.9f, 1.0f, 1.0f, 0.8f, 0.65f};
     // top = 1 rad/s keeps the arithmetic exact: the share is the speed itself.
-    CHECK(decide(b, 4, -1, kLimit, flat, {0.5f, 0.5f, 1.0f, kLimit}).refused == 0);
-    CHECK(decide(b, 4, -1, kLimit, flat, {0.5f, 0.5f, 1.0f, kLimit * 1.01f}).refused == 1);
+    CHECK(decide(b, 4, -1, kLimit, flat, EngineReading{0.5f, 0.5f, 1.0f, kLimit}).refused == 0);
+    CHECK(decide(b, 4, -1, kLimit, flat, EngineReading{0.5f, 0.5f, 1.0f, kLimit * 1.01f}).refused == 1);
 }
 
 TEST_CASE("untrusted numbers predict nothing") {
@@ -302,4 +302,37 @@ TEST_CASE("the game changing direction by itself is undone, the driver's own shi
     CHECK(k.check(at(0, 0), 8, false) == -1);
     b.reverse = -1;
     CHECK(k.check(at(0, 0), 8, false) == -1);
+}
+
+TEST_CASE("the game dropping to first at a standstill is undone: no flicker between 1 and 2") {
+    auto b = gearbox();
+    auto at = [&](std::int32_t engaged, std::int32_t wanted) {
+        b.engaged = engaged;
+        b.wanted = wanted;
+        return b;
+    };
+    SideKeeper k;
+    CHECK(k.check(at(1, 2), 7, false, 2) == -1);  // on its way into 2nd
+    CHECK(k.check(at(2, 2), 7, false, 2) == -1);
+    CHECK(k.check(at(2, 1), 7, false, 2) == 2);
+    CHECK(k.check(at(1, 1), 7, false, 2) == 2);
+    CHECK(k.check(at(0, 0), 7, false, 2) == 2);
+    CHECK(k.check(at(2, 2), 7, false, 3) == -1);  // the driver's own shift runs
+    CHECK(k.check(at(2, 3), 7, false, 3) == -1);
+    CHECK(k.check(at(3, 3), 7, false, 3) == -1);
+    CHECK(k.check(at(1, 1), 8, false, 3) == -1);  // another car
+}
+
+TEST_CASE("without the clutch no gear goes in; only out to neutral") {
+    const auto b = gearbox();
+    auto free = [](std::int32_t) -> std::optional<float> { return 0.5f; };
+    const GearOptions no{true, true, true, false};
+    CHECK(decide(b, 2, 1, kLimit, free, no) == GearChoice{2, 0, 1});
+    CHECK(decide(b, 2, -1, kLimit, free, no) == GearChoice{2, 0, 1});
+    CHECK(decide(b, kNeutral, 1, kLimit, free, no) == GearChoice{kNeutral, 0, 1});
+    CHECK(decide(b, kNeutral, -1, kLimit, free, no) == GearChoice{kNeutral, 0, 1});
+    CHECK(decide(b, 1, -1, kLimit, free, no) == GearChoice{kNeutral, 0, 0});
+    CHECK(decide(b, 0, 1, kLimit, free, no) == GearChoice{kNeutral, 0, 0});
+    CHECK(decide(b, b.top(), 1, kLimit, free, no) == GearChoice{b.top(), 0, 0});
+    CHECK(decide(b, 0, -1, kLimit, free, no) == GearChoice{0, 0, 0});
 }

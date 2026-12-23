@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "core/triggers.hpp"
@@ -53,24 +54,72 @@ inline float worn_health(float health, float wear) {
     return std::max(kWearFloor, health - wear);
 }
 
-// ---- Stalling (stall_engine) ----
+inline constexpr float kGrindWear = 0.008f;  // a gear forced in without the clutch (use_clutch)
 
-inline constexpr float kStallAfterSec = 0.6f;
+// ---- Stalling (stall_engine) and starting ----
+
+// The road speed at which each gear turns the engine at its idle speed. How the wheels turn
+// the engine is learnt while driving; until then first gear idles at a walking pace. One thread.
+class IdleSpeed {
+public:
+    static constexpr float kFirstGear = 2.2f;  // m/s
+
+    // `engine`, `idle` in rad/s; `ratio`: of the gear in, `first`: of first gear; `road` in m/s.
+    // `locked`: the engine and the wheels turn as one now (no clutch, no shift, no wheelspin).
+    void update(std::uint64_t car, float engine, float idle, float ratio, float first, float road, bool locked) {
+        ratio = std::fabs(ratio);
+        first = std::fabs(first);
+        if (!(idle > 0.0f) || !(first > 0.0f)) return;
+        const float guess = idle / (kFirstGear * first);
+        if (car != car_) {
+            car_ = car;
+            k_ = 0.0f;
+        }
+        idle_ = idle;
+        if (!(k_ > 0.0f)) k_ = guess, learnt_ = false;
+        if (!locked || !(ratio > 0.0f) || !(road > 4.0f) || !(engine > 1.3f * idle)) return;
+        const float now = std::clamp(engine / (ratio * road), 0.4f * guess, 2.5f * guess);
+        // A slipping wheel or clutch only ever reads high: believe the low ones.
+        if (!learnt_) k_ = now;
+        else k_ += (now - k_) * (now < k_ ? 0.1f : 0.005f);
+        learnt_ = true;
+    }
+    // m/s in a gear of that ratio; 0 = unknown.
+    float in_gear(float ratio) const {
+        ratio = std::fabs(ratio);
+        return k_ > 0.0f && ratio > 0.0f ? idle_ / (k_ * ratio) : 0.0f;
+    }
+
+private:
+    std::uint64_t car_ = 0;
+    float k_ = 0.0f, idle_ = 0.0f;
+    bool learnt_ = false;
+};
+
+inline constexpr float kStallShare = 0.5f;      // the wheels turn the engine below this share of its idle
+inline constexpr float kStallAfterSec = 0.15f;  // for this long
+inline constexpr float kBiteSec = 0.35f;        // a gear just in, or the clutch just let out: time for the throttle
 
 struct StallIn {
     bool engine_on = true;
-    bool driving = false;     // manual, at the wheel, the gearbox updating
+    bool driving = false;      // manual, at the wheel, the gearbox updating
     bool clutch = false;
-    std::int32_t gear = 1;    // the driver's gear: -1 R, 0 N, 1..
-    float speed = 0.0f;       // m/s
+    std::int32_t gear = 1;     // the driver's gear: -1 R, 0 N, 1..
+    float speed = 0.0f;        // m/s
     float rt = 0.0f;
+    float idle_speed = 0.0f;   // m/s at which this gear idles (IdleSpeed), 0 = unknown
+    float revs = 0.0f;         // engine speed as a share of idle, 0 = unknown
+    bool can_stall = true;     // stall_engine
+    bool needs_clutch = false; // use_clutch: 1st and R stall too, and only the clutch and the throttle start it
 };
 
 enum class EngineCmd : std::uint8_t { None, KeepOff, Restart };
 
-// Stalls the engine when the car stands still in 2nd or higher without the throttle (3rd
-// or higher: also with it) and without the clutch. The throttle starts it again in R, N or
-// 1st, or with the clutch in. One thread.
+// Stalls the engine when the wheels turn it too slowly for the gear in, the clutch is out
+// and the throttle doesn't save it: 1st and R need a little, 2nd some, and nothing pulls
+// away in 3rd or higher. Without a clutch button (needs_clutch off) 1st and R never stall:
+// the clutch works by itself there. The throttle starts it again in R, N or 1st, or with
+// the clutch in; with needs_clutch only with the clutch in. One thread.
 class StallWatch {
 public:
     EngineCmd update(const StallIn& in, float dt) {
@@ -78,30 +127,56 @@ public:
             // An engine that is off may stop the gearbox updating, and the gear with it: then
             // the throttle, let go first, starts it in any gear, so that the car is never stuck.
             if (in.rt < 0.05f) let_go_ = true;
-            if (in.rt > 0.15f && (in.clutch || in.gear <= 1 || (!in.driving && let_go_))) {
+            const bool ready = in.clutch || (!in.needs_clutch && (in.gear <= 1 || (!in.driving && let_go_)));
+            if (in.rt > 0.15f && ready) {
                 reset();
                 return EngineCmd::Restart;
             }
             return EngineCmd::KeepOff;
         }
-        const bool lugging = in.engine_on && in.driving && !in.clutch && in.speed < 0.5f &&
-                             ((in.gear >= 2 && in.rt < 0.15f) || (in.gear >= 3 && in.rt > 0.25f));
-        seconds_ = lugging ? seconds_ + (dt > 0.0f && dt < 0.5f ? dt : 0.0f) : 0.0f;
-        if (seconds_ < kStallAfterSec) return EngineCmd::None;
-        stalled_ = true;
-        let_go_ = false;
+        const float step = dt > 0.0f && dt < 0.5f ? dt : 0.0f;
+        const int low = in.gear < 0 ? 1 : in.gear;
+        if (!in.can_stall || !in.engine_on || !in.driving || in.clutch || in.gear == 0 || (low == 1 && !in.needs_clutch)) {
+            gear_ = 0;
+            seconds_ = 0.0f;
+            return EngineCmd::None;
+        }
+        if (in.gear != gear_) {
+            gear_ = in.gear;
+            in_gear_ = seconds_ = 0.0f;
+            from_rest_ = low >= 3 && in.speed < 1.0f;
+        }
+        in_gear_ += step;
+        const float idles_at = in.idle_speed > 0.0f ? in.idle_speed : IdleSpeed::kFirstGear * (0.3f + 0.7f * static_cast<float>(low));
+        const float share = in.speed / idles_at;
+        if (share > 0.7f) from_rest_ = false;
+        // Wheels spinning on the spot (donuts, a burnout) turn the engine fast enough.
+        const bool spinning = in.rt > 0.3f && in.revs > 1.35f && !from_rest_;
+        const bool fed = spinning || (low == 1 && in.rt >= 0.12f) || (low == 2 && in.rt >= 0.25f);
+        seconds_ = share < kStallShare && !fed ? seconds_ + step : 0.0f;
+        if (seconds_ < kStallAfterSec || in_gear_ < kBiteSec) return EngineCmd::None;
+        stop();
         return EngineCmd::KeepOff;
+    }
+    // Off without having stalled: a dead car that waits to be started.
+    void stop() {
+        reset();
+        stalled_ = true;
     }
     bool stalled() const { return stalled_; }
     void reset() {
-        stalled_ = false;
-        seconds_ = 0.0f;
+        stalled_ = let_go_ = from_rest_ = false;
+        seconds_ = in_gear_ = 0.0f;
+        gear_ = 0;
     }
 
 private:
     bool stalled_ = false;
     bool let_go_ = false;
-    float seconds_ = 0.0f;
+    bool from_rest_ = false;  // put in 3rd or higher standing still
+    std::int32_t gear_ = 0;   // in with the clutch out, 0 = none
+    float seconds_ = 0.0f;    // too slow for the gear
+    float in_gear_ = 0.0f;
 };
 
 // ---- Idle creep (idle_creep) ----
@@ -110,13 +185,16 @@ inline constexpr float kCreepTrigger = 0.16f;     // the most throttle it gives,
 inline constexpr float kCreepMaxTrigger = 0.25f;  // and at any strength
 
 // The throttle that lets the car roll off by itself in 1st, 2nd (weaker) and reverse with
-// both pedals let go: less the nearer the car is to its creeping speed, none above it. None
+// both pedals let go (`idle_speed`: IdleSpeed's for the gear, 0 = unknown): less the nearer the car is to its creeping speed, none above it. None
 // with the brake touched at all, so LT always just brakes.
-inline float creep_throttle(std::int32_t gear, bool clutch, float lt, float speed, float strength) {
+inline float creep_throttle(std::int32_t gear, bool clutch, float lt, float speed, float strength,
+                            float idle_speed = 0.0f) {
     float target = 0.0f, pull = 0.0f;
     if (gear == 1) target = 2.2f, pull = 1.0f;
     else if (gear == 2) target = 1.8f, pull = 0.6f;
     else if (gear == -1) target = 1.8f, pull = 0.75f;
+    // Fast enough to keep the engine from stalling in that gear.
+    if (target > 0.0f) target = std::clamp(0.8f * idle_speed, target, 5.0f);
     if (!(target > 0.0f) || clutch || lt > 0.01f || !(speed < target)) return 0.0f;
     const float missing = (target - std::max(speed, 0.0f)) / target;
     return std::min(kCreepMaxTrigger, kCreepTrigger * pull * missing * std::clamp(strength, 0.2f, 2.0f));

@@ -176,8 +176,8 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Engine Wear Scale", "ENGINE WEAR SCALE", "How fast the engine wears, with Engine Wear on.",
                         "Default 1.0x. Adjust with {dpad_lr}.");
         case PauseRow::StallEngine:
-            return meta("Stalling", "STALLING", "Stopping in 2nd or higher stalls the engine.",
-                        "Shift down to 1st, N or R and press {throttle} to start it.");
+            return meta("Stalling", "STALLING", "Going too slow for the gear you are in stalls the engine.",
+                        "To start it: 1st, N or R and {throttle}. With Clutch on: the clutch and {throttle}.");
         case PauseRow::Gauge:
             return meta("Gauge", "GAUGE", "Show the gear, speed and rev line while you drive.", "");
         case PauseRow::HudSize:
@@ -198,8 +198,8 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Shift With", "SHIFT WITH", "Whether the controller, the keyboard or both shift gears.",
                         "Choose with {dpad_lr}. What isn't in use is greyed out below.");
         case PauseRow::UseClutch:
-            return meta("Clutch", "CLUTCH", "Hold a button or key to disengage the clutch.",
-                        "Off: that button and key keep their normal jobs.");
+            return meta("Clutch", "CLUTCH", "Like a real manual: hold it to shift, to stop in gear and to start the engine.",
+                        "Shifting without it fails and wears the engine. Off: the car works it for you.");
         case PauseRow::ResetControls:
             return meta("Reset Controls", "RESET CONTROLS", "Puts every button and key here back to how it came.", "");
         case PauseRow::PadUp:
@@ -214,14 +214,14 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Hands-Off (Hold)", "HANDS-OFF", "While you hold it, every button does its normal job in the game.",
                         "");
         case PauseRow::PadClutch:
-            return meta("Clutch (Hold)", "CLUTCH BUTTON", "Hold it and the engine revs free.", "Needs Clutch turned on above.");
+            return meta("Clutch (Hold)", "CLUTCH BUTTON", "Hold it to shift, to stop and to start the engine.", "Needs Clutch turned on above.");
         case PauseRow::KeyUp: return meta("Shift Up", "SHIFT UP", "Press to shift up.", "");
         case PauseRow::KeyDown: return meta("Shift Down", "SHIFT DOWN", "Press to shift down.", "");
         case PauseRow::KeyToggle:
             return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to switch between the two.", "");
         case PauseRow::KeyGauge: return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "Press in a car.", "");
         case PauseRow::KeyClutch:
-            return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it and the engine revs free.", "Needs Clutch turned on above.");
+            return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it to shift, to stop and to start the engine.", "Needs Clutch turned on above.");
     }
     return {};
 }

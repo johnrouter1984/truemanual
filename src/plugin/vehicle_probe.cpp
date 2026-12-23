@@ -1,6 +1,7 @@
 #include "plugin/vehicle_probe.hpp"
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <string_view>
 
@@ -84,16 +85,20 @@ void let_go() {
     g_held = {};
 }
 
-// The brake alone with the car nearly stopped: bring it to a stop and hold it there
-// (core/triggers.hpp). The lights too: the game sees no brake then.
-void hold_still(const Handle& car, float forward, float dt) {
+bool set_forward_speed(const Handle& car, float speed) {
     vise_native_ctx_v1 c{};
     c.arg_count = 4;
     c.args[0] = car.lo;
     c.args[1] = car.hi;
-    c.args[2] = std::bit_cast<std::uint32_t>(hold_speed(forward, dt));
+    c.args[2] = std::bit_cast<std::uint32_t>(speed);
     c.args[3] = 0;
-    if (!call(native::kSetVehicleForwardSpeed, c)) return let_go();
+    return call(native::kSetVehicleForwardSpeed, c);
+}
+
+// The brake alone with the car nearly stopped: bring it to a stop and hold it there
+// (core/triggers.hpp). The lights too: the game sees no brake then.
+void hold_still(const Handle& car, float forward, float dt) {
+    if (!set_forward_speed(car, hold_speed(forward, dt))) return let_go();
     if (!(g_held == car)) {
         let_go();
         g_held = car;
@@ -179,6 +184,10 @@ bool roll_and_hold(const Handle& car, float dt) {
     s.rolling.store(static_cast<std::int8_t>(rolling_from(s.rolling.load(std::memory_order_relaxed), *v)),
                     std::memory_order_relaxed);
     s.rolling_ms.store(now_ms(), std::memory_order_relaxed);
+    // Stalled in gear with the clutch out: the engine holds the wheels, so the car jerks to a stop and stays.
+    if (s.stalled.load(std::memory_order_relaxed) && !s.clutch.load(std::memory_order_relaxed) &&
+        s.gear.load(std::memory_order_relaxed) != 0 && std::fabs(*v) < 4.0f && s.road_speed.load() < 4.0f)
+        set_forward_speed(car, hold_speed(*v, dt));
     if (!config().reverse_gear || !s.wants_hold(now_ms())) return false;
     hold_still(car, *v, dt);
     return s.brake_hold.load(std::memory_order_relaxed);
@@ -190,6 +199,7 @@ RedlineWear g_redline;
 float g_wear = 0.0f;  // health lost and not yet taken off
 StallWatch g_stall;
 Handle g_stalled_car;
+Handle g_dead_car;  // just got into, its engine off: stays off until the driver starts it (use_clutch)
 
 void take_health(const Handle& car, float wear) {
     vise_native_ctx_v1 c{};
@@ -255,15 +265,29 @@ void end_stall(bool seated) {
     g_stall.reset();
     g_stalled_car = {};
     shared().stalled.store(false, std::memory_order_relaxed);
+    shared().engine_off.store(false, std::memory_order_relaxed);
 }
 
 void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     SharedState& s = shared();
     if (g_stall.stalled() && !(g_stalled_car == car)) end_stall(false);
     // In a cutscene or a shop the game may need the car to run.
-    if (!config().stall_engine || !manual || s.screen_hidden.load(std::memory_order_relaxed)) {
+    const Config& c = config();
+    const bool own_clutch = clutch_in_use(c);
+    if ((!c.stall_engine && !own_clutch) || !manual || s.screen_hidden.load(std::memory_order_relaxed)) {
         end_stall(true);
+        g_dead_car = {};
         return;
+    }
+    static bool dead = false;  // off since getting in: no gear is known to be in
+    if (!g_stall.stalled()) dead = false;
+    if (!(g_dead_car == Handle{}) && g_last == InVehicle::Yes) {
+        if (g_dead_car == car && own_clutch) {
+            g_stall.stop();
+            dead = true;
+            s.start_hint_ms.store(now_ms(), std::memory_order_relaxed);
+        }
+        g_dead_car = {};
     }
     const bool was = g_stall.stalled();
     StallIn in;
@@ -273,8 +297,15 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     in.gear = s.gear.load(std::memory_order_relaxed);
     in.speed = s.road_speed.load();
     in.rt = s.rt.load();
+    in.idle_speed = s.idle_speed.load();
+    in.revs = s.revs_of_idle.load();
+    // With the phone or a menu the clutch button is theirs: no stalling for that.
+    in.can_stall = c.stall_engine && !s.buttons_taken(now_ms());
+    in.needs_clutch = own_clutch;
     const EngineCmd cmd = g_stall.update(in, dt);
-    s.stalled.store(g_stall.stalled(), std::memory_order_relaxed);
+    s.stalled.store(g_stall.stalled() && !dead, std::memory_order_relaxed);
+    s.engine_off.store(g_stall.stalled(), std::memory_order_relaxed);
+    if (cmd == EngineCmd::KeepOff && was && in.rt > 0.15f) s.start_hint_ms.store(now_ms(), std::memory_order_relaxed);
     if (cmd == EngineCmd::None) return;
     g_stalled_car = car;
     set_engine(car, cmd == EngineCmd::Restart, cmd == EngineCmd::KeepOff, cmd == EngineCmd::KeepOff);
@@ -304,6 +335,7 @@ void start_cold(const Handle& car) {
     SharedState& s = shared();
     const bool cold = *dead && !is_bicycle(car);
     s.cold_start.store(cold ? ++count : 0, std::memory_order_relaxed);
+    g_dead_car = cold ? car : Handle{};
     if (config().log) MT_INFO("got in; the engine was %s", *dead ? "off" : "running");
 }
 
@@ -390,6 +422,7 @@ InVehicle probe(float dt, bool& held) {
             g_cold.approach(car, [&] { return engine_runs(car); });
         } else if (on_foot && !getting_into) {
             g_cold.away();
+            g_dead_car = {};
         }
         return InVehicle::No;
     }
@@ -476,7 +509,9 @@ void vehicle_probe_install(const vise_host_api_v1* host) {
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_stall.reset();
+    g_dead_car = {};
     g_cold.away();
+    shared().engine_off.store(false, std::memory_order_relaxed);
     shared().cold_start.store(0, std::memory_order_relaxed);
     shared().stalled.store(false, std::memory_order_relaxed);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);

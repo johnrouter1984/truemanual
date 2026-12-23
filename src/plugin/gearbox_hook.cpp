@@ -66,6 +66,7 @@ struct Reading {
 // the flag is only for the moment the player changes. A busy step is skipped.
 SideKeeper g_side;
 StuckDrive g_stuck;
+IdleSpeed g_idle_speed;
 std::uint32_t g_side_seat = 0;  // seat_changes when g_side last looked
 std::atomic_flag g_side_busy = ATOMIC_FLAG_INIT;
 
@@ -164,14 +165,14 @@ void remember_gear(void* gearbox, std::uintptr_t key, std::int32_t gear) {
     g_memory_busy.clear(std::memory_order_release);
 }
 
-// Before and after the update: back to the held side if the game crossed over.
-void keep_side(void* gearbox, std::uintptr_t key, bool held_reverse) {
+// Before and after the update: the held gear back in if the game took it out, or crossed over.
+void keep_side(void* gearbox, std::uintptr_t key, bool held_reverse, std::int32_t target) {
     if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
     if (const auto seat = shared().seat_changes.load(kRelaxed); seat != g_side_seat) {
         g_side_seat = seat;
         g_side.reset();
     }
-    const std::int32_t gear = g_side.check(view_of(gearbox), key, held_reverse);
+    const std::int32_t gear = g_side.check(view_of(gearbox), key, held_reverse, target);
     g_side_busy.clear(std::memory_order_release);
     if (gear < 0) return;
     set_field<std::int32_t>(gearbox, gb::kEngaged, gear);
@@ -227,6 +228,31 @@ Match match_rpm(std::uintptr_t key, float speed, std::uint64_t now) {
     }
     if (player != 0) return player == key ? Match::Yes : Match::No;
     return out ? Match::No : Match::Unknown;
+}
+
+// The clutch works by a button (clutch_in_use) and isn't pressed, nor was a moment ago (a tap
+// of the shift button shifts as it is let go). With the engine off any gear goes in.
+bool clutch_missing(const Config& c, std::uint64_t now) {
+    static std::atomic<std::uint64_t> pressed{0};
+    SharedState& s = shared();
+    if (s.clutch.load(kRelaxed)) pressed.store(now, kRelaxed);
+    return clutch_in_use(c) && !recent(pressed.load(kRelaxed), now, 300) && !s.engine_off.load(kRelaxed);
+}
+
+// How slow the car can go in the gear in, for stalling and idle creep.
+void read_load(const void* gearbox, std::uintptr_t key, const GearboxView& b, std::span<const float> ratios,
+               const EngineReading& e, std::uint64_t now) {
+    SharedState& s = shared();
+    if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
+    const float ratio = ratios[static_cast<std::size_t>(b.engaged)];
+    const auto drive = field<std::int32_t>(gearbox, gb::kDriveState);
+    const bool locked = b.engaged == b.wanted && drive >= kFullDrive && drive < kNoDrive && !s.clutch.load(kRelaxed) &&
+                        !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed) && s.rolling_now(now) == 1 &&
+                        s.rt.load() < 0.8f && e.speed < 0.97f * e.top;
+    g_idle_speed.update(key, e.speed, e.idle, ratio, ratios[static_cast<std::size_t>(b.first)], s.road_speed.load(), locked);
+    s.idle_speed.store(g_idle_speed.in_gear(ratio));
+    s.revs_of_idle.store(e.idle > 0.0f ? e.speed / e.idle : 0.0f);
+    g_side_busy.clear(std::memory_order_release);
 }
 
 // After the update: the clutch held, neutral, or the car held still for the brake takes the torque off the wheels
@@ -314,14 +340,21 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b);
     // The gear held so far, before any new shift.
     if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
-        keep_side(gearbox, key, held == b.reverse);
+        keep_side(gearbox, key, held == b.reverse, limits_for(b, held, true).highest);
         b = view_of(gearbox);
     }
     // Into reverse only when (nearly) stopped; 0 = speed never read, allowed.
-    const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, cfg.neutral_gear};
+    const GearOptions opt{reverse_gear, s.road_speed.load() < game::kReverseMaxSpeed, cfg.neutral_gear,
+                          !clutch_missing(cfg, now)};
     const std::span<const float> ratio_span(ratios.data(), static_cast<std::size_t>(b.count));
     const std::int32_t before = s.held.load(kRelaxed);
     const GearChoice c = decide(b, before, pending, over_rev_limit, ratio_span, e, opt);
+    if (c.ground > 0) {
+        s.grind_ms.store(now, kRelaxed);
+        s.grinds.fetch_add(static_cast<std::uint32_t>(c.ground), kRelaxed);
+        const float wear = kGrindWear * static_cast<float>(c.ground) * cfg.engine_damage_scale;
+        s.shift_wear.fetch_add(static_cast<std::uint32_t>(wear * 1e6f), kRelaxed);
+    }
     if (pending < 0 && cfg.engine_damage) {
         const bool down = before > c.gear && c.gear >= b.first;
         const float revs = down ? revs_share_after(b, ratio_span, e, c.gear).value_or(0.0f) : 0.0f;
@@ -333,6 +366,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (reverse_gear) remember_gear(gearbox, key, c.gear);
     s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
     const GearLimits limits = limits_for(b, c.gear, reverse_gear);
+    read_load(gearbox, key, b, ratio_span, e, now);
     // The gear the gearbox is really sent to (the game may forbid the one held).
     const std::int32_t target = c.gear == kNeutral ? kNeutral : limits.highest;
     const bool neutral = in_neutral(b, target, s.neutral_held.load(kRelaxed));
@@ -354,7 +388,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);
     if (reverse_gear) {
-        keep_side(gearbox, key, c.gear == b.reverse);
+        keep_side(gearbox, key, c.gear == b.reverse, limits.highest);
         show(view_of(gearbox));
     }
     free_stuck(gearbox, key, now);
@@ -364,7 +398,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
 // ---- Script tick: the log -------------------------------------------------------
 
 struct Seen {
-    std::uint32_t toggles = 0, refused = 0, players = 0;
+    std::uint32_t toggles = 0, refused = 0, players = 0, grinds = 0;
     bool clutch = false;
     std::uint64_t player = 0;
     bool driving = false;
@@ -399,6 +433,10 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
                 s.held.load(kRelaxed));
         g_seen.refused = r;
     }
+    if (const auto g = s.grinds.load(kRelaxed); g != g_seen.grinds) {
+        g_seen.grinds = g;
+        MT_INFO("shift failed: the clutch wasn't pressed");
+    }
     const bool driving = s.driving(now_ms());
     if (driving != g_seen.driving) {
         g_seen.driving = driving;
@@ -421,7 +459,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const float speed = g_reading.speed.load();
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
             "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d reverse=%d pad_lt=%.2f game_lt=%.2f game_rt=%.2f "
-            "stopped=%d rolling=%d hold=%d wheel=%d kept=%u freed=%u trigger_reads=%u",
+            "stopped=%d rolling=%d hold=%d off=%d idles_at=%.1f wheel=%d kept=%u freed=%u trigger_reads=%u",
             static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
@@ -436,6 +474,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
             static_cast<double>(s.pad_lt.load()), static_cast<double>(s.game_lt.load()),
             static_cast<double>(s.game_rt.load()),
             static_cast<int>(s.stopped(now_ms())), s.rolling_now(now_ms()), static_cast<int>(s.brake_hold.load(kRelaxed)),
+            static_cast<int>(s.engine_off.load(kRelaxed)), static_cast<double>(s.idle_speed.load()),
             static_cast<int>(recent(s.at_wheel_ms.load(kRelaxed), now_ms(), 500)), s.sides_kept.load(kRelaxed),
             s.freed.load(kRelaxed), s.axis_reads.exchange(0, kRelaxed));
 }

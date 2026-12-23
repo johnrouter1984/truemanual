@@ -53,6 +53,7 @@ std::optional<float> revs_share_after(const GearboxView& b, std::span<const floa
 struct GearChoice {
     std::int32_t gear = 0;     // index to hold
     std::int32_t refused = 0;  // downshifts refused for over-revving
+    std::int32_t ground = 0;   // shifts that failed for want of the clutch
     bool operator==(const GearChoice&) const = default;
 };
 
@@ -67,6 +68,7 @@ struct GearOptions {
     bool reverse_gear = false;  // reverse is a gear of its own, below first (or below neutral)
     bool reverse_ok = true;     // going down into reverse is allowed (the car is slow enough)
     bool neutral_gear = false;  // neutral is a gear of its own, just below first
+    bool clutch_ok = true;      // false: no gear goes in (the clutch isn't pressed); out to neutral always works
 };
 
 // The gear to hold after `pending` shifts (+ up, - down). `held` is the gear
@@ -95,12 +97,17 @@ GearChoice decide(const GearboxView& b, std::int32_t held, std::int32_t pending,
         else ++c.refused;
     };
     for (; pending > 0; --pending) {
-        if (rev && c.gear == b.reverse) c.gear = neu ? kNeutral : b.first;
+        if (!opt.clutch_ok && c.gear != b.top() && !(neu && rev && c.gear == b.reverse)) ++c.ground;
+        else if (rev && c.gear == b.reverse) c.gear = neu ? kNeutral : b.first;
         else if (c.gear == kNeutral) c.gear = b.first;
         else if (c.gear < b.top()) ++c.gear;
     }
     for (; pending < 0; ++pending) {
         if (rev && c.gear == b.reverse) continue;
+        if (!opt.clutch_ok && !(neu && c.gear == b.first) && (c.gear > b.first || rev)) {
+            ++c.ground;
+            continue;
+        }
         if (c.gear == kNeutral) {
             if (rev) into_reverse();
             continue;
@@ -152,20 +159,28 @@ struct GearLimits {
 // Neutral (kNeutral) holds first, with reverse closed.
 GearLimits limits_for(const GearboxView& b, std::int32_t gear, bool reverse_gear = false);
 
-// Keeps the gearbox on the held gear's side of reverse / forwards (reverse_gear). The
+// Keeps the gear held in, once it has been in: at a standstill the game puts first in by
+// itself, which the limits then undo with a real shift, over and over (1, 2, 1, 2, ...).
+// Also keeps the gearbox on the held gear's side of reverse / forwards (reverse_gear). The
 // game may change direction by itself (both triggers, the brake at a standstill) past
 // the limits, which flashes R and 1 and shifts for real. Once the held side has been
 // in, a step that crosses over is to be undone. Not thread-safe.
 class SideKeeper {
 public:
     // `held_reverse`: the gear held is reverse (neutral counts as forwards, it holds
-    // first). The gear to put back, or -1 to leave the gearbox be.
-    std::int32_t check(const GearboxView& b, std::uint64_t gearbox, bool held_reverse);
-    void reset() { gearbox_ = 0; }
+    // first). `target`: the gear index held, -1 = only keep the side. The gear to put back,
+    // or -1 to leave the gearbox be.
+    std::int32_t check(const GearboxView& b, std::uint64_t gearbox, bool held_reverse, std::int32_t target = -1);
+    void reset() {
+        gearbox_ = 0;
+        target_ = -1;
+    }
 
 private:
     std::uint64_t gearbox_ = 0;  // whose, 0 = none
     bool reverse_ = false;       // the side held
+    std::int32_t target_ = -1;   // the gear held
+    bool reached_ = false;       // it has been in
     std::int32_t in_ = -1;       // the last gear in on that side, -1 = not reached yet
 };
 

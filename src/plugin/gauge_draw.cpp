@@ -152,12 +152,13 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
         p.tick(deg, deg >= red ? Rgba{0.78f, 0.34f, 0.35f, 0.55f} : kWhite.with(0.32f), mark);
     }
 
-    // The gear, big. Dimmed in automatic, green while the clutch is in.
+    // The gear, big. Dimmed in automatic, green while the clutch is in, red as a shift fails.
     {
         const Pen pen(p, fonts.gear);
         float line = kGearLine;
         if (const float w = pen.width(r.gear, line); w > kGearWide) line *= kGearWide / w;
         const Rgba c = r.color == GearColor::Clutch      ? kGreen
+                       : r.color == GearColor::Failed    ? kRed
                        : r.color == GearColor::Automatic ? kWhite.with(0.55f)
                                                          : kWhite;
         // A smaller "10" keeps its middle where the others have theirs.

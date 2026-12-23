@@ -178,3 +178,11 @@ TEST_CASE("use_clutch: off by default; on, the clutch button and key are LB and 
     CHECK(parse_config("clutch = LB\nhands_off = LB\n").config.clutch == 0u);
     CHECK(off.config.hands_off == button::kLB);
 }
+
+TEST_CASE("the clutch has to be worked only if there is a button or key for it") {
+    CHECK_FALSE(clutch_in_use(Config{}));
+    CHECK(clutch_in_use(parse_config("use_clutch = true\ninput = gamepad\n").config));
+    CHECK(clutch_in_use(parse_config("use_clutch = true\ninput = auto\nclutch = off\n").config));
+    CHECK_FALSE(clutch_in_use(parse_config("use_clutch = true\ninput = gamepad\nclutch = off\n").config));
+    CHECK_FALSE(clutch_in_use(parse_config("use_clutch = true\ninput = keyboard\nkey_clutch = off\n").config));
+}

@@ -15,7 +15,7 @@
 
 namespace mt::plugin {
 
-enum class GearColor { Automatic, Manual, Clutch };
+enum class GearColor { Automatic, Manual, Clutch, Failed };
 
 struct GaugeReading {
     DialScale dial;

@@ -54,9 +54,16 @@ GearLimits limits_for(const GearboxView& b, std::int32_t gear, bool reverse_gear
     return {gear, keep_reverse ? std::min(b.lowest, b.reverse) : gear};
 }
 
-std::int32_t SideKeeper::check(const GearboxView& b, std::uint64_t gearbox, bool held_reverse) {
+std::int32_t SideKeeper::check(const GearboxView& b, std::uint64_t gearbox, bool held_reverse, std::int32_t target) {
+    if (target < 0 || target >= b.count || target != target_ || gearbox != gearbox_) reached_ = false;
+    target_ = target;
+    if (target >= 0 && target < b.count) {
+        reached_ = reached_ || b.engaged == target;
+        if (reached_ && (b.engaged != target || b.wanted != target)) return target;
+    }
     if (!has_reverse_gear(b)) {
-        reset();
+        gearbox_ = gearbox;
+        in_ = -1;
         return -1;
     }
     if (gearbox != gearbox_ || held_reverse != reverse_) {
