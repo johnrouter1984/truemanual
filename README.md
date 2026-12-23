@@ -30,4 +30,7 @@ Settings are in the game's pause menu, under **VISE Plugins > Manual Transmissio
 ## License and credits
 
 GPL-3.0-or-later, the same as Manual-6, whose design, game research and SPEC this project is based on. The VISE
-plugin port is by [MonolithBI](https://github.com/MonolithBI/Eq-Transmission-control) See [CREDITS.md](CREDITS.md). No game files or game code are included.
+plugin port is by [MonolithBI](https://github.com/MonolithBI/Eq-Transmission-control) 
+some realism features and in game menu are adapted from [https://github.com/0xAuro/NativeTransmission]
+See [CREDITS.md](CREDITS.md). 
+No game files or game code are included.
