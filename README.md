@@ -3,7 +3,7 @@
 # True Manual Transmission (VISE plugin):
 A drop-in manual gearbox for GTA VI
 
- **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control) this mod changes the way you shift to be more like a sim. LT is always brake, and you need to shift into reverse and then use it with RT. added a neutral gear and an ACC style gauge. Clutch is off by default since it doesn't do anything, and so you can still use LB for the weapon wheel.
+ **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control) this mod changes the way you shift to be more like a sim. LT is always brake, and you need to shift into reverse and then use it with RT. added a neutral gear and an ACC style gauge. Clutch is off by so you can still use LB for the weapon wheel.
 
 
 
