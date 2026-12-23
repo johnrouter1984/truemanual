@@ -10,6 +10,7 @@
 
 #include <vise.hpp>
 
+#include "core/drive_cut.hpp"
 #include "core/game_facts.hpp"
 #include "core/gear_logic.hpp"
 #include "core/hud.hpp"
@@ -44,8 +45,7 @@ std::atomic_flag g_detect_busy = ATOMIC_FLAG_INIT;
 
 // The clutch: the drive state it replaced after the player's last update, put
 // back at that gearbox's next entry so the gearbox's own logic never sees ours.
-std::atomic<std::uintptr_t> g_saved_gearbox{0};
-std::atomic<std::int32_t> g_saved_drive{0};
+DriveSaves g_saved;
 
 // The player's gearbox as last updated, for the log (relaxed: a line may mix two steps).
 struct Reading {
@@ -56,6 +56,8 @@ struct Reading {
 // Undoes the game's own changes of direction. One player, one update at a time;
 // the flag is only for the moment the player changes. A busy step is skipped.
 SideKeeper g_side;
+StuckDrive g_stuck;
+std::uint32_t g_side_seat = 0;  // seat_changes when g_side last looked
 std::atomic_flag g_side_busy = ATOMIC_FLAG_INIT;
 
 // Which threads run the update (a fact for the docs, logged once each).
@@ -79,14 +81,41 @@ GearboxView view_of(const void* gearbox) {
             field<std::int32_t>(gearbox, gb::kFirst)};
 }
 
+// As the game leaves a finished shift: the clutch in, all the torque to the wheels.
+void full_drive(void* gearbox) {
+    set_field<float>(gearbox, gb::kClutchNow, 1.0f);
+    set_field<float>(gearbox, gb::kClutchTarget, 1.0f);
+    set_field<std::int32_t>(gearbox, gb::kDriveState, kFullDrive);
+}
+
+// The player's car revving at a standstill with no drive that nothing asked for: free it.
+void free_stuck(void* gearbox, std::uintptr_t key, std::uint64_t now) {
+    SharedState& s = shared();
+    if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
+    const bool wants = s.rt.load() > 0.3f && s.vehicle() == InVehicle::Yes && s.road_speed.load() < 2.0f &&
+                       field<std::int32_t>(gearbox, gb::kEngaged) == field<std::int32_t>(gearbox, gb::kWanted) &&
+                       !s.clutch.load(kRelaxed) && !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed);
+    const bool stuck = g_stuck.check(key, wants, field<std::int32_t>(gearbox, gb::kDriveState), now);
+    g_side_busy.clear(std::memory_order_release);
+    if (!stuck) return;
+    full_drive(gearbox);
+    s.freed.fetch_add(1, kRelaxed);
+}
+
 // Before and after the update: back to the held side if the game crossed over.
 void keep_side(void* gearbox, std::uintptr_t key, bool held_reverse) {
     if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
+    if (const auto seat = shared().seat_changes.load(kRelaxed); seat != g_side_seat) {
+        g_side_seat = seat;
+        g_side.reset();
+    }
     const std::int32_t gear = g_side.check(view_of(gearbox), key, held_reverse);
     g_side_busy.clear(std::memory_order_release);
     if (gear < 0) return;
     set_field<std::int32_t>(gearbox, gb::kEngaged, gear);
     set_field<std::int32_t>(gearbox, gb::kWanted, gear);
+    // The shift it was in will not finish now, so the drive wouldn't come back by itself.
+    if (const auto d = field<std::int32_t>(gearbox, gb::kDriveState); d == kNoDrive || d == kDriveFading) full_drive(gearbox);
     shared().sides_kept.fetch_add(1, kRelaxed);
 }
 
@@ -119,9 +148,8 @@ void clutch_after(void* gearbox, std::uintptr_t key) {
     SharedState& s = shared();
     if (!(s.clutch.load(kRelaxed) || s.neutral_held.load(kRelaxed) || s.brake_hold.load(kRelaxed)) || s.player.load(kRelaxed) != key) return;
     const auto own = field<std::int32_t>(gearbox, gb::kDriveState);
-    if (!clutch_may_replace(own)) return;
-    g_saved_drive.store(own, kRelaxed);
-    g_saved_gearbox.store(key, std::memory_order_release);
+    if (!clutch_may_replace(own) || own == kNoDrive) return;  // no drive already: not ours to give back
+    g_saved.save(key, own);
     set_field<std::int32_t>(gearbox, gb::kDriveState, gb::kDriveStateNone);
 }
 
@@ -136,11 +164,9 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     note_thread();
 
     // The game's own drive state back first, if the clutch replaced it last step.
-    if (g_saved_gearbox.load(kRelaxed) == key) {
-        std::uintptr_t expected = key;
-        if (g_saved_gearbox.compare_exchange_strong(expected, 0, std::memory_order_acquire))
-            set_field<std::int32_t>(gearbox, gb::kDriveState, g_saved_drive.load(kRelaxed));
-    }
+    if (std::int32_t own = 0; g_saved.take(key, own))
+        set_field<std::int32_t>(gearbox, gb::kDriveState,
+                                drive_to_restore(field<std::int32_t>(gearbox, gb::kDriveState), own));
 
     GearboxView b = view_of(gearbox);
     const EngineReading e{throttle, idle, top, speed};
@@ -220,6 +246,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         keep_side(gearbox, key, c.gear == b.reverse);
         s.gear.store(shown_gear(view_of(gearbox), neutral), kRelaxed);
     }
+    free_stuck(gearbox, key, now);
     clutch_after(gearbox, key);
 }
 
@@ -276,7 +303,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const float speed = g_reading.speed.load();
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
             "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d reverse=%d pad_lt=%.2f game_lt=%.2f game_rt=%.2f "
-            "stopped=%d rolling=%d hold=%d wheel=%d kept=%u trigger_reads=%u",
+            "stopped=%d rolling=%d hold=%d wheel=%d kept=%u freed=%u trigger_reads=%u",
             static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
@@ -291,7 +318,8 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
             static_cast<double>(s.pad_lt.load()), static_cast<double>(s.game_lt.load()),
             static_cast<double>(s.game_rt.load()),
             static_cast<int>(s.stopped(now_ms())), s.rolling_now(now_ms()), static_cast<int>(s.brake_hold.load(kRelaxed)),
-            static_cast<int>(recent(s.at_wheel_ms.load(kRelaxed), now_ms(), 500)), s.sides_kept.load(kRelaxed), s.axis_reads.exchange(0, kRelaxed));
+            static_cast<int>(recent(s.at_wheel_ms.load(kRelaxed), now_ms(), 500)), s.sides_kept.load(kRelaxed),
+            s.freed.load(kRelaxed), s.axis_reads.exchange(0, kRelaxed));
 }
 
 }  // namespace
@@ -316,9 +344,13 @@ void gearbox_shutdown(const vise_host_api_v1* host) {
     // A drive state the clutch replaced and the game hasn't had back yet: put it
     // back, but only if that car was updated a moment ago (so it still exists).
     SharedState& s = shared();
-    const std::uintptr_t saved = g_saved_gearbox.exchange(0, std::memory_order_acquire);
-    if (saved != 0 && s.player.load(kRelaxed) == saved && now_ms() - s.player_seen_ms.load(kRelaxed) < 1000)
-        set_field<std::int32_t>(reinterpret_cast<void*>(saved), gb::kDriveState, g_saved_drive.load(kRelaxed));
+    const std::uintptr_t player = s.player.load(kRelaxed);
+    std::int32_t own = 0;
+    if (player != 0 && recent(s.player_seen_ms.load(kRelaxed), now_ms(), 1000) && g_saved.take(player, own)) {
+        void* const gearbox = reinterpret_cast<void*>(player);
+        set_field<std::int32_t>(gearbox, gb::kDriveState,
+                                drive_to_restore(field<std::int32_t>(gearbox, gb::kDriveState), own));
+    }
 }
 
 }  // namespace mt::plugin

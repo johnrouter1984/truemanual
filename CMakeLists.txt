@@ -134,6 +134,7 @@ if(MT_BUILD_TESTS)
     add_executable(mt_tests
         tests/test_main.cpp
         tests/test_config.cpp
+        tests/test_drive_cut.cpp
         tests/test_font_metrics.cpp
         tests/test_game_text.cpp
         tests/test_gear_logic.cpp

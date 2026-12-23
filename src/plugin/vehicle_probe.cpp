@@ -231,6 +231,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     if (!held) let_go();
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
     if (now != g_last) {
+        shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
         if (config().log)
             MT_INFO("driving a vehicle: %s", now == InVehicle::Yes ? "yes" : now == InVehicle::No ? "no" : "unknown");
         g_last = now;

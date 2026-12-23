@@ -143,9 +143,13 @@ struct SharedState {
     // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).
     std::atomic<std::uint64_t> menu_open_ms{0};
 
+    // Times the player got in or out: the gearbox may have been reset meanwhile (SideKeeper).
+    std::atomic<std::uint32_t> seat_changes{0};
+
     // Event counters for the log (the script tick logs what changed).
     std::atomic<std::uint32_t> toggles{0};
     std::atomic<std::uint32_t> refused{0};
+    std::atomic<std::uint32_t> freed{0};       // cars stuck without drive given it back (StuckDrive)
     std::atomic<std::uint32_t> sides_kept{0};  // direction changes by the game undone (SideKeeper)
     std::atomic<std::uint32_t> players_found{0};
 
