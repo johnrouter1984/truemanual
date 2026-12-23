@@ -120,8 +120,11 @@ TEST_CASE("LT only brakes from the driver's seat on, before the gearbox is found
     CHECK(s.at_controls(1000));
     CHECK(s.wants_hold(1000));
     CHECK(s.at_controls(1400));  // no car updated yet, the engine off
-    s.menu_open_ms = 1400;
-    CHECK_FALSE(s.at_controls(1400));  // paused
+    s.menu_open_ms = s.at_wheel_ms = 1700;
+    CHECK_FALSE(s.at_controls(1700));  // paused
+    s.menu_open_ms = 0;
+    CHECK(s.at_controls(1700));
+    s.at_wheel_ms = 1400;
     s.physics_ms = 1400;
     CHECK(s.at_controls(1400));
     s.in_vehicle = static_cast<std::int8_t>(InVehicle::No);
@@ -168,43 +171,22 @@ TEST_CASE("getting in or out, the game gets no LT until the seat is taken") {
     CHECK_FALSE(s.getting_in(1100));  // seated: the mapping has it
 }
 
-TEST_CASE("a shop is told by the game taking the car, never while driving") {
+TEST_CASE("a shop is a building the car is parked in") {
     ShopWatch w;
     std::uint64_t now = 1000;
-    using Signs = ShopWatch::Signs;
-    using Answer = ShopWatch::Answer;
-    const Signs none{}, taken{true}, camera{false, true}, talk{true, true, true}, indoors{false, false, false, true},
-        spray{false, true, false, true};
-    const Answer no{}, hide{false, true}, shop{true, true};
-    // Ticks every 16 ms for `ms`; the last answer.
-    const auto run = [&](const Signs& g, float speed, float rt, int ms) {
-        Answer a;
-        for (int t = 0; t < ms; t += 16, now += 16) a = w.update(g, speed, rt, now);
-        return a;
+    const auto run = [&](bool indoors, float speed, float rt, int ms) {
+        bool in = false;
+        for (int t = 0; t < ms; t += 16, now += 16) in = w.update(indoors, speed, rt, now);
+        return in;
     };
-    CHECK(run(taken, 0.0f, 0.0f, 5000) == no);  // not driven yet: the signs mean nothing
-    CHECK(run(spray, 0.0f, 0.0f, 5000) == no);
-    CHECK(run(none, 20.0f, 1.0f, 4000) == no);
-    CHECK(run(none, 0.0f, 0.0f, 5000) == no);    // a red light
-    CHECK(run(camera, 0.0f, 0.0f, 5000) == no);  // a passenger's scene
-    CHECK(run(talk, 0.0f, 0.0f, 5000) == no);
-    CHECK(run(taken, 0.0f, 0.0f, 900) == no);  // a moment
-    CHECK(run(none, 0.0f, 0.0f, 100) == no);
-    CHECK(run(taken, 3.0f, 0.0f, 5000) == no);  // rolling
-    CHECK(run(taken, 0.0f, 1.0f, 5000) == no);  // pulling away
-    CHECK(run(taken, 0.0f, 0.0f, 2000) == shop);
-    CHECK(run(taken, 0.0f, 1.0f, 160) == shop);  // RT in its menu
-    CHECK(run(none, 0.0f, 0.0f, 160) == no);
-    // Inside a building: driving shows the gauge, parked hides it, shifting stays.
-    CHECK(run(indoors, 8.0f, 0.5f, 5000) == no);
-    CHECK(run(indoors, 0.0f, 0.0f, 2000) == hide);
-    CHECK(run(indoors, 2.0f, 0.5f, 100) == no);
-    CHECK(run(spray, 0.0f, 0.0f, 2000) == shop);
-    // A sign that is on while driving is not believed until it has stayed off again.
-    CHECK(run(taken, 20.0f, 1.0f, 1000) == no);
-    CHECK(run(taken, 0.0f, 0.0f, 5000) == no);
-    CHECK(run(none, 20.0f, 1.0f, 4000) == no);
-    CHECK(run(taken, 0.0f, 0.0f, 2000) == shop);
+    CHECK_FALSE(run(true, 0.0f, 0.0f, 5000));  // never seen outdoors: may mean nothing
+    CHECK_FALSE(run(false, 20.0f, 1.0f, 1000));
+    CHECK_FALSE(run(false, 0.0f, 0.0f, 5000));  // a red light
+    CHECK_FALSE(run(true, 3.4f, 0.3f, 3000));   // driving in
+    CHECK_FALSE(run(true, 0.0f, 0.0f, 900));
+    CHECK(run(true, 0.0f, 0.0f, 200));
+    CHECK(run(true, 0.0f, 1.0f, 200));  // RT in its menu
+    CHECK_FALSE(run(true, 0.6f, 0.0f, 100));  // the game drives it out
 }
 
 TEST_CASE("the phone stays in use inside an app, until it is put away") {
@@ -224,13 +206,24 @@ TEST_CASE("a call ends the phone being in use") {
     CHECK(p.open(true, true, false));         // the home screen opened again
 }
 
-TEST_CASE("a shop has the shift buttons like a menu") {
+TEST_CASE("a shop and the phone have the shift buttons") {
     SharedState s;
+    CHECK_FALSE(s.buttons_taken(1100));
     s.shop_ms = 1000;
-    CHECK(s.menu_open(1100));
-    CHECK_FALSE(s.menu_open(1600));
+    CHECK(s.buttons_taken(1100));
+    CHECK_FALSE(s.buttons_taken(1600));
+    s.pad_lt.store(1.0f);  // out of a garage: the brake, then reverse
+    CHECK_FALSE(s.buttons_taken(1100));
     s.shop_ms = 0;
-    CHECK_FALSE(s.menu_open(1100));
+    s.phone_keys = true;
+    CHECK(s.buttons_taken(1100));
+    s.on_call = true;
+    CHECK_FALSE(s.buttons_taken(1100));
+    s.on_call = false;
+    s.phone_known = true;  // the game tells, and says no
+    CHECK_FALSE(s.buttons_taken(1100));
+    s.menu_open_ms = 1000;
+    CHECK(s.buttons_taken(1100));
 }
 
 TEST_CASE("one odd answer about the seat or the screen changes nothing") {

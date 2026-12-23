@@ -61,7 +61,8 @@ inline bool recent(std::uint64_t at, std::uint64_t now, std::uint64_t within) {
 }
 
 // A player gearbox not updated for this long no longer counts as driving.
-inline constexpr std::uint64_t kPlayerFreshMs = 300;
+// Past the game's stutters: they reach a third of a second, and hid the gauge.
+inline constexpr std::uint64_t kPlayerFreshMs = 600;
 
 // Whether the player drives a car with a gearbox right now: the game does
 // not say they're out of a vehicle, and their gearbox was found and updated
@@ -77,20 +78,6 @@ inline bool is_driving(InVehicle in, std::uint64_t player, std::uint64_t player_
 inline bool gauge_shown(bool driving, bool screen_hidden, bool switched_on = true) {
     return driving && !screen_hidden && switched_on;
 }
-
-// One sign that the game has the car, not the player (ShopWatch). It counts only once it has
-// been off for 3 s of real driving since it was last on there: one that is on while driving
-// says nothing. One thread.
-class ShopSign {
-public:
-    bool update(bool on, bool driving, std::uint64_t ms) {
-        if (driving) off_ms_ = on ? 0 : off_ms_ + ms;
-        return on && off_ms_ >= 3000;
-    }
-
-private:
-    std::uint64_t off_ms_ = 0;
-};
 
 // Something that is so with the car parked: standing for a second with RT let go. It lasts
 // until it is no longer so or the car moves. One thread.
@@ -111,42 +98,20 @@ private:
     std::uint64_t since_ = 0;
 };
 
-// Whether the player is in a shop with the car (mod shop, Pay 'n' Spray).
-// `menu`: surely, so the shift buttons are the shop's: parked while the game has taken the
-// controls and nobody talks, or shows its own camera inside a building. Its own camera alone
-// is no sign: a passenger's scene has one too, and the player drives on in it.
-// `hide`: no gauge: that, or just parked inside a building. One thread.
+// Whether the player is in a shop with the car (mod shop, Pay 'n' Spray): parked inside a
+// building, seen in both. (The game's word on the controls is no use: it always says taken;
+// its own camera comes only as the car leaves.) One thread.
 class ShopWatch {
 public:
-    struct Signs {
-        bool control_off = false, game_camera = false, talking = false, indoors = false;
-        bool operator==(const Signs&) const = default;
-    };
-    struct Answer {
-        bool menu = false, hide = false;
-        bool operator==(const Answer&) const = default;
-    };
-
-    Answer update(const Signs& g, float speed, float rt, std::uint64_t now) {
-        const std::uint64_t ms = now > last_ && now - last_ < 100 ? now - last_ : 0;
-        last_ = now;
-        const bool driving = speed > 5.0f;
-        const bool taken = control_.update(g.control_off, driving, ms) && !g.talking;
-        const bool camera = camera_.update(g.game_camera, driving, ms);
-        // Believed once it has said outdoors: else it may just always be on.
-        if (driving && !g.indoors) outdoors_ = true;
-        const bool indoors = g.indoors && outdoors_;
-        const bool a = parked_taken_.update(taken, speed, rt, now);
-        const bool b = parked_camera_.update(camera && indoors, speed, rt, now);
-        const bool c = parked_indoors_.update(indoors, speed, rt, now);
-        return {a || b, a || b || c};
+    bool update(bool indoors, float speed, float rt, std::uint64_t now) {
+        // Believed once it has said outdoors while driving: else it may just always be on.
+        if (speed > 5.0f && !indoors) outdoors_ = true;
+        return parked_.update(indoors && outdoors_, speed, rt, now);
     }
 
 private:
-    ShopSign control_, camera_;
-    Parked parked_taken_, parked_camera_, parked_indoors_;
+    Parked parked_;
     bool outdoors_ = false;
-    std::uint64_t last_ = 0;
 };
 
 // Whether the player sits in a car, for the clutch button: the game's word
@@ -261,6 +226,11 @@ struct SharedState {
     // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).
     std::atomic<std::uint64_t> menu_open_ms{0};
 
+    std::atomic<bool> phone_keys{false};           // the phone in use, going by the buttons (PhoneKeys)
+    std::atomic<std::uint64_t> phone_opened_ms{0}; // when its button last opened it
+    std::atomic<bool> phone_known{false};          // the game itself tells when it is open (PhoneSignal)
+    std::atomic<bool> on_call{false};              // a call is connected
+
     // When the player was last seen in a shop with the car (ShopWatch); 0 = not.
     std::atomic<std::uint64_t> shop_ms{0};
 
@@ -278,8 +248,18 @@ struct SharedState {
 
     // Whether a menu has the buttons. Only while it is still being watched: never stuck.
     bool menu_open(std::uint64_t now_ms) const {
-        return recent(menu_open_ms.load(std::memory_order_relaxed), now_ms, 500) ||
-               recent(shop_ms.load(std::memory_order_relaxed), now_ms, 500);
+        return recent(menu_open_ms.load(std::memory_order_relaxed), now_ms, 500);
+    }
+
+    // Whether the shift buttons are someone else's: a menu's, the phone's or a shop's. A
+    // shop is just any building to park in, so there a trigger held gives them back:
+    // hold the brake and shift into reverse to back out of a garage.
+    bool buttons_taken(std::uint64_t now_ms) const {
+        return menu_open(now_ms) ||
+               (phone_keys.load(std::memory_order_relaxed) && !phone_known.load(std::memory_order_relaxed) &&
+                !on_call.load(std::memory_order_relaxed)) ||
+               (recent(shop_ms.load(std::memory_order_relaxed), now_ms, 500) && pad_lt.load() <= kBrakePressed &&
+                rt.load() <= kThrottlePressed);
     }
 
     // The road speed, if read recently (else nothing is known).

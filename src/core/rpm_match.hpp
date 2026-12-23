@@ -14,7 +14,7 @@ namespace mt {
 
 class RpmMatch {
 public:
-    static constexpr std::uint32_t kNeeded = 6;  // different speeds followed without a miss
+    static constexpr std::uint32_t kNeeded = 6;  // different speeds followed, less two for each miss
     static constexpr std::uint32_t kAlike = 15;  // samples matched at any speed: likely, if it alone does
     static constexpr std::uint64_t kQuietMs = 500;
 
@@ -30,16 +30,18 @@ public:
     // car's (`sample_no` counts them). Once per car and sample.
     void update(std::uintptr_t gearbox, float rpm, float sample, std::uint32_t sample_no, std::uint64_t now) {
         Car* c = find(gearbox, now);
-        const float before = c->seen != 0 ? c->rpm : rpm;
-        c->rpm = rpm;
+        if (c->seen == 0) c->rpm.fill(rpm);
+        c->rpm[c->at++ % c->rpm.size()] = rpm;
         c->seen = now;
         if (c->sample_no == sample_no) return;
         c->sample_no = sample_no;
-        // The sample was taken somewhere between the last two updates.
-        const float slack = std::max(20.0f, 0.015f * sample);
-        if (sample < std::min(before, rpm) - slack || sample > std::max(before, rpm) + slack) {
-            c->score = c->alike = 0;
-            ++c->missed;
+        // The sample is a few updates old, however the game's threads fell; revs can rise by
+        // a hundred an update. Now and then one is off: that costs, but doesn't start over.
+        const auto [low, high] = std::minmax_element(c->rpm.begin(), c->rpm.end());
+        const float slack = std::max(40.0f, 0.03f * sample);
+        if (sample < *low - slack || sample > *high + slack) {
+            c->score -= std::min(c->score, 2u);
+            if (++c->missed > 2) c->alike = 0;
             return;
         }
         c->missed = 0;
@@ -51,7 +53,7 @@ public:
         if (c->score < kNeeded || known_ == gearbox) return;
         // The one known stays unless it is gone or no longer follows.
         const Car* k = known(now);
-        if (k == nullptr || k->missed > 0) {
+        if (k == nullptr || k->missed > 2) {
             known_ = gearbox;
             ever_ = true;
         }
@@ -86,7 +88,8 @@ public:
 private:
     struct Car {
         std::uintptr_t gearbox = 0;
-        float rpm = 0.0f;
+        std::array<float, 6> rpm{};  // its last updates
+        std::uint32_t at = 0;
         float counted = -1000.0f;  // the last speed that counted
         std::uint32_t sample_no = 0, score = 0, alike = 0, missed = 0;
         std::uint64_t seen = 0;

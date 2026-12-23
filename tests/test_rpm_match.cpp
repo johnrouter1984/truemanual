@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cmath>
 
 #include "core/rpm_match.hpp"
@@ -85,4 +86,29 @@ TEST_CASE("a wrong one gives way to the one that follows") {
         r.m.update(3, three, three, r.no, r.now);
     }
     CHECK(r.m.player(r.now) == 3);
+}
+
+TEST_CASE("the game's word some updates late, with revs jumping: still found and kept") {
+    for (int late = 0; late <= 4; ++late) {
+        CAPTURE(late);
+        RpmMatch m;
+        std::array<float, 8> past{};
+        std::uint64_t now = 1000;
+        const auto mine = [](float t) {  // to the limiter in 0.3 s, a shift, again
+            const float x = std::fmod(t, 0.6f);
+            return x < 0.3f ? 1000.0f + 11000.0f * x : 4300.0f - 9000.0f * (x - 0.3f);
+        };
+        for (int i = 0; i < 1000; ++i, now += 8) {
+            const float t = 0.008f * static_cast<float>(i);
+            past[static_cast<std::size_t>(i % 8)] = mine(t);
+            const float said = past[static_cast<std::size_t>((i + 8 - late) % 8)];
+            const auto no = static_cast<std::uint32_t>(i / 3 + 1);
+            m.update(1, mine(t), said, no, now);
+            m.update(2, 800.0f, said, no, now);
+            m.update(3, 2500.0f + 900.0f * std::sin(3.0f * t), said, no, now);
+            CHECK(m.player(now) != 2);
+            CHECK(m.player(now) != 3);
+            if (i > 125) CHECK(m.player(now) == 1);
+        }
+    }
 }

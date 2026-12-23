@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "core/pad.hpp"
+#include "core/phone_use.hpp"
 #include "core/shift_input.hpp"
 #include "core/triggers.hpp"
 #include "plugin/host_log.hpp"
@@ -30,6 +31,8 @@ bool g_hooked = false;
 // Set before the hooks are enabled, constant after.
 std::uint32_t g_watched = 0;  // shift up | shift down | clutch | hands-off | gauge toggle
 ShiftInput g_shift{ShiftKeys{}};
+std::uint32_t g_listened = 0;  // only listened to, for the phone: always the game's
+PhoneKeys g_phone_keys;
 bool g_pad_shifts = false;  // input = gamepad: the pad shifts and has the clutch
 
 // One pad is the player's: the first one read, until it goes quiet for a second
@@ -60,7 +63,7 @@ bool is_player_pad(void* pad, std::uint64_t now) {
 bool button_detour(void* gamepad, int sdl_button) {
     const bool down = g_button_original(gamepad, sdl_button);
     const std::uint32_t bit = sdl_button_bit(sdl_button);
-    if ((bit & g_watched) == 0) return down;
+    if ((bit & (g_watched | g_listened)) == 0) return down;
     const std::uint64_t now = now_ms();
     if (!is_player_pad(gamepad, now)) return down;
 
@@ -70,8 +73,10 @@ bool button_detour(void* gamepad, int sdl_button) {
     if (!g_busy.test_and_set(std::memory_order_acquire)) {
         SharedState& s = shared();
         const bool driving = s.driving(now);
+        s.phone_keys.store(g_phone_keys.update(raw, driving, now), std::memory_order_relaxed);
+        s.phone_opened_ms.store(g_phone_keys.opened(), std::memory_order_relaxed);
         const ShiftContext ctx{driving, is_in_car(s.vehicle(), driving), s.manual.load(std::memory_order_relaxed),
-                               s.gauge_ready.load(std::memory_order_relaxed), s.menu_open(now)};
+                               s.gauge_ready.load(std::memory_order_relaxed), s.buttons_taken(now)};
         const ShiftOutput o = g_shift.update(raw, now, ctx);
         if (o.toggled) s.toggle();
         if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -84,6 +89,7 @@ bool button_detour(void* gamepad, int sdl_button) {
     } else {
         out = g_out.load(std::memory_order_relaxed);
     }
+    if ((bit & g_watched) == 0) return down;
     return down && (out & bit) != 0;
 }
 
@@ -146,6 +152,7 @@ InstallResult Sdl3InputSource::install() {
     const std::uint32_t menus = g_pad_shifts ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
     g_shift = ShiftInput(ShiftKeys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus});
     g_watched = up | down | clutch | c.hands_off | gauge | menus;
+    g_listened = PhoneKeys::kButtons & ~g_watched;
 
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) {

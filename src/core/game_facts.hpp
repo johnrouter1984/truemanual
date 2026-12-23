@@ -67,20 +67,15 @@ inline constexpr std::uint64_t kSetVehicleBrakeLights = 0x50DA6AD7E0691AF6ull;
 inline constexpr std::uint64_t kIsCutscenePlaying = 0x5729033625EDA6F2ull;  // ANIMSCENE::_IS_CUTSCENE_PLAYING () -> bool
 inline constexpr std::uint64_t kIsScreenFadedOut = 0x20D007B80AB8D37Full;         // () -> bool
 inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull;  // () -> bool
-// For shops (ShopWatch); what they answer in one is not verified yet.
-inline constexpr std::uint64_t kPlayerId = 0xBE0F39BFDF49C015ull;           // () -> player
-inline constexpr std::uint64_t kIsPlayerControlOn = 0xBF3072E0CFFAE89Eull;  // (i32 player) -> bool
+// (ped) -> bool, i32. What they answer in a car isn't known (PhoneSignal).
+inline constexpr std::uint64_t kIsPedMobilePhoneActive = 0x7030AF245D52AA90ull;
+inline constexpr std::uint64_t kGetMobilePhoneStateForPed = 0xA0567FFC02A30D36ull;
 // Named VEHICLE::GET_VEHICLE_ENVEFF_SCALE, but it returns the engine's rpm, -1 for none
 // (VISE docs/re-deep/vehicle-paints-cosmetics; its menu shows it). (vehicle) -> f32
 inline constexpr std::uint64_t kGetVehicleEngineRpm = 0xC69FD0AC27EBDCDCull;
 inline constexpr std::uint64_t kIsPedGettingIntoAVehicle = 0xA8DDB87144F9D4D4ull;  // (ped) -> bool
 // INTERIOR::GET_INTERIOR_FROM_ENTITY (entity) -> i32, 0 = outdoors
 inline constexpr std::uint64_t kGetInteriorFromEntity = 0xA89B909E4BE89767ull;
-// AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_ONGOING (bool this script's only) -> bool
-inline constexpr std::uint64_t kIsAnyConversationOngoing = 0xF9B42C6F01A39E88ull;
-inline constexpr std::uint64_t kIsGameplayCamRendering = 0xB7CB1BED799F158Eull;       // () -> bool
-inline constexpr std::uint64_t kIsCinematicCamRendering = 0xCE552407408387F8ull;      // () -> bool
-inline constexpr std::uint64_t kIsCinematicIdleCamRendering = 0x7A1B32DF74B52D9Aull;  // () -> bool
 // GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV: dict key u64, texture hash u32, centre x, centre y, w, h (screen
 // shares), heading (rad), r, g, b, a (0..255 ints), u1, v1, u2, v2 -> nothing (VISE's UI kit).
 inline constexpr std::uint64_t kDrawScriptSpriteWithUv = 0x9F47B86CD5A28148ull;
