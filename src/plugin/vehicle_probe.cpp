@@ -187,8 +187,9 @@ bool in_shop() {
                        ask_flag(native::kIsCinematicCamRendering, cinematic) &&
                        ask_flag(native::kIsCinematicIdleCamRendering, idle);
     const bool game_camera = known && !driving && !cinematic && !idle;
-    bool talking = false;
-    if (!ask_flag(native::kIsAnyConversationOngoing, talking)) talking = false;
+    vise_native_ctx_v1 t{};
+    t.arg_count = 1;  // false: any script's
+    const bool talking = call(native::kIsAnyConversationOngoing, t) && t.return_count >= 1 && (t.returns[0] & 0xFF) != 0;
     static bool last_off = false, last_camera = false, last_talking = false;
     if (config().log && (control_off != last_off || game_camera != last_camera || talking != last_talking))
         MT_INFO("controls taken by the game: %s, the game's own camera: %s, talking: %s, at %.1f m/s", control_off ? "yes" : "no",
