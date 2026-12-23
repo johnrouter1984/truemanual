@@ -24,15 +24,17 @@ vise_handle_t g_tick{};
 vise_gameui_api_v1 g_ui{};
 bool g_vise_knows_phone = false, g_vise_knows_calls = false;
 FrameWatch g_frames;
-bool g_last_phone = false, g_last_call = false, g_last_paused = false, g_last_vise = false;
+PhoneWatch g_phone;
+bool g_last_phone = false, g_last_out = false, g_last_call = false, g_last_paused = false, g_last_vise = false;
 
-// VISE follows the phone's own screen opening and closing. An older VISE doesn't:
-// then the game's word on whether the player has the phone out.
-bool phone_open() {
-    if (g_vise_knows_phone) {
-        std::int32_t open = 0;
-        return g_ui.phone_is_open(g_ui.ctx, &open) == VISE_OK && open != 0;
-    }
+// Whether the phone's home screen is up, as VISE follows it.
+bool phone_home() {
+    std::int32_t open = 0;
+    return g_vise_knows_phone && g_ui.phone_is_open(g_ui.ctx, &open) == VISE_OK && open != 0;
+}
+
+// The game's word on whether the player has the phone out, calls included.
+bool phone_out() {
     vise_native_ctx_v1 p{};
     if (!call_native(g_host, game::native::kPlayerPedId, p) || p.return_count < 2) return false;
     if (p.returns[0] == 0 && p.returns[1] == 0) return false;
@@ -67,10 +69,14 @@ void say(bool& last, bool now, const char* what) {
 
 void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     const std::uint64_t now = now_ms();
-    const bool phone = phone_open(), call = on_call(), pause = paused(now), vise_menu = vise::Host(g_host).is_menu_open();
+    const bool out = phone_out(), call = on_call();
+    // An older VISE can't see the home screen: then the phone being out is all there is.
+    const bool phone = g_phone.open(g_vise_knows_phone ? phone_home() : out, out, call);
+    const bool pause = paused(now), vise_menu = vise::Host(g_host).is_menu_open();
     if (phone_has_buttons(phone, call) || pause || vise_menu) shared().menu_open_ms.store(now, std::memory_order_relaxed);
     else shared().menu_open_ms.store(0, std::memory_order_relaxed);
     say(g_last_phone, phone, "phone open");
+    say(g_last_out, out, "phone out");
     say(g_last_call, call, "on a phone call (shifting allowed)");
     say(g_last_paused, pause, "pause menu open");
     say(g_last_vise, vise_menu, "VISE menu open");
@@ -93,6 +99,7 @@ void menu_watch_install(const vise_host_api_v1* host) {
     if (!g_vise_knows_phone) MT_INFO("menus: this VISE can't tell when the phone is open; asking the game");
     g_host = host;
     g_frames = {};
+    g_phone = {};
     if (host->register_tick(host->ctx, &tick, nullptr, &g_tick) != VISE_OK) {
         g_tick = {};
         g_host = nullptr;

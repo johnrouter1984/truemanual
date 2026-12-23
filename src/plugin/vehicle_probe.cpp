@@ -251,6 +251,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         MT_INFO("vehicle probe: natives live");
     }
     const bool shop = in_shop();
+    shared().shop_ms.store(shop ? now_ms() : 0, std::memory_order_relaxed);
     const bool hidden = screen_hidden() || shop;
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
@@ -299,6 +300,7 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     shared().brake_hold.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
     shared().screen_hidden.store(false, std::memory_order_relaxed);
+    shared().shop_ms.store(0, std::memory_order_relaxed);
 }
 
 }  // namespace mt::plugin

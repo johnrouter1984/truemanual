@@ -174,3 +174,29 @@ TEST_CASE("the gauge goes in a shop, never while really driving") {
     CHECK_FALSE(shop_view(false, false, 0.0f));  // standing at a light
     CHECK_FALSE(shop_view(true, true, 20.0f));
 }
+
+TEST_CASE("the phone stays in use inside an app, until it is put away") {
+    PhoneWatch p;
+    CHECK_FALSE(p.open(false, false, false));
+    CHECK(p.open(true, true, false));
+    CHECK(p.open(false, true, false));  // an app: the home screen is gone
+    CHECK_FALSE(p.open(false, false, false));
+    CHECK_FALSE(p.open(false, true, false));  // out for something else, never opened
+}
+
+TEST_CASE("a call ends the phone being in use") {
+    PhoneWatch p;
+    CHECK(p.open(true, true, false));
+    CHECK_FALSE(phone_has_buttons(p.open(true, true, true), true));
+    CHECK_FALSE(p.open(false, true, false));  // the call screen gone, still talking
+    CHECK(p.open(true, true, false));         // the home screen opened again
+}
+
+TEST_CASE("a shop has the shift buttons like a menu") {
+    SharedState s;
+    s.shop_ms = 1000;
+    CHECK(s.menu_open(1100));
+    CHECK_FALSE(s.menu_open(1600));
+    s.shop_ms = 0;
+    CHECK_FALSE(s.menu_open(1100));
+}

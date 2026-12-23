@@ -84,6 +84,20 @@ private:
 // drive and talk). A call still ringing is answered or declined with them.
 inline bool phone_has_buttons(bool open, bool on_call) { return open && !on_call; }
 
+// Whether the phone is in use. VISE sees its home screen only, which may go while an app
+// is open: so once seen, the phone counts as open for as long as the player has it out.
+// Not past a call: one can shift during it, also when its own screen goes. One thread.
+class PhoneWatch {
+public:
+    bool open(bool home, bool has_it_out, bool on_call) {
+        in_use_ = !on_call && (home || (in_use_ && has_it_out));
+        return home || in_use_;
+    }
+
+private:
+    bool in_use_ = false;
+};
+
 // Whether the game's frame count stands still, as in the pause menu (VISE
 // docs/re-deep/world-time-density). One thread.
 class FrameWatch {
@@ -152,6 +166,9 @@ struct SharedState {
     // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).
     std::atomic<std::uint64_t> menu_open_ms{0};
 
+    // When the player was last seen in a shop with the car (shop_view); 0 = not.
+    std::atomic<std::uint64_t> shop_ms{0};
+
     // Times the player got in or out: the gearbox may have been reset meanwhile (SideKeeper).
     std::atomic<std::uint32_t> seat_changes{0};
 
@@ -166,7 +183,8 @@ struct SharedState {
 
     // Whether a menu has the buttons. Only while it is still being watched: never stuck.
     bool menu_open(std::uint64_t now_ms) const {
-        return recent(menu_open_ms.load(std::memory_order_relaxed), now_ms, 500);
+        return recent(menu_open_ms.load(std::memory_order_relaxed), now_ms, 500) ||
+               recent(shop_ms.load(std::memory_order_relaxed), now_ms, 500);
     }
 
     // The road speed, if read recently (else nothing is known).
