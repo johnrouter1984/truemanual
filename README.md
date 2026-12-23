@@ -3,7 +3,7 @@
 # True Manual Transmission (VISE plugin):
 
 > **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control)
-> with a more realistic brake and reverse gear, and adds a neutral gear. Added an ACC style guage. Should feel more like sim games gearbox style.
+> with a more realistic brake and reverse gear, and adds a neutral gear. Added an ACC style guage. Should feel more like sim games gearbox style. clutch is off by default so you can still use LB while in the car.
 
 The original mod is on [MonolithBI's releases page](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
 
