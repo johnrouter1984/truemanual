@@ -26,10 +26,6 @@ A drop-in manual gearbox for GTA VI
 
 Settings are in the game's pause menu, under **VISE Plugins > Manual Transmission**, and in `ManualTransmission.ini` (buttons and keys only there).
 
-- **Realism:** engine wear from redlining and bad downshifts (on), stalling (off), idle creep (off)
-- **Input:** controller and keyboard at the same time, Xbox and PlayStation pads
-- **Updates:** checks GitHub for a newer release when the game starts and tells you on screen. It never downloads anything, and can be turned off
-
 
 ## License and credits
 
