@@ -50,7 +50,7 @@ struct Config {
     bool engine_damage = true;              // manual: redlining and bad downshifts wear the engine
     float engine_damage_scale = 1.0f;       // how much, 0.1 to 5
     bool stall_engine = false;              // manual: standing in 2nd or higher stalls the engine
-    bool idle_creep = false;                // manual: the car rolls off by itself in 1st, 2nd and R
+    bool idle_creep = true;                 // manual: the car rolls off by itself in 1st, 2nd and R
     float creep_strength = 1.0f;            // how strongly, 0.2 to 2
     bool pause_menu = true;                 // the settings page in the game's pause menu
     bool check_updates = true;              // asks GitHub for a newer release when the game starts

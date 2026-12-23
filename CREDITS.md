@@ -6,6 +6,7 @@
   Manual-6 in turn credits VIctory for its hook code. The gauge follows Manual-6's `extras/larp-gauge`.
 - **VISE** (VI Script Extender) by **letilav0**: https://github.com/letilav0/VISE (MIT). Plugin host, hooks,
   native calls, overlay, the game UI atlas. SDK pinned to `v0.9.8` (`3e5177ef8791db513c12c6522a041d66af00e963`).
+  The settings page follows the measurements of the game's Settings page in VISE's UI kit (`src/core/settings_look.hpp`).
   `src/plugin/vise_ui_bridge.hpp` mirrors a struct from VISE's `core/include/vise/dx12_imgui_overlay.hpp`.
 - **NativeTransmission** by **0xAuro**: https://github.com/0xAuro/NativeTransmission (GPL-3.0-or-later). Engine wear,
   stalling, idle creep, the pause menu settings page, reading pads through GameInput and the idea of the update

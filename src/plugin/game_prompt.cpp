@@ -1,22 +1,17 @@
 #include "plugin/game_prompt.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
-#include <string>
 #include <string_view>
 #include <vector>
-
-#include <vise/game_ui.hpp>
 
 #include "core/game_facts.hpp"
 #include "core/game_text.hpp"
 #include "core/hud.hpp"
 #include "core/pad.hpp"
+#include "plugin/game_atlas.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/hud.hpp"
 #include "plugin/plugin_state.hpp"
@@ -26,16 +21,13 @@ namespace mt::plugin {
 namespace {
 
 constexpr auto kRelaxed = std::memory_order_relaxed;
-using GetGameUiFn = int(VISE_CALL*)(void* out_api, std::uint32_t api_size);
 
 const vise_host_api_v1* g_host = nullptr;
 vise_handle_t g_tick{};
-vise_gameui_api_v1 g_ui{};
 
-// The atlas, copied once it is ready (script thread only).
+// What it takes of the atlas once that is there (script thread only).
 enum class Atlas { Asking, Ready, Never };
 Atlas g_state = Atlas::Asking;
-double g_wait = 0.0;  // seconds until the next ask
 std::uint64_t g_key = 0;
 std::uint32_t g_texture = 0;
 float g_atlas_w = 0, g_atlas_h = 0;
@@ -48,83 +40,21 @@ int g_skipped = 0;  // prompt frames VISE ticked past (logged once at 30)
 
 constexpr std::string_view kWord = "CAR GAUGE";
 
-bool find_icon(const vise_gameui_atlas& a, std::string_view name, AtlasRect& out) {
-    for (std::uint32_t i = 0; i < a.icon_count; ++i) {
-        const auto& r = a.icons[i];
-        if (r.name != nullptr && name == r.name) {
-            out = {r.x, r.y, r.w, r.h};
-            return true;
-        }
-    }
-    return false;
-}
-
 // Takes what the prompt needs from the atlas. False: it lacks something.
-bool take(const vise_gameui_atlas& a, std::string& why) {
-    if (a.width == 0 || a.height == 0 || a.font_count == 0 || a.fonts == nullptr || a.icons == nullptr) {
-        why = "an empty atlas";
-        return false;
-    }
-    std::vector<AtlasFont> fonts;
-    for (std::uint32_t i = 0; i < a.font_count; ++i) {
-        const auto& f = a.fonts[i];
-        AtlasFont c;
-        c.face = f.face != nullptr ? f.face : "plain";
-        c.size = f.size;
-        c.line = f.line;
-        c.pad = f.pad;
-        c.cap_top = f.cap_top;
-        c.cap = f.cap;
-        if (f.glyphs != nullptr) {
-            c.glyphs.reserve(f.glyph_count);
-            for (std::uint32_t g = 0; g < f.glyph_count; ++g) {
-                const auto& s = f.glyphs[g];
-                c.glyphs.push_back({s.code, s.x, s.y, s.w, s.h, s.xoff, s.advance});
-            }
-        }
-        fonts.push_back(std::move(c));
-    }
+bool take(const GameAtlas& a) {
     // The hints' face, drawn big enough for 19 px capitals on a 4K screen.
-    const int pick = pick_font(fonts, "heavy", kPromptCaps * 2.0f / 0.7f);
-    if (pick < 0) {
-        why = "no font";
-        return false;
-    }
-    const std::string icon = atlas_button_icon(button_name(config().gauge_toggle));
-    if (!find_icon(a, icon, g_button) || !find_icon(a, "btn_a", g_button_a)) {
-        why = "no " + icon + " picture";
-        return false;
-    }
-    g_font = std::move(fonts[static_cast<std::size_t>(pick)]);
+    const int pick = pick_font(a.fonts, "heavy", kPromptCaps * 2.0f / 0.7f);
+    const AtlasRect* button = a.find(atlas_button_icon(button_name(config().gauge_toggle)));
+    const AtlasRect* button_a = a.find("btn_a");
+    if (pick < 0 || button == nullptr || button_a == nullptr) return false;
+    g_font = a.fonts[static_cast<std::size_t>(pick)];
+    g_button = *button;
+    g_button_a = *button_a;
     g_key = a.key;
-    g_texture = a.texture_hash;
-    g_atlas_w = static_cast<float>(a.width);
-    g_atlas_h = static_cast<float>(a.height);
+    g_texture = a.texture;
+    g_atlas_w = a.w;
+    g_atlas_h = a.h;
     return true;
-}
-
-void ask_for_atlas(double dt) {
-    g_wait -= dt;
-    if (g_wait > 0.0) return;
-    g_wait = 1.0;
-    const vise_gameui_atlas* atlas = nullptr;
-    const char* reason = nullptr;
-    const vise_status_t st = g_ui.game_atlas(g_ui.ctx, &atlas, &reason);
-    if (st == VISE_OK && atlas == nullptr) return;  // building
-    if (st == VISE_ERR_NOT_FOUND) {                  // an archive isn't open yet: VISE tries again later
-        g_wait = 11.0;
-        return;
-    }
-    if (st == VISE_ERR_UNAVAILABLE) return;
-    std::string why;
-    if (st == VISE_OK && take(*atlas, why)) {
-        g_state = Atlas::Ready;
-        MT_INFO("hud: the gauge button's prompt is drawn in the game's own font and button (VISE game atlas)");
-        return;
-    }
-    g_state = Atlas::Never;
-    MT_INFO("hud: no game atlas (%s); no gauge button prompt",
-            st != VISE_OK ? (reason != nullptr ? reason : vise_status_name(st)) : why.c_str());
 }
 
 bool call(std::uint64_t hash, vise_native_ctx_v1& c) { return call_native(g_host, hash, c); }
@@ -158,7 +88,12 @@ bool draw(const Sprite& s, float vw, float vh) {
 }
 
 void VISE_CALL tick(void* /*user*/, double dt) {
-    if (g_state == Atlas::Asking) ask_for_atlas(dt);
+    if (g_state == Atlas::Asking) {
+        if (const GameAtlas* a = game_atlas()) {
+            g_state = take(*a) ? Atlas::Ready : Atlas::Never;
+            if (g_state == Atlas::Never) MT_INFO("hud: the game's font or button picture is missing; no gauge button prompt");
+        }
+    }
     if (g_state != Atlas::Ready) return;
 
     const SharedState& s = shared();
@@ -200,19 +135,8 @@ void VISE_CALL tick(void* /*user*/, double dt) {
 
 void game_prompt_install(const vise_host_api_v1* host) {
     if (vise_handle_valid(g_tick) || config().gauge_toggle == 0) return;
-    const HMODULE core = GetModuleHandleW(L"vise_core.dll");
-    const auto get = core ? reinterpret_cast<GetGameUiFn>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
-    vise_gameui_api_v1 ui{};
-    constexpr std::size_t kNeeded = offsetof(vise_gameui_api_v1, game_atlas) + sizeof(ui.game_atlas);
-    if (get == nullptr || get(&ui, sizeof(ui)) == 0 || ui.size < kNeeded || ui.version != VISE_GAMEUI_API_VERSION ||
-        ui.game_atlas == nullptr) {
-        MT_INFO("hud: VISE has no game UI table with the game atlas; no gauge button prompt");
-        return;
-    }
     g_host = host;
-    g_ui = ui;
     g_state = Atlas::Asking;
-    g_wait = 0.0;
     g_alpha = 0.0f;
     g_last_frame = -1;
     g_skipped = 0;

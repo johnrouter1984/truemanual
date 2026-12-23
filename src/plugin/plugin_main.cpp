@@ -12,6 +12,7 @@
 
 #include "core/config.hpp"
 #include "core/game_facts.hpp"
+#include "plugin/game_atlas.hpp"
 #include "plugin/game_prompt.hpp"
 #include "plugin/gearbox_hook.hpp"
 #include "plugin/host_log.hpp"
@@ -156,6 +157,7 @@ bool check_target_image() {
     plugin::vehicle_probe_install(g_host);
     plugin::menu_watch_install(g_host);
     plugin::hud_install(g_host, overlay_draw, ini_path());
+    plugin::game_atlas_install(g_host);
     plugin::game_prompt_install(g_host);
     plugin::pause_menu_install(g_host, overlay_draw, ini_path());
     plugin::update_check_install(g_host, overlay_draw);
@@ -249,6 +251,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     mt::plugin::gameinput_shutdown(host);
     mt::plugin::keyboard_shutdown(host);
     mt::plugin::game_prompt_shutdown(host);
+    mt::plugin::game_atlas_shutdown(host);
     mt::plugin::hud_shutdown(host);
     mt::plugin::menu_watch_shutdown(host);
     mt::plugin::vehicle_probe_shutdown(host);

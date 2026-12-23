@@ -97,6 +97,7 @@ if(WIN32)
     add_library(ManualTransmission MODULE
         src/plugin/plugin_main.cpp
         src/plugin/host_log.cpp
+        src/plugin/game_atlas.cpp
         src/plugin/game_prompt.cpp
         src/plugin/gauge_draw.cpp
         src/plugin/gearbox_hook.cpp
@@ -109,6 +110,7 @@ if(WIN32)
         src/plugin/pad_reader.cpp
         src/plugin/pause_menu.cpp
         src/plugin/plugin_state.cpp
+        src/plugin/settings_page.cpp
         src/plugin/update_check.cpp
         src/plugin/vehicle_probe.cpp)
     target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings
@@ -158,6 +160,7 @@ if(MT_BUILD_TESTS)
         tests/test_player_detect.cpp
         tests/test_realism.cpp
         tests/test_rpm_match.cpp
+        tests/test_settings_look.cpp
         tests/test_shared_state.cpp
         tests/test_shift_input.cpp
         tests/test_triggers.cpp

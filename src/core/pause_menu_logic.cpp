@@ -220,7 +220,7 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
         case PauseRow::OverRevLimit: return values.over_rev_limit <= 0.0f ? "Off" : fixed(values.over_rev_limit, 2) + "x";
         case PauseRow::CreepStrength: return fixed(values.creep_strength, 1) + "x";
         case PauseRow::EngineDamageScale: return fixed(values.engine_damage_scale, 1) + "x";
-        case PauseRow::HudSize: return fixed(values.hud_size, 0) + " px";
+        case PauseRow::HudSize: return fixed(values.hud_size, 0);
         case PauseRow::SpeedUnit: return values.speed_unit == SpeedUnit::Mph ? "MPH" : "KM/H";
         default: return is_gamepad ? "Press A" : "Enter / Click";
     }
