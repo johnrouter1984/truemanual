@@ -10,37 +10,7 @@ The original mod is on [MonolithBI's releases page](https://github.com/MonolithB
 A drop-in manual gearbox for GTA VI
 
 
-
-| Key (in a car) | Does |
-|---|---|
-| **=** | Switch manual ⇄ automatic |
-| **[** / **]** | Shift up / down (manual) |
-| **- (hold)** | Clutch (manual, with `use_clutch = true`) |
-| **0** | Hide or show the gauge |
-
-With `input = gamepad` they are on the controller instead:
-
-| Button | Does |
-|---|---|
-| **X + B together** | Switch manual ⇄ automatic |
-| **X (tap)** / **B (tap)** | Shift up / down (manual) |
-| **LB (hold)** | Clutch (manual, with `use_clutch = true`) |
-| X / B (hold) | The game's own action, as normal |
-| **Hold DPAD DOWN** | Every button is the game's again (the game's map and camera view) |
-| **Hold DPAD DOWN, press B** | Hide or show the gauge; a "CAR GAUGE" row shows in that view |
-| **Phone or a menu open** | No shifting (except during a phone call): the buttons do only what the phone or menu uses them for. The same while LB or DPAD LEFT is held |
-
-### Reverse, neutral and the brake
-
-In manual mode (`reverse_gear = true` and `neutral_gear = true`, the defaults) the gears go **R, N, 1, 2, ...**:
-
-| Control (in a car, manual) | Does |
-|---|---|
-| **Shift down from 1st** | Into neutral (N): the engine revs free and the car coasts |
-| **Shift down from N** | Into reverse (R), only below about 4.5 mph |
-| **Shift up from R / N** | To N / to 1st |
-| **RT in R** | Drives backwards in reverse gear |
-| **LT, any gear** | Brakes only: never backs the car up and never revs the engine |
+Keybinds are in the .ini. Default is Forza Horizon style keybinds
 
 
 ## Requirements
