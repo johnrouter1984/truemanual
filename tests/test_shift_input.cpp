@@ -258,3 +258,37 @@ TEST_CASE("input = keyboard: the view shows the prompt, and every pad button sta
     CHECK(s.update(kLB | kB | kX, kOpen + 40, kInCarGauge).buttons == (kLB | kB | kX));
     CHECK_FALSE(s.update(kDown, 5000 + kOpen, ShiftContext{true, false, true, true}).gauge_prompt);  // on foot
 }
+
+TEST_CASE("with the phone or a menu open nothing shifts, and its buttons pass at once") {
+    ShiftInput s(kKeys);
+    ShiftContext menu = kManual;
+    menu.menu = true;
+    CHECK(step(s, kB, 0, menu) == Out{kB, 0, false});
+    CHECK(step(s, 0, 50, menu) == Out{0, 0, false});
+    CHECK(step(s, kB | kX, 100, menu) == Out{kB | kX, 0, false});  // nor the switch
+    CHECK(step(s, 0, 150, menu) == Out{0, 0, false});
+    CHECK_FALSE(s.update(kLB, 200, menu).clutch);
+    // The press that closes it is let go afterwards: still no shift.
+    CHECK(step(s, kB, 300, menu) == Out{kB, 0, false});
+    CHECK(step(s, kB, 320, kManual) == Out{kB, 0, false});
+    CHECK(step(s, 0, 340, kManual) == Out{0, 0, false});
+    // A press begun just before it opened doesn't shift either.
+    CHECK(step(s, kX, 400, kManual).shift == 0);
+    CHECK(step(s, kX, 420, menu) == Out{kX, 0, false});
+    CHECK(step(s, 0, 440, menu) == Out{0, 0, false});
+    // Closed: shifts as ever.
+    step(s, kB, 500, kManual);
+    CHECK(step(s, 0, 550, kManual).shift == 1);
+}
+
+TEST_CASE("while a button that holds a wheel open is down, nothing shifts") {
+    ShiftKeys keys{kB, kX, 0};
+    keys.menus = kLB | kLeft;
+    ShiftInput s(keys);
+    CHECK(step(s, kLB | kB, 0, kManual) == Out{kLB | kB, 0, false});
+    CHECK(step(s, kLB, 50, kManual) == Out{kLB, 0, false});
+    CHECK(step(s, kLeft | kX, 100, kManual) == Out{kLeft | kX, 0, false});
+    CHECK(step(s, 0, 150, kManual) == Out{0, 0, false});
+    step(s, kX, 200, kManual);
+    CHECK(step(s, 0, 250, kManual).shift == -1);
+}

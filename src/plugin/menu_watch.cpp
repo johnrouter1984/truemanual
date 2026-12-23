@@ -1,0 +1,98 @@
+#include "plugin/menu_watch.hpp"
+
+#include <windows.h>
+
+#include <cstddef>
+#include <cstdint>
+
+#include <vise.hpp>
+#include <vise/game_ui.hpp>
+
+#include "core/game_facts.hpp"
+#include "core/shared_state.hpp"
+#include "plugin/host_log.hpp"
+#include "plugin/plugin_state.hpp"
+#include "plugin/vise_util.hpp"
+
+namespace mt::plugin {
+namespace {
+
+using GetGameUiFn = int(VISE_CALL*)(void* out_api, std::uint32_t api_size);
+
+const vise_host_api_v1* g_host = nullptr;
+vise_handle_t g_tick{};
+vise_gameui_api_v1 g_ui{};
+bool g_vise_knows_phone = false;
+FrameWatch g_frames;
+bool g_last_phone = false, g_last_paused = false, g_last_vise = false;
+
+// VISE follows the phone's own screen opening and closing. An older VISE doesn't:
+// then the game's word on whether the player has the phone out.
+bool phone_open() {
+    if (g_vise_knows_phone) {
+        std::int32_t open = 0;
+        return g_ui.phone_is_open(g_ui.ctx, &open) == VISE_OK && open != 0;
+    }
+    vise_native_ctx_v1 p{};
+    if (!call_native(g_host, game::native::kPlayerPedId, p) || p.return_count < 2) return false;
+    if (p.returns[0] == 0 && p.returns[1] == 0) return false;
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;
+    c.args[0] = p.returns[0];
+    c.args[1] = p.returns[1];
+    return call_native(g_host, game::native::kIsPedRunningMobilePhoneTask, c) && c.return_count >= 1 &&
+           (c.returns[0] & 0xFF) != 0;
+}
+
+// The pause menu freezes the game's frame count while scripts go on.
+bool paused(std::uint64_t now) {
+    vise_native_ctx_v1 c{};
+    if (!call_native(g_host, game::native::kGetFrameCount, c) || c.return_count < 1) return false;
+    return g_frames.frozen(static_cast<std::uint32_t>(c.returns[0]), now);
+}
+
+void say(bool& last, bool now, const char* what) {
+    if (now == last) return;
+    last = now;
+    if (config().log) MT_INFO("%s: %s", what, now ? "open, no shifting" : "closed");
+}
+
+void VISE_CALL tick(void* /*user*/, double /*dt*/) {
+    const std::uint64_t now = now_ms();
+    const bool phone = phone_open(), pause = paused(now), vise_menu = vise::Host(g_host).is_menu_open();
+    if (phone || pause || vise_menu) shared().menu_open_ms.store(now, std::memory_order_relaxed);
+    else shared().menu_open_ms.store(0, std::memory_order_relaxed);
+    say(g_last_phone, phone, "phone");
+    say(g_last_paused, pause, "pause menu");
+    say(g_last_vise, vise_menu, "VISE menu");
+}
+
+}  // namespace
+
+void menu_watch_install(const vise_host_api_v1* host) {
+    if (vise_handle_valid(g_tick) || host->invoke_native == nullptr) return;
+    const HMODULE core = GetModuleHandleW(L"vise_core.dll");
+    const FARPROC found = core ? GetProcAddress(core, "vise_core_get_gameui_api") : nullptr;
+    const auto get = reinterpret_cast<GetGameUiFn>(reinterpret_cast<void*>(found));
+    g_ui = {};
+    constexpr std::size_t kNeeded = offsetof(vise_gameui_api_v1, phone_is_open) + sizeof(g_ui.phone_is_open);
+    g_vise_knows_phone = get != nullptr && get(&g_ui, sizeof(g_ui)) != 0 && g_ui.size >= kNeeded &&
+                         g_ui.version == VISE_GAMEUI_API_VERSION && g_ui.phone_is_open != nullptr;
+    if (!g_vise_knows_phone) MT_INFO("menus: this VISE can't tell when the phone is open; asking the game");
+    g_host = host;
+    g_frames = {};
+    if (host->register_tick(host->ctx, &tick, nullptr, &g_tick) != VISE_OK) {
+        g_tick = {};
+        g_host = nullptr;
+        MT_WARN("menus: register_tick failed; the shift buttons also shift in the phone and menus");
+    }
+}
+
+void menu_watch_shutdown(const vise_host_api_v1* host) {
+    if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
+    g_tick = {};
+    g_host = nullptr;
+    shared().menu_open_ms.store(0, std::memory_order_relaxed);
+}
+
+}  // namespace mt::plugin

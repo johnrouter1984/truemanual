@@ -144,3 +144,14 @@ TEST_CASE("the gauge key shows/hides the gauge once per press, whenever the play
     CHECK_FALSE(k.update({}, kNoGauge).gauge_toggled);
     CHECK_FALSE(k.update(gauge(), kNoGauge).gauge_toggled);
 }
+
+TEST_CASE("no key shifts or switches with the phone or a menu open") {
+    KeyboardInput k;
+    ShiftContext menu{true, true, true, true, true};
+    CHECK(k.update(up(), menu).shift == 0);
+    CHECK(k.update(up(), kManual).shift == 0);  // still held as it closes
+    CHECK_FALSE(k.update(toggle(), menu).toggled);
+    CHECK_FALSE(k.update(gauge(), menu).gauge_toggled);
+    k.update({}, kManual);
+    CHECK(k.update(up(), kManual).shift == 1);
+}

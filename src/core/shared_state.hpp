@@ -73,6 +73,25 @@ private:
     std::atomic<std::uint32_t> bits_{0};
 };
 
+// Whether the game's frame count stands still, as in the pause menu (VISE
+// docs/re-deep/world-time-density). One thread.
+class FrameWatch {
+public:
+    bool frozen(std::uint32_t frame, std::uint64_t now_ms) {
+        if (!seen_ || frame != frame_) {
+            seen_ = true;
+            frame_ = frame;
+            since_ = now_ms;
+        }
+        return now_ms - since_ >= 100;
+    }
+
+private:
+    bool seen_ = false;
+    std::uint32_t frame_ = 0;
+    std::uint64_t since_ = 0;
+};
+
 struct SharedState {
     // Set once an input path hides buttons; without it the plugin never shifts.
     std::atomic<bool> input_ready{false};
@@ -117,6 +136,9 @@ struct SharedState {
     std::atomic<bool> brake_hold{false};       // the plugin holds the car still for the brake (hold_brake)
     std::atomic<bool> screen_hidden{false};  // a loading screen, a cutscene, or the screen is faded out
 
+    // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).
+    std::atomic<std::uint64_t> menu_open_ms{0};
+
     // Event counters for the log (the script tick logs what changed).
     std::atomic<std::uint32_t> toggles{0};
     std::atomic<std::uint32_t> refused{0};
@@ -124,6 +146,11 @@ struct SharedState {
     std::atomic<std::uint32_t> players_found{0};
 
     InVehicle vehicle() const { return static_cast<InVehicle>(in_vehicle.load(std::memory_order_relaxed)); }
+
+    // Whether a menu has the buttons. Only while it is still being watched: never stuck.
+    bool menu_open(std::uint64_t now_ms) const {
+        return recent(menu_open_ms.load(std::memory_order_relaxed), now_ms, 500);
+    }
 
     // The road speed, if read recently (else nothing is known).
     bool stopped(std::uint64_t now_ms) const {

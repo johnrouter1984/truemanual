@@ -48,6 +48,7 @@ inline constexpr std::int32_t kDriveStateNone = 3;    // no torque to the wheels
 namespace native {
 inline constexpr std::uint64_t kPlayerPedId = 0x6471F11FF69D8A77ull;  // () -> ped (2 cells)
 inline constexpr std::uint64_t kIsPedSittingInAnyVehicle = 0x124601077D955A79ull;
+inline constexpr std::uint64_t kIsPedRunningMobilePhoneTask = 0x7D0DA88AD501AD08ull;  // (ped, bool) -> bool
 inline constexpr std::uint64_t kIsPedOnFoot = 0x4C80A64DFE011982ull;
 inline constexpr std::uint64_t kGetEntitySpeed = 0x5ACC207E04945AEFull;
 // VISE docs/natives-verified-1.0.2.1.md; a vector returns as two cells: x and y, then z.

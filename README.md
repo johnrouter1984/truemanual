@@ -28,6 +28,7 @@ With `input = gamepad` they are on the controller instead:
 | X / B (hold) | The game's own action, as normal |
 | **Hold DPAD DOWN** | Every button is the game's again (the game's map and camera view) |
 | **Hold DPAD DOWN, press B** | Hide or show the gauge; a "CAR GAUGE" row shows in that view |
+| **Phone or a menu open** | No shifting: the buttons do only what the phone or menu uses them for. The same while LB or DPAD LEFT is held |
 
 ### Reverse, neutral and the brake
 

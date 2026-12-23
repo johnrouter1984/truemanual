@@ -98,6 +98,7 @@ if(WIN32)
         src/plugin/hud.cpp
         src/plugin/input_keyboard.cpp
         src/plugin/input_sdl3.cpp
+        src/plugin/menu_watch.cpp
         src/plugin/plugin_state.cpp
         src/plugin/vehicle_probe.cpp)
     target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings)

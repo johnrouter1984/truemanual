@@ -133,3 +133,17 @@ TEST_CASE("a time stamped by another thread just after now is recent") {
     CHECK_FALSE(recent(5000, 1000, 300));
     CHECK_FALSE(recent(0, 10, 300));
 }
+
+TEST_CASE("a menu counts as open only while it is still seen; a frozen frame count is the pause menu") {
+    SharedState s;
+    CHECK_FALSE(s.menu_open(1000));
+    s.menu_open_ms = 1000;
+    CHECK(s.menu_open(1100));
+    CHECK_FALSE(s.menu_open(1500));
+    FrameWatch f;
+    CHECK_FALSE(f.frozen(7, 5000));
+    CHECK_FALSE(f.frozen(7, 5050));  // two ticks in one slow frame
+    CHECK_FALSE(f.frozen(8, 5099));
+    CHECK(f.frozen(8, 5200));
+    CHECK_FALSE(f.frozen(9, 5210));
+}

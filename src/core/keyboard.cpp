@@ -55,13 +55,13 @@ ShiftOutput KeyboardInput::update(const KeysDown& keys, const ShiftContext& ctx)
     const bool toggle = keys.toggle && !last_.toggle;
     const bool gauge = keys.gauge && !last_.gauge;
     last_ = keys;
-    out.gauge_toggled = gauge && ctx.in_car && ctx.gauge;
+    out.gauge_toggled = gauge && ctx.in_car && ctx.gauge && !ctx.menu;
 
-    if (ctx.driving && ctx.manual) {
+    if (ctx.driving && ctx.manual && !ctx.menu) {
         if (up) out.shift += 1;
         if (down) out.shift -= 1;
     }
-    out.toggled = ctx.driving && toggle;
+    out.toggled = ctx.driving && toggle && !ctx.menu;
     out.clutch = keys.clutch && ctx.manual && ctx.in_car;
     return out;
 }

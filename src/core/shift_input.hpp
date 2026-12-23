@@ -8,6 +8,8 @@
 // while the hands-off button is held (the game's hold-DPAD-DOWN map and camera
 // view, where X and B have jobs of their own), everything passes untouched; a
 // button still held when hands-off is let go stays the game's until released.
+// The same while a menu or the phone is open, or a button that opens a wheel or
+// menu for as long as it is held (ShiftKeys::menus).
 // The exception there: in a car, once hands-off has been held long enough for
 // the game's view to open (its blur, kViewOpenMs), the gauge button's prompt
 // shows and pressing that button shows/hides the gauge; the game doesn't get
@@ -36,6 +38,7 @@ struct ShiftKeys {
     std::uint32_t gauge = 0;      // with hands-off held, in a car: show/hide the gauge (0 = none)
     bool gauge_elsewhere = false; // a key shows/hides the gauge (input = keyboard): the view still shows
                                   // the prompt, but no pad button is taken for it
+    std::uint32_t menus = 0;      // while any is held, the shift and clutch buttons are the game's
 };
 
 struct ShiftContext {
@@ -43,6 +46,7 @@ struct ShiftContext {
     bool in_car = false;   // the player sits in a vehicle (the game's word if known, else `driving`)
     bool manual = false;   // manual mode on, before this reading's switch is applied
     bool gauge = false;    // there is a gauge to show/hide
+    bool menu = false;     // the phone or a menu is open: no shifting, its buttons are its own
 };
 
 struct ShiftOutput {

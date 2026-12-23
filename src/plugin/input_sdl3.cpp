@@ -71,7 +71,7 @@ bool button_detour(void* gamepad, int sdl_button) {
         SharedState& s = shared();
         const bool driving = s.driving(now);
         const ShiftContext ctx{driving, is_in_car(s.vehicle(), driving), s.manual.load(std::memory_order_relaxed),
-                               s.gauge_ready.load(std::memory_order_relaxed)};
+                               s.gauge_ready.load(std::memory_order_relaxed), s.menu_open(now)};
         const ShiftOutput o = g_shift.update(raw, now, ctx);
         if (o.toggled) s.toggle();
         if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -142,8 +142,10 @@ InstallResult Sdl3InputSource::install() {
     const std::uint32_t clutch = g_pad_shifts ? c.clutch : 0;
     const std::uint32_t gauge = g_pad_shifts ? c.gauge_toggle : 0;
     const bool gauge_elsewhere = !g_pad_shifts && c.keys.gauge != 0;
-    g_shift = ShiftInput(ShiftKeys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere});
-    g_watched = up | down | clutch | c.hands_off | gauge;
+    // The game's in-car wheels and menus: open while LB or DPAD LEFT is held.
+    const std::uint32_t menus = g_pad_shifts ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
+    g_shift = ShiftInput(ShiftKeys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus});
+    g_watched = up | down | clutch | c.hands_off | gauge | menus;
 
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) {

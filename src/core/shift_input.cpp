@@ -11,7 +11,9 @@ ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const S
 
     const bool hands_off = keys_.hands_off != 0 && (buttons & keys_.hands_off) != 0;
 
-    if (!ctx.driving || hands_off) {
+    const bool in_menu = ctx.menu || (buttons & keys_.menus) != 0;
+
+    if (!ctx.driving || hands_off || in_menu) {
         for (std::size_t i = 0; i < 2; ++i) {
             state_[i] = {(buttons & masks[i]) ? Key::Passed : Key::Up, 0, 0};
         }
@@ -56,7 +58,7 @@ ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const S
     }
 
     // In manual, in a car, the clutch button is the clutch's alone, held or not.
-    const bool ours = keys_.clutch != 0 && ctx.manual && ctx.in_car && !hands_off;
+    const bool ours = keys_.clutch != 0 && ctx.manual && ctx.in_car && !hands_off && !in_menu;
     out.clutch = ours && (buttons & keys_.clutch) != 0;
     if (ours) out.buttons &= ~keys_.clutch;
 
@@ -67,7 +69,7 @@ ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const S
     hands_off_was_down_ = hands_off;
     const bool view_open = hands_off && now - hands_off_since_ >= kViewOpenMs;
     const bool gauge_down = keys_.gauge != 0 && (buttons & keys_.gauge) != 0;
-    out.gauge_prompt = (keys_.gauge != 0 || keys_.gauge_elsewhere) && view_open && ctx.in_car && ctx.gauge;
+    out.gauge_prompt = (keys_.gauge != 0 || keys_.gauge_elsewhere) && view_open && ctx.in_car && ctx.gauge && !ctx.menu;
     if (gauge_ours_) {
         gauge_ours_ = gauge_down;
     } else if (gauge_down && !gauge_was_down_ && out.gauge_prompt) {
