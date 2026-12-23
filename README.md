@@ -5,12 +5,8 @@
 > **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control)
 > with a more realistic brake and reverse gear, and adds a neutral gear. Added an ACC style guage. Should feel more like sim games gearbox style. clutch is off by default so you can still use LB while in the car.
 
-The original mod is on [MonolithBI's releases page](https://github.com/MonolithBI/Eq-Transmission-control/releases/latest).
 
 A drop-in manual gearbox for GTA VI
-
-
-Keybinds are in the .ini. Default is Forza Horizon style keybinds
 
 
 ## Requirements
@@ -32,27 +28,10 @@ Keybinds are in the .ini. Default is Forza Horizon style keybinds
 1. Download `ManualTransmission.asi` and `ManualTransmission.ini` from the
    [latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest).
 2. Drag both files into VISE's `plugins\` folder, next to your runner (for VODKA: the folder holding `vodka.exe`).
-3. Open `ManualTransmission.ini` and set any options you want (keys, buttons, kmh/mph, ...). Each one is explained there.
-4. Start the game, get in a car and press **=** (or **X + B** with `input = gamepad`) to switch to manual.
 
-On VODKA you can turn the plugin on and off in **Mods → VISE**.
 
-Settings are in `ManualTransmission.ini`; each one is explained there. With `log = true` the plugin writes the
-player's gearbox to `vise.log` twice a second, which helps with bug reports.
+Settings are in `ManualTransmission.ini`
 
-## Building
-
-Needs Windows, Visual Studio 2022 (C++ desktop workload) and CMake 3.24+. The VISE SDK and MinHook are downloaded
-at configure time.
-
-```powershell
-.\tools\doctor.ps1      # check tools, find runners and VISE
-.\tools\build.ps1       # configure, build, run the unit tests
-.\tools\deploy.ps1      # copy the plugin into your runner's VISE plugins folder
-.\tools\package.ps1     # build a release zip into dist\
-```
-
-`src/core/` is pure C++20 and unit tested (`tests/`, doctest); `src/plugin/` is the Windows and VISE glue.
 
 ## License and credits
 
