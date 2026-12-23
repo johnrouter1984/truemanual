@@ -2,11 +2,9 @@
 
 #include <windows.h>
 
-#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -80,35 +78,6 @@ float g_speed_shown = std::numeric_limits<float>::quiet_NaN();
 GaugeMotion g_motion;
 std::chrono::steady_clock::time_point g_last_frame{};
 
-// One line above the gauge: how to start the engine once the throttle did nothing, and, the
-// first few times, why a shift failed. Also with the gauge itself hidden.
-void draw_hint(const vise_draw_api_v1* d, float vw, float vh) {
-    const SharedState& s = shared();
-    const std::uint64_t now = now_ms();
-    if (s.vehicle() != InVehicle::Yes || !s.manual.load(kRelaxed) || s.screen_hidden.load(kRelaxed) || s.menu_open(now)) return;
-    std::string_view text;
-    if (s.engine_off.load(kRelaxed)) {
-        if (!recent(s.start_hint_ms.load(kRelaxed), now, 4000)) return;
-        text = clutch_in_use(config()) ? "Hold the clutch and press the throttle to start"
-                                       : "Shift down to 1st or N and press the throttle to start";
-    } else if (s.grinds.load(kRelaxed) <= 3 && recent(s.grind_ms.load(kRelaxed), now, 2500)) {
-        text = "Hold the clutch to shift";
-    } else {
-        return;
-    }
-    if (d->size < offsetof(vise_draw_api_v1, measure_text_px) + sizeof(void*) || !d->draw_text_px || !d->measure_text_px) return;
-    const GaugeBox box = gauge_box(vw, vh, g_live.size.load(), g_live.x.load(), g_live.y.load());
-    const float u = std::clamp(vh / 1080.0f, 0.6f, 3.0f);
-    const float px = 17.0f * u, pad = 12.0f * u, high = 32.0f * u;
-    float w = 0.0f, h = 0.0f;
-    d->measure_text_px(d->ctx, sv(text), px, VISE_TEXT_WEIGHT_BOLD, &w, &h);
-    const float x = std::clamp(box.left, 0.0f, std::max(0.0f, vw - w - 2.0f * pad));
-    const float y = std::max(0.0f, box.top - high - 8.0f * u);
-    d->draw_rect(d->ctx, x, y, w + 2.0f * pad, high, 0.05f, 0.05f, 0.07f, 0.80f, 6.0f * u);
-    d->draw_text_px(d->ctx, x + pad, y + (high - h) * 0.5f, sv(text), px, VISE_TEXT_WEIGHT_BOLD, 1.0f, 1.0f, 1.0f, 1.0f,
-                    VISE_TEXT_ALIGN_LEFT);
-}
-
 void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     if (d == nullptr || d->size < sizeof(vise_draw_api_v1) || d->draw_rect == nullptr || d->draw_line == nullptr ||
         d->draw_text == nullptr || d->measure_text == nullptr)
@@ -117,7 +86,6 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     if (!(vw > 0.0f && vh > 0.0f && std::isfinite(vw) && std::isfinite(vh))) return;
     g_view_w.store(vw);
     g_view_h.store(vh);
-    draw_hint(d, vw, vh);
 
     const auto now = std::chrono::steady_clock::now();
     const float dt = std::chrono::duration<float>(now - g_last_frame).count();
@@ -144,7 +112,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     const bool manual = s.input_ready.load(kRelaxed) && s.manual.load(kRelaxed);
     const GearColor color = !manual                    ? GearColor::Automatic
-                            : recent(s.grind_ms.load(kRelaxed), now_ms(), 400) ? GearColor::Failed
+                            : recent(s.grind_ms.load(kRelaxed), now_ms(), 550) ? GearColor::Failed
                             : s.clutch.load(kRelaxed) ? GearColor::Clutch
                                                       : GearColor::Manual;
     const std::string_view units = unit_of_speed == SpeedUnit::Mph ? "mph" : "km/h";

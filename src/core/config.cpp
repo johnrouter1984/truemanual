@@ -108,6 +108,10 @@ ConfigResult parse_config(std::string_view text) {
         }
         else if (key == "log") set_bool(r.config.log);
         else if (key == "engine_damage") set_bool(r.config.engine_damage);
+        else if (key == "grind_volume") {
+            if (auto f = parse_float(value); f && *f >= 0.0f && *f <= 100.0f) r.config.grind_volume = *f;
+            else bad();
+        }
         else if (key == "stall_engine") set_bool(r.config.stall_engine);
         else if (key == "idle_creep") set_bool(r.config.idle_creep);
         else if (key == "pause_menu") set_bool(r.config.pause_menu);

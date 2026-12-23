@@ -11,7 +11,8 @@ TEST_CASE("empty text gives the Manual-6 defaults") {
     CHECK_FALSE(r.config.start_manual);
     CHECK(r.config.shift_up == button::kX);
     CHECK(r.config.shift_down == button::kB);
-    CHECK_FALSE(r.config.use_clutch);  // this fork: no clutch unless asked for
+    CHECK(r.config.use_clutch);
+    CHECK(r.config.grind_volume == 70.0f);
     CHECK(r.config.clutch == button::kLB);  // kept for when it is turned on
     CHECK(r.config.hands_off == button::kDown);
     CHECK(r.config.over_rev_limit == doctest::Approx(1.15f));
@@ -165,22 +166,23 @@ TEST_CASE("neutral_gear: on by default, off on request") {
     CHECK_FALSE(parse_config("neutral_gear = off\n").config.neutral_gear);
 }
 
-TEST_CASE("use_clutch: off by default; on, the clutch button and key are LB and -") {
+TEST_CASE("use_clutch: on by default; the clutch button and key are LB and -") {
     const auto on = parse_config("use_clutch = true\n");
     CHECK(on.warnings.empty());
     CHECK(on.config.clutch == button::kLB);
     CHECK(on.config.keys.clutch != 0);
     CHECK(parse_config("use_clutch = true\nclutch = RB\n").config.clutch == button::kRB);
     // Off wins over a clutch button set: no clutch, and LB is free for hands_off.
-    const auto off = parse_config("clutch = RB\nhands_off = LB\n");
+    const auto off = parse_config("use_clutch = false\nclutch = RB\nhands_off = LB\n");
     CHECK(off.warnings.empty());
     CHECK(off.config.clutch == button::kRB);
-    CHECK(parse_config("clutch = LB\nhands_off = LB\n").config.clutch == 0u);
+    CHECK(parse_config("use_clutch = false\nclutch = LB\nhands_off = LB\n").config.clutch == 0u);
     CHECK(off.config.hands_off == button::kLB);
 }
 
 TEST_CASE("the clutch has to be worked only if there is a button or key for it") {
-    CHECK_FALSE(clutch_in_use(Config{}));
+    CHECK(clutch_in_use(Config{}));
+    CHECK_FALSE(clutch_in_use(parse_config("use_clutch = false\n").config));
     CHECK(clutch_in_use(parse_config("use_clutch = true\ninput = gamepad\n").config));
     CHECK(clutch_in_use(parse_config("use_clutch = true\ninput = auto\nclutch = off\n").config));
     CHECK_FALSE(clutch_in_use(parse_config("use_clutch = true\ninput = gamepad\nclutch = off\n").config));

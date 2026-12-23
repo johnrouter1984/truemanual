@@ -150,6 +150,7 @@ TEST_CASE("pause menu: a new button, and one in use swaps places") {
     CHECK_FALSE(st.notice.empty());
     // The clutch that isn't in use gives way without a word.
     st = waiting(PauseRow::PadUp);
+    st.values.use_clutch = false;
     st.bind_pad(button::kLB);
     CHECK(st.values.clutch == button::kX);
     CHECK(st.notice.empty());
@@ -209,7 +210,7 @@ TEST_CASE("pause menu: the two resets keep to their own tab") {
     Config c;
     c.shift_up = button::kB;
     c.shift_down = button::kX;
-    c.use_clutch = true;
+    c.use_clutch = false;
     c.keys.up = 'E';
     c.idle_creep = false;
     PauseMenuState st;
@@ -217,13 +218,13 @@ TEST_CASE("pause menu: the two resets keep to their own tab") {
     at(st, PauseRow::ResetDefaults);
     st.apply({PauseActionKind::Accept});
     CHECK(st.values.idle_creep);
-    CHECK(st.values.use_clutch);
+    CHECK_FALSE(st.values.use_clutch);
     CHECK(st.values.keys.up == 'E');
     st.open_with(c);
     at(st, PauseRow::ResetControls);
     st.apply({PauseActionKind::Accept});
     CHECK_FALSE(st.values.idle_creep);
-    CHECK_FALSE(st.values.use_clutch);
+    CHECK(st.values.use_clutch);
     CHECK(st.values.shift_up == button::kX);
     CHECK(st.values.keys.up == key::kLBracket);
 }

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/grind_sound.hpp"
 #include "core/pad.hpp"
 #include "core/pad_source.hpp"
 #include "core/realism.hpp"
@@ -192,5 +193,21 @@ TEST_CASE("GameInput's buttons map both ways") {
         const std::uint32_t bit = 1u << i;
         CHECK(gameinput_to_pad_buttons(bit) != 0);
         CHECK(pad_to_gameinput_buttons(gameinput_to_pad_buttons(bit)) == bit);
+    }
+}
+
+TEST_CASE("the grinding noise: a whole .wav, as loud as asked, silent at the end") {
+    for (const float revs : {0.0f, 0.5f, 1.0f, -1.0f}) {
+        const auto w = grind_wav(0.5f, revs);
+        REQUIRE(w.size() > kWavHeader);
+        const auto word = [&](std::size_t at) { return static_cast<std::uint32_t>(w[at] | w[at + 1] << 8 | w[at + 2] << 16 | w[at + 3] << 24); };
+        CHECK(word(4) == w.size() - 8);
+        CHECK(word(40) == w.size() - kWavHeader);
+        const auto sample = [&](std::size_t at) { return static_cast<std::int16_t>(w[at] | w[at + 1] << 8); };
+        int loudest = 0;
+        for (std::size_t at = kWavHeader; at < w.size(); at += 2) loudest = std::max(loudest, std::abs(static_cast<int>(sample(at))));
+        CHECK(loudest > 15000);
+        CHECK(loudest < 16384);
+        CHECK(std::abs(static_cast<int>(sample(w.size() - 2))) < 30);
     }
 }

@@ -101,6 +101,7 @@ if(WIN32)
         src/plugin/game_prompt.cpp
         src/plugin/gauge_draw.cpp
         src/plugin/gearbox_hook.cpp
+        src/plugin/grind_sound.cpp
         src/plugin/hud.cpp
         src/plugin/input_gameinput.cpp
         src/plugin/input_keyboard.cpp
@@ -114,7 +115,7 @@ if(WIN32)
         src/plugin/update_check.cpp
         src/plugin/vehicle_probe.cpp)
     target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings
-        winhttp bcrypt setupapi hid)
+        winhttp bcrypt setupapi hid winmm)
     target_compile_definitions(ManualTransmission PRIVATE
         MT_VERSION="${MT_VERSION}"
         WIN32_LEAN_AND_MEAN NOMINMAX)

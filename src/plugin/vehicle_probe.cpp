@@ -8,6 +8,7 @@
 #include "core/cold_start.hpp"
 #include "core/game_facts.hpp"
 #include "core/realism.hpp"
+#include "plugin/grind_sound.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
@@ -239,6 +240,23 @@ void wear_engine(const Handle& car, bool driving, float dt) {
     g_wear = 0.0f;
 }
 
+// A shift that failed for want of the clutch: heard, and felt in the pad.
+void grind() {
+    static std::uint32_t last = 0;
+    SharedState& s = shared();
+    const std::uint32_t count = s.grinds.load(std::memory_order_relaxed);
+    if (count == last) return;
+    last = count;
+    const float top = s.top_rpm.load();
+    play_grind(config().grind_volume / 100.0f, top > 0.0f ? s.rpm.load() / top : 0.0f);
+    vise_native_ctx_v1 c{};
+    c.arg_count = 3;
+    c.args[0] = 0;
+    c.args[1] = 380;
+    c.args[2] = 220;
+    call(native::kSetControlShake, c);
+}
+
 void set_engine(const Handle& car, bool on, bool instantly, bool no_auto_start) {
     vise_native_ctx_v1 c{};
     c.arg_count = 5;
@@ -285,7 +303,6 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
         if (g_dead_car == car && own_clutch) {
             g_stall.stop();
             dead = true;
-            s.start_hint_ms.store(now_ms(), std::memory_order_relaxed);
         }
         g_dead_car = {};
     }
@@ -305,7 +322,6 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     const EngineCmd cmd = g_stall.update(in, dt);
     s.stalled.store(g_stall.stalled() && !dead, std::memory_order_relaxed);
     s.engine_off.store(g_stall.stalled(), std::memory_order_relaxed);
-    if (cmd == EngineCmd::KeepOff && was && in.rt > 0.15f) s.start_hint_ms.store(now_ms(), std::memory_order_relaxed);
     if (cmd == EngineCmd::None) return;
     g_stalled_car = car;
     set_engine(car, cmd == EngineCmd::Restart, cmd == EngineCmd::KeepOff, cmd == EngineCmd::KeepOff);
@@ -448,6 +464,7 @@ InVehicle probe(float dt, bool& held) {
         // The gearbox's own word, not driving(): that also holds while stalled.
         const bool live = manual && s.player.load(std::memory_order_relaxed) != 0 &&
                           recent(s.player_seen_ms.load(std::memory_order_relaxed), now_ms(), kPlayerFreshMs);
+        grind();
         wear_engine(car, live, dt);
         stall_engine(car, manual, live, dt);
     }
@@ -508,6 +525,7 @@ void vehicle_probe_install(const vise_host_api_v1* host) {
 }
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
+    stop_grind();
     g_stall.reset();
     g_dead_car = {};
     g_cold.away();

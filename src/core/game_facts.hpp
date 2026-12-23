@@ -86,6 +86,8 @@ inline constexpr std::uint64_t kGetInteriorFromEntity = 0xA89B909E4BE89767ull;
 // GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV: dict key u64, texture hash u32, centre x, centre y, w, h (screen
 // shares), heading (rad), r, g, b, a (0..255 ints), u1, v1, u2, v2 -> nothing (VISE's UI kit).
 inline constexpr std::uint64_t kDrawScriptSpriteWithUv = 0x9F47B86CD5A28148ull;
+// PAD::SET_CONTROL_SHAKE (i32 0 = the player's pad, i32 ms, i32 strength 0..255) -> nothing (VISE's phone uses it)
+inline constexpr std::uint64_t kSetControlShake = 0xECA72F2AB74C7793ull;
 inline constexpr std::uint64_t kGetFrameCount = 0x030EFF3E882056A7ull;  // MISC::GET_FRAME_COUNT () -> int
 }  // namespace native
 
