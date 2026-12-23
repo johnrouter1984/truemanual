@@ -172,25 +172,29 @@ TEST_CASE("a shop is told by the game taking the car, never while driving") {
     ShopWatch w;
     std::uint64_t now = 1000;
     // Ticks every 16 ms for `ms`: how many of them were in a shop.
-    const auto run = [&](bool control_off, bool camera, float speed, float rt, int ms) {
+    const auto run = [&](bool control_off, bool talking, float speed, float rt, int ms) {
         int in = 0;
-        for (int t = 0; t < ms; t += 16, now += 16) in += w.in_shop(control_off, camera, speed, rt, now);
+        for (int t = 0; t < ms; t += 16, now += 16) in += w.in_shop(control_off, talking, speed, rt, now);
         return in;
     };
-    CHECK(run(true, true, 0.0f, 0.0f, 5000) == 0);  // not driven yet: the signs mean nothing
+    CHECK(run(true, false, 0.0f, 0.0f, 5000) == 0);  // not driven yet: the sign means nothing
     CHECK(run(false, false, 20.0f, 1.0f, 4000) == 0);
     CHECK(run(false, false, 0.0f, 0.0f, 5000) == 0);  // a red light
-    CHECK(run(true, false, 0.0f, 0.0f, 900) == 0);    // a moment
+    CHECK(run(false, true, 0.0f, 0.0f, 5000) == 0);   // a passenger talking
+    CHECK(run(true, true, 0.0f, 0.0f, 5000) == 0);
+    CHECK(run(false, false, 0.0f, 0.0f, 100) == 0);
+    CHECK(run(true, false, 0.0f, 0.0f, 900) == 0);  // a moment
     CHECK(run(false, false, 0.0f, 0.0f, 100) == 0);
     CHECK(run(true, false, 3.0f, 0.0f, 5000) == 0);  // rolling
     CHECK(run(true, false, 0.0f, 1.0f, 5000) == 0);  // pulling away
     CHECK(run(true, false, 0.0f, 0.0f, 2000) > 50);
     CHECK(run(true, false, 0.0f, 1.0f, 160) == 10);  // RT in its menu
     CHECK(run(false, false, 0.0f, 0.0f, 160) == 0);
-    // A sign that is on while driving is not believed; the other one still is.
-    CHECK(run(false, true, 20.0f, 1.0f, 5000) == 0);
-    CHECK(run(false, true, 0.0f, 0.0f, 5000) == 0);
-    CHECK(run(true, true, 0.0f, 0.0f, 2000) > 50);
+    // Once it is on while driving, it is not believed until it has stayed off again.
+    CHECK(run(true, false, 20.0f, 1.0f, 1000) == 0);
+    CHECK(run(true, false, 0.0f, 0.0f, 5000) == 0);
+    CHECK(run(false, false, 20.0f, 1.0f, 4000) == 0);
+    CHECK(run(true, false, 0.0f, 0.0f, 2000) > 50);
 }
 
 TEST_CASE("the phone stays in use inside an app, until it is put away") {

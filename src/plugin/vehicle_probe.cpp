@@ -187,14 +187,17 @@ bool in_shop() {
                        ask_flag(native::kIsCinematicCamRendering, cinematic) &&
                        ask_flag(native::kIsCinematicIdleCamRendering, idle);
     const bool game_camera = known && !driving && !cinematic && !idle;
-    static bool last_off = false, last_camera = false;
-    if (config().log && (control_off != last_off || game_camera != last_camera))
-        MT_INFO("controls taken by the game: %s, the game's own camera: %s, at %.1f m/s", control_off ? "yes" : "no",
-                game_camera ? "yes" : "no", static_cast<double>(shared().road_speed.load()));
+    bool talking = false;
+    if (!ask_flag(native::kIsAnyConversationOngoing, talking)) talking = false;
+    static bool last_off = false, last_camera = false, last_talking = false;
+    if (config().log && (control_off != last_off || game_camera != last_camera || talking != last_talking))
+        MT_INFO("controls taken by the game: %s, the game's own camera: %s, talking: %s, at %.1f m/s", control_off ? "yes" : "no",
+                game_camera ? "yes" : "no", talking ? "yes" : "no", static_cast<double>(shared().road_speed.load()));
     last_off = control_off;
     last_camera = game_camera;
+    last_talking = talking;
     static ShopWatch watch;
-    const bool shop = watch.in_shop(control_off, game_camera, shared().road_speed.load(), shared().rt.load(), now_ms());
+    const bool shop = watch.in_shop(control_off, talking, shared().road_speed.load(), shared().rt.load(), now_ms());
     static bool last_shop = false;
     if (config().log && shop != last_shop) MT_INFO("in a shop: %s", shop ? "yes" : "no");
     last_shop = shop;
@@ -214,7 +217,12 @@ bool screen_hidden() {
         MT_WARN("vehicle probe: %s failed; the gauge may show over it",
                 !l ? "GET_IS_LOADING_SCREEN_ACTIVE" : !f ? "IS_SCREEN_FADED_OUT" : "_IS_CUTSCENE_PLAYING");
     }
-    return (l && loading) || (f && faded) || (s && cutscene);
+    static int last = 0;
+    const int which = (l && loading ? 1 : 0) | (f && faded ? 2 : 0) | (s && cutscene ? 4 : 0);
+    if (config().log && which != last)
+        MT_INFO("loading screen: %d, faded out: %d, cutscene: %d", which & 1, which >> 1 & 1, which >> 2 & 1);
+    last = which;
+    return which != 0;
 }
 
 InVehicle probe(float dt, bool& held) {

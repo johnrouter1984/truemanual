@@ -70,6 +70,8 @@ inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull
 // For shops (ShopWatch); what they answer in one is not verified yet.
 inline constexpr std::uint64_t kPlayerId = 0xBE0F39BFDF49C015ull;           // () -> player
 inline constexpr std::uint64_t kIsPlayerControlOn = 0xBF3072E0CFFAE89Eull;  // (i32 player) -> bool
+// AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_ONGOING () -> bool
+inline constexpr std::uint64_t kIsAnyConversationOngoing = 0xF9B42C6F01A39E88ull;
 inline constexpr std::uint64_t kIsGameplayCamRendering = 0xB7CB1BED799F158Eull;       // () -> bool
 inline constexpr std::uint64_t kIsCinematicCamRendering = 0xCE552407408387F8ull;      // () -> bool
 inline constexpr std::uint64_t kIsCinematicIdleCamRendering = 0x7A1B32DF74B52D9Aull;  // () -> bool

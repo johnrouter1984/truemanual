@@ -65,16 +65,16 @@ private:
 };
 
 // Whether the player is in a shop with the car (mod shop, Pay 'n' Spray): the game took the
-// controls, or shows its own camera, with the car standing for a second and RT let go. It
-// lasts until the signs go or the car moves. One thread.
+// controls, with the car standing for a second, RT let go and nobody talking. Its own
+// camera alone is no sign: a passenger's scene has one too, and the player drives on in it.
+// It lasts until the sign goes, someone talks or the car moves. One thread.
 class ShopWatch {
 public:
-    bool in_shop(bool control_off, bool game_camera, float speed, float rt, std::uint64_t now) {
+    bool in_shop(bool control_off, bool talking, float speed, float rt, std::uint64_t now) {
         const std::uint64_t ms = now > last_ && now - last_ < 100 ? now - last_ : 0;
         last_ = now;
         const bool driving = speed > 5.0f;
-        const bool a = control_.update(control_off, driving, ms), b = camera_.update(game_camera, driving, ms);
-        if (!(a || b) || !(speed < 0.5f) || (!in_ && rt > kThrottlePressed)) {
+        if (!control_.update(control_off, driving, ms) || talking || !(speed < 0.5f) || (!in_ && rt > kThrottlePressed)) {
             in_ = false;
             since_ = now;
         } else if (now - since_ >= 1000) {
@@ -84,7 +84,7 @@ public:
     }
 
 private:
-    ShopSign control_, camera_;
+    ShopSign control_;
     bool in_ = false;
     std::uint64_t since_ = 0, last_ = 0;
 };
