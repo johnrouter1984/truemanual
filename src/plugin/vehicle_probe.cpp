@@ -175,36 +175,48 @@ bool ask_flag(std::uint64_t hash, bool& out) {
     return true;
 }
 
+// What hides the gauge is logged when it changes even without `log`, up to a limit.
+bool may_log() {
+    static int left = 400;
+    return config().log || (left > 0 && left-- > 0);
+}
+
 // Whether the player is in a shop with the car (ShopWatch). A call that fails counts as no.
-bool in_shop() {
-    vise_native_ctx_v1 id{}, c{};
-    bool control_off = false;
+ShopWatch::Answer in_shop() {
+    ShopWatch::Signs g;
+    vise_native_ctx_v1 id{}, c{}, t{}, ped{}, in{};
     if (call(native::kPlayerId, id) && id.return_count >= 1) {
         c.arg_count = 1;
         c.args[0] = static_cast<std::uint32_t>(id.returns[0]);
-        control_off = call(native::kIsPlayerControlOn, c) && c.return_count >= 1 && (c.returns[0] & 0xFF) == 0;
+        g.control_off = call(native::kIsPlayerControlOn, c) && c.return_count >= 1 && (c.returns[0] & 0xFF) == 0;
     }
     bool driving = false, cinematic = false, idle = false;
-    const bool known = ask_flag(native::kIsGameplayCamRendering, driving) &&
-                       ask_flag(native::kIsCinematicCamRendering, cinematic) &&
-                       ask_flag(native::kIsCinematicIdleCamRendering, idle);
-    const bool game_camera = known && !driving && !cinematic && !idle;
-    vise_native_ctx_v1 t{};
+    g.game_camera = ask_flag(native::kIsGameplayCamRendering, driving) &&
+                    ask_flag(native::kIsCinematicCamRendering, cinematic) &&
+                    ask_flag(native::kIsCinematicIdleCamRendering, idle) && !driving && !cinematic && !idle;
     t.arg_count = 1;  // false: any script's
-    const bool talking = call(native::kIsAnyConversationOngoing, t) && t.return_count >= 1 && (t.returns[0] & 0xFF) != 0;
-    static bool last_off = false, last_camera = false, last_talking = false;
-    if (config().log && (control_off != last_off || game_camera != last_camera || talking != last_talking))
-        MT_INFO("controls taken by the game: %s, the game's own camera: %s, talking: %s, at %.1f m/s", control_off ? "yes" : "no",
-                game_camera ? "yes" : "no", talking ? "yes" : "no", static_cast<double>(shared().road_speed.load()));
-    last_off = control_off;
-    last_camera = game_camera;
-    last_talking = talking;
+    g.talking = call(native::kIsAnyConversationOngoing, t) && t.return_count >= 1 && (t.returns[0] & 0xFF) != 0;
+    if (call(native::kPlayerPedId, ped) && ped.return_count >= 2 && (ped.returns[0] != 0 || ped.returns[1] != 0)) {
+        in.arg_count = 2;
+        in.args[0] = ped.returns[0];
+        in.args[1] = ped.returns[1];
+        const bool asked = call(native::kGetInteriorFromEntity, in) && in.return_count >= 1;
+        const auto interior = static_cast<std::int32_t>(static_cast<std::uint32_t>(in.returns[0]));
+        g.indoors = asked && interior != 0 && interior != -1;
+    }
     static ShopWatch watch;
-    const bool shop = watch.in_shop(control_off, talking, shared().road_speed.load(), shared().rt.load(), now_ms());
-    static bool last_shop = false;
-    if (config().log && shop != last_shop) MT_INFO("in a shop: %s", shop ? "yes" : "no");
-    last_shop = shop;
-    return shop;
+    static ShopWatch::Signs last{};
+    static ShopWatch::Answer last_answer{};
+    const float speed = shared().road_speed.load();
+    const ShopWatch::Answer a = watch.update(g, speed, shared().rt.load(), now_ms());
+    if (g_last == InVehicle::Yes && (!(g == last) || !(a == last_answer))) {
+        last = g;
+        last_answer = a;
+        if (may_log())
+            MT_INFO("shop: controls taken %d, own camera %d, talking %d, indoors %d, %.1f m/s -> hide gauge %d, its buttons %d",
+                    g.control_off, g.game_camera, g.talking, g.indoors, static_cast<double>(speed), a.hide, a.menu);
+    }
+    return a;
 }
 
 // Whether the game shows a loading screen, plays a cutscene or has faded the screen
@@ -222,7 +234,7 @@ bool screen_hidden() {
     }
     static int last = 0;
     const int which = (l && loading ? 1 : 0) | (f && faded ? 2 : 0) | (s && cutscene ? 4 : 0);
-    if (config().log && which != last)
+    if (which != last && may_log())
         MT_INFO("loading screen: %d, faded out: %d, cutscene: %d", which & 1, which >> 1 & 1, which >> 2 & 1);
     last = which;
     return which != 0;
@@ -272,13 +284,13 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         g_natives_live = true;
         MT_INFO("vehicle probe: natives live");
     }
-    const bool shop = in_shop();
-    shared().shop_ms.store(shop ? now_ms() : 0, std::memory_order_relaxed);
+    const ShopWatch::Answer shop = in_shop();
+    shared().shop_ms.store(shop.menu ? now_ms() : 0, std::memory_order_relaxed);
     // Not for a moment's answer: real ones last.
-    const bool hidden = g_hidden.update(screen_hidden(), now_ms(), 200) || shop;
+    const bool hidden = g_hidden.update(screen_hidden(), now_ms(), 200) || shop.hide;
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
-        if (config().log) MT_INFO("screen hidden (loading, cutscene, shop or faded out): %s", hidden ? "yes" : "no");
+        if (may_log()) MT_INFO("screen hidden (loading, cutscene, shop or faded out): %s", hidden ? "yes" : "no");
         g_last_hidden = hidden;
     }
     bool held = false;

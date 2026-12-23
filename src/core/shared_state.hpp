@@ -92,17 +92,12 @@ private:
     std::uint64_t off_ms_ = 0;
 };
 
-// Whether the player is in a shop with the car (mod shop, Pay 'n' Spray): the game took the
-// controls, with the car standing for a second, RT let go and nobody talking. Its own
-// camera alone is no sign: a passenger's scene has one too, and the player drives on in it.
-// It lasts until the sign goes, someone talks or the car moves. One thread.
-class ShopWatch {
+// Something that is so with the car parked: standing for a second with RT let go. It lasts
+// until it is no longer so or the car moves. One thread.
+class Parked {
 public:
-    bool in_shop(bool control_off, bool talking, float speed, float rt, std::uint64_t now) {
-        const std::uint64_t ms = now > last_ && now - last_ < 100 ? now - last_ : 0;
-        last_ = now;
-        const bool driving = speed > 5.0f;
-        if (!control_.update(control_off, driving, ms) || talking || !(speed < 0.5f) || (!in_ && rt > kThrottlePressed)) {
+    bool update(bool on, float speed, float rt, std::uint64_t now) {
+        if (!on || !(speed < 0.5f) || (!in_ && rt > kThrottlePressed)) {
             in_ = false;
             since_ = now;
         } else if (now - since_ >= 1000) {
@@ -112,9 +107,46 @@ public:
     }
 
 private:
-    ShopSign control_;
     bool in_ = false;
-    std::uint64_t since_ = 0, last_ = 0;
+    std::uint64_t since_ = 0;
+};
+
+// Whether the player is in a shop with the car (mod shop, Pay 'n' Spray).
+// `menu`: surely, so the shift buttons are the shop's: parked while the game has taken the
+// controls and nobody talks, or shows its own camera inside a building. Its own camera alone
+// is no sign: a passenger's scene has one too, and the player drives on in it.
+// `hide`: no gauge: that, or just parked inside a building. One thread.
+class ShopWatch {
+public:
+    struct Signs {
+        bool control_off = false, game_camera = false, talking = false, indoors = false;
+        bool operator==(const Signs&) const = default;
+    };
+    struct Answer {
+        bool menu = false, hide = false;
+        bool operator==(const Answer&) const = default;
+    };
+
+    Answer update(const Signs& g, float speed, float rt, std::uint64_t now) {
+        const std::uint64_t ms = now > last_ && now - last_ < 100 ? now - last_ : 0;
+        last_ = now;
+        const bool driving = speed > 5.0f;
+        const bool taken = control_.update(g.control_off, driving, ms) && !g.talking;
+        const bool camera = camera_.update(g.game_camera, driving, ms);
+        // Believed once it has said outdoors: else it may just always be on.
+        if (driving && !g.indoors) outdoors_ = true;
+        const bool indoors = g.indoors && outdoors_;
+        const bool a = parked_taken_.update(taken, speed, rt, now);
+        const bool b = parked_camera_.update(camera && indoors, speed, rt, now);
+        const bool c = parked_indoors_.update(indoors, speed, rt, now);
+        return {a || b, a || b || c};
+    }
+
+private:
+    ShopSign control_, camera_;
+    Parked parked_taken_, parked_camera_, parked_indoors_;
+    bool outdoors_ = false;
+    std::uint64_t last_ = 0;
 };
 
 // Whether the player sits in a car, for the clutch button: the game's word

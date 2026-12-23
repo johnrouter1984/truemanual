@@ -171,30 +171,40 @@ TEST_CASE("getting in or out, the game gets no LT until the seat is taken") {
 TEST_CASE("a shop is told by the game taking the car, never while driving") {
     ShopWatch w;
     std::uint64_t now = 1000;
-    // Ticks every 16 ms for `ms`: how many of them were in a shop.
-    const auto run = [&](bool control_off, bool talking, float speed, float rt, int ms) {
-        int in = 0;
-        for (int t = 0; t < ms; t += 16, now += 16) in += w.in_shop(control_off, talking, speed, rt, now);
-        return in;
+    using Signs = ShopWatch::Signs;
+    using Answer = ShopWatch::Answer;
+    const Signs none{}, taken{true}, camera{false, true}, talk{true, true, true}, indoors{false, false, false, true},
+        spray{false, true, false, true};
+    const Answer no{}, hide{false, true}, shop{true, true};
+    // Ticks every 16 ms for `ms`; the last answer.
+    const auto run = [&](const Signs& g, float speed, float rt, int ms) {
+        Answer a;
+        for (int t = 0; t < ms; t += 16, now += 16) a = w.update(g, speed, rt, now);
+        return a;
     };
-    CHECK(run(true, false, 0.0f, 0.0f, 5000) == 0);  // not driven yet: the sign means nothing
-    CHECK(run(false, false, 20.0f, 1.0f, 4000) == 0);
-    CHECK(run(false, false, 0.0f, 0.0f, 5000) == 0);  // a red light
-    CHECK(run(false, true, 0.0f, 0.0f, 5000) == 0);   // a passenger talking
-    CHECK(run(true, true, 0.0f, 0.0f, 5000) == 0);
-    CHECK(run(false, false, 0.0f, 0.0f, 100) == 0);
-    CHECK(run(true, false, 0.0f, 0.0f, 900) == 0);  // a moment
-    CHECK(run(false, false, 0.0f, 0.0f, 100) == 0);
-    CHECK(run(true, false, 3.0f, 0.0f, 5000) == 0);  // rolling
-    CHECK(run(true, false, 0.0f, 1.0f, 5000) == 0);  // pulling away
-    CHECK(run(true, false, 0.0f, 0.0f, 2000) > 50);
-    CHECK(run(true, false, 0.0f, 1.0f, 160) == 10);  // RT in its menu
-    CHECK(run(false, false, 0.0f, 0.0f, 160) == 0);
-    // Once it is on while driving, it is not believed until it has stayed off again.
-    CHECK(run(true, false, 20.0f, 1.0f, 1000) == 0);
-    CHECK(run(true, false, 0.0f, 0.0f, 5000) == 0);
-    CHECK(run(false, false, 20.0f, 1.0f, 4000) == 0);
-    CHECK(run(true, false, 0.0f, 0.0f, 2000) > 50);
+    CHECK(run(taken, 0.0f, 0.0f, 5000) == no);  // not driven yet: the signs mean nothing
+    CHECK(run(spray, 0.0f, 0.0f, 5000) == no);
+    CHECK(run(none, 20.0f, 1.0f, 4000) == no);
+    CHECK(run(none, 0.0f, 0.0f, 5000) == no);    // a red light
+    CHECK(run(camera, 0.0f, 0.0f, 5000) == no);  // a passenger's scene
+    CHECK(run(talk, 0.0f, 0.0f, 5000) == no);
+    CHECK(run(taken, 0.0f, 0.0f, 900) == no);  // a moment
+    CHECK(run(none, 0.0f, 0.0f, 100) == no);
+    CHECK(run(taken, 3.0f, 0.0f, 5000) == no);  // rolling
+    CHECK(run(taken, 0.0f, 1.0f, 5000) == no);  // pulling away
+    CHECK(run(taken, 0.0f, 0.0f, 2000) == shop);
+    CHECK(run(taken, 0.0f, 1.0f, 160) == shop);  // RT in its menu
+    CHECK(run(none, 0.0f, 0.0f, 160) == no);
+    // Inside a building: driving shows the gauge, parked hides it, shifting stays.
+    CHECK(run(indoors, 8.0f, 0.5f, 5000) == no);
+    CHECK(run(indoors, 0.0f, 0.0f, 2000) == hide);
+    CHECK(run(indoors, 2.0f, 0.5f, 100) == no);
+    CHECK(run(spray, 0.0f, 0.0f, 2000) == shop);
+    // A sign that is on while driving is not believed until it has stayed off again.
+    CHECK(run(taken, 20.0f, 1.0f, 1000) == no);
+    CHECK(run(taken, 0.0f, 0.0f, 5000) == no);
+    CHECK(run(none, 20.0f, 1.0f, 4000) == no);
+    CHECK(run(taken, 0.0f, 0.0f, 2000) == shop);
 }
 
 TEST_CASE("the phone stays in use inside an app, until it is put away") {

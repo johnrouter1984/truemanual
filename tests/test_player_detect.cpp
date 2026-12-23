@@ -149,7 +149,12 @@ TEST_CASE("once surely the player's, the car isn't lost when the game cuts its t
     // Wrong for good: another car is the player's after all.
     run(7, 0.0f, 1.0f, 700);
     CHECK_FALSE(d.sure());
-    CHECK(d.player() == 0);
+    CHECK(d.player() == 7);  // the only one there is
+    for (int i = 0; i < 60; ++i, now += 8) {
+        d.observe(7, 0.0f, 1.0f, false, now);
+        d.observe(8, 1.0f, 1.0f, false, now);
+    }
+    CHECK(d.player() == 8);
 }
 
 TEST_CASE("another seat, or none, and the car has to show itself again") {
@@ -167,6 +172,28 @@ TEST_CASE("another seat, or none, and the car has to show itself again") {
     CHECK(d.sure());
     d.seat(true, 2);
     CHECK_FALSE(d.sure());
-    CHECK(run(7, 0.0f, 0.5f, 60) == 0);
+    CHECK(run(7, 0.0f, 0.5f, 60) == 7);  // kept while there is no other
     CHECK(run(8, 0.5f, 0.5f, 60) == 8);
+}
+
+TEST_CASE("the trigger only ever floored or let go: sure too, and never lost") {
+    PlayerDetect d;
+    std::uint64_t now = 1000;
+    d.seat(true, 1);
+    const auto run = [&](float throttle, float rt, int steps) {
+        bool all = true;
+        for (int i = 0; i < steps; ++i, now += 8) {
+            all = d.observe(7, throttle, rt, false, now) && all;
+            d.observe(9, 0.0f, rt, false, now);  // a parked car
+        }
+        return all;
+    };
+    run(0.0f, 0.0f, 100);
+    run(1.0f, 1.0f, 100);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(run(0.6f, 1.0f, 60));  // the throttle lags or is cut
+        CHECK(run(1.0f, 1.0f, 60));
+        CHECK(run(0.0f, 0.0f, 60));
+    }
+    CHECK(d.sure());
 }

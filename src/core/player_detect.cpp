@@ -6,7 +6,7 @@
 namespace mt {
 
 void PlayerDetect::seat(bool seated, std::uint32_t seat) {
-    if (seated != seated_ || seat != seat_) sure_ = 0;
+    if (seated != seated_ || seat != seat_) unsure();
     seated_ = seated;
     seat_ = seat;
 }
@@ -20,7 +20,7 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
         if (c.gearbox != 0 && c.gearbox == player_) player_kept = true;
     }
     if (!player_kept) player_ = 0;
-    if (player_ == 0) sure_ = 0;
+    if (player_ == 0) unsure();
 
     int gain;
     if (rt > 0.05f && rt < 0.95f) {
@@ -38,9 +38,16 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
     if (gearbox == player_ && seated_) {
         if (gain >= 0) agreed_ = now;
         if (gain == 3) sure_ = std::min(sure_ + 1, kSure);
-        else if (gain < 0 && !sure()) sure_ -= std::min(sure_, 2u);
+        if (gain > 0) {
+            std::uint32_t& n = rt > 0.05f ? pressed_ : released_;
+            n = std::min(n + 1, kSure);
+        } else if (gain < 0 && !sure()) {
+            sure_ -= std::min(sure_, 2u);
+            pressed_ -= std::min(pressed_, 1u);
+            released_ -= std::min(released_, 1u);
+        }
         if (sure()) {
-            if (now > agreed_ && now - agreed_ >= kUnsureMs) sure_ = 0;
+            if (now > agreed_ && now - agreed_ >= kUnsureMs) unsure();
             else if (gain < 0) gain = 0;
         }
     }
@@ -74,15 +81,20 @@ bool PlayerDetect::observe(std::uint64_t gearbox, float throttle, float rt, bool
         c->score = c->score > cost ? c->score - cost : 0;
     }
     const std::uint32_t score = c->score;
-    if (player_ == gearbox && score < kNeeded / 2) player_ = 0;
-    if (player_ == 0 && score >= kNeeded) {
+    if (player_ == gearbox && score < kNeeded / 2 && !seated_) player_ = 0;
+    // At the wheel, a doubted car is kept until another one shows itself.
+    bool doubted = false;
+    if (seated_ && player_ != 0 && player_ != gearbox && !sure() && rt > 0.05f && gain > 0) {
+        for (const auto& k : candidates_) doubted = doubted || (k.gearbox == player_ && k.score < kNeeded / 2);
+    }
+    if ((player_ == 0 || doubted) && score >= kNeeded) {
         std::uint32_t best = 0;
         for (const auto& k : candidates_) {
             if (k.gearbox != 0) best = std::max(best, k.score);
         }
         if (score >= best) {
             player_ = gearbox;
-            sure_ = 0;
+            unsure();
             agreed_ = now;
         }
     }

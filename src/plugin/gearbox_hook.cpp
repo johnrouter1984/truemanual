@@ -331,7 +331,8 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     const bool driving = s.driving(now_ms());
     if (driving != g_seen.driving) {
         g_seen.driving = driving;
-        if (log)
+        static int left = 200;  // without `log` too, up to a limit: it hides the gauge
+        if (log || (left > 0 && left-- > 0))
             MT_INFO("driving: %s (seated %d, gearbox %llx, last updated %lld ms ago)", driving ? "yes" : "no",
                     static_cast<int>(s.vehicle()), static_cast<unsigned long long>(s.player.load(kRelaxed)),
                     static_cast<long long>(now_ms()) - static_cast<long long>(s.player_seen_ms.load(kRelaxed)));

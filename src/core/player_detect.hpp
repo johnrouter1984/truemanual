@@ -37,9 +37,12 @@ public:
     // stays so until the seat changes, however the game cuts the throttle (traction,
     // damage, a scene): only disagreeing for kUnsureMs without a break ends it.
     void seat(bool seated, std::uint32_t seat);
-    static constexpr std::uint32_t kSure = 40;       // partly pressed triggers followed
+    // Long enough: this many updates with the trigger partly pressed, or as many each with it
+    // pressed and let go (a parked car never does the first, a car on the gas the second).
+    // Until then the car is given up only for another that follows the pressed trigger.
+    static constexpr std::uint32_t kSure = 40;
     static constexpr std::uint64_t kUnsureMs = 5000;
-    bool sure() const { return seated_ && sure_ >= kSure; }
+    bool sure() const { return seated_ && (sure_ >= kSure || (pressed_ >= kSure && released_ >= kSure)); }
 
     // No evidence either way: `gearbox` was updated at `now` (so it isn't forgotten)
     // and keeps its score and place. Whether it is the player's.
@@ -57,7 +60,10 @@ private:
     std::uint64_t player_ = 0;
     bool seated_ = false;
     std::uint32_t seat_ = 0;
-    std::uint32_t sure_ = 0;       // for player_, in this seat
+    std::uint32_t sure_ = 0;       // for player_, in this seat: followed partly pressed,
+    std::uint32_t pressed_ = 0;    // pressed at all
+    std::uint32_t released_ = 0;   // and let go
+    void unsure() { sure_ = pressed_ = released_ = 0; }
     std::uint64_t agreed_ = 0;     // when player_ last did not disagree
 };
 
