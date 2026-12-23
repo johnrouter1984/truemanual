@@ -70,6 +70,10 @@ inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull
 // For shops (ShopWatch); what they answer in one is not verified yet.
 inline constexpr std::uint64_t kPlayerId = 0xBE0F39BFDF49C015ull;           // () -> player
 inline constexpr std::uint64_t kIsPlayerControlOn = 0xBF3072E0CFFAE89Eull;  // (i32 player) -> bool
+// Named VEHICLE::GET_VEHICLE_ENVEFF_SCALE, but it returns the engine's rpm, -1 for none
+// (VISE docs/re-deep/vehicle-paints-cosmetics; its menu shows it). (vehicle) -> f32
+inline constexpr std::uint64_t kGetVehicleEngineRpm = 0xC69FD0AC27EBDCDCull;
+inline constexpr std::uint64_t kIsPedGettingIntoAVehicle = 0xA8DDB87144F9D4D4ull;  // (ped) -> bool
 // INTERIOR::GET_INTERIOR_FROM_ENTITY (entity) -> i32, 0 = outdoors
 inline constexpr std::uint64_t kGetInteriorFromEntity = 0xA89B909E4BE89767ull;
 // AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_ONGOING (bool this script's only) -> bool

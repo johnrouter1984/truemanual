@@ -16,6 +16,7 @@
 #include "core/gear_logic.hpp"
 #include "core/hud.hpp"
 #include "core/player_detect.hpp"
+#include "core/rpm_match.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
 
@@ -43,6 +44,11 @@ constexpr std::int32_t kMaxGears = 16;  // ratio table entries we read at most
 // just compares against the player found so far.
 PlayerDetect g_detect;
 std::atomic_flag g_detect_busy = ATOMIC_FLAG_INIT;
+
+// The same by the engine speed the game gives for the player's car: this one is certain.
+RpmMatch g_rpm;
+std::atomic_flag g_rpm_busy = ATOMIC_FLAG_INIT;
+std::atomic<std::uintptr_t> g_rpm_player{0};  // for the log and a busy step
 
 // The clutch: the drive state it replaced after the player's last update, put
 // back at that gearbox's next entry so the gearbox's own logic never sees ours.
@@ -172,6 +178,30 @@ bool observe(std::uintptr_t key, float throttle, float rt, bool cut, std::uint64
     return player;
 }
 
+// Whether the gearbox is the player's by its engine speed; Unknown: it can't tell yet.
+enum class Match { Unknown, Yes, No };
+Match match_rpm(std::uintptr_t key, float speed, std::uint64_t now) {
+    const SharedState& s = shared();
+    if (s.vehicle() != InVehicle::Yes || !recent(s.car_rpm_ms.load(kRelaxed), now, 1000)) {
+        g_rpm_player.store(0, kRelaxed);
+        return Match::Unknown;
+    }
+    std::uintptr_t player = g_rpm_player.load(kRelaxed);
+    bool out = false;
+    if (!g_rpm_busy.test_and_set(std::memory_order_acquire)) {
+        const std::uint32_t no = s.car_rpm_no.load(std::memory_order_acquire);
+        g_rpm.seat(s.seat_changes.load(kRelaxed));
+        g_rpm.update(key, speed * kRadPerSecToRpm, s.car_rpm.load(), no, now);
+        player = g_rpm.player(now);
+        if (player == 0) player = g_rpm.likely(now);  // one answer for every car: never two at once
+        out = g_rpm.ruled_out(key);
+        g_rpm_player.store(player, kRelaxed);
+        g_rpm_busy.clear(std::memory_order_release);
+    }
+    if (player != 0) return player == key ? Match::Yes : Match::No;
+    return out ? Match::No : Match::Unknown;
+}
+
 // After the update: the clutch held, neutral, or the car held still for the brake takes the torque off the wheels
 // for the rest of this step (the drivetrain after the update reads the drive state).
 void clutch_after(void* gearbox, std::uintptr_t key) {
@@ -210,9 +240,11 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (s.reverse_held.load(kRelaxed) && !recent(s.player_seen_ms.load(kRelaxed), now, kPlayerFreshMs))
         s.reverse_held.store(false, kRelaxed);
     const bool frozen = s.reverse_held.load(kRelaxed);
-    const bool player = frozen ? s.player.load(kRelaxed) == key
-                               : observe(key, throttle, s.rt.load(), throttle_may_be_cut(b, e), now);
-    if (frozen && player) keep(key, now);
+    const bool guess = frozen ? s.player.load(kRelaxed) == key
+                              : observe(key, throttle, s.rt.load(), throttle_may_be_cut(b, e), now);
+    if (frozen && guess) keep(key, now);
+    const Match match = match_rpm(key, speed, now);
+    const bool player = match == Match::Unknown ? guess : match == Match::Yes;
     if (player) {
         if (s.player.load(kRelaxed) != key) s.new_player(key);
         s.player_seen_ms.store(now, kRelaxed);
@@ -320,8 +352,10 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     }
     if (const auto p = s.players_found.load(kRelaxed); p != g_seen.players) {
         g_seen.players = p;
-        MT_INFO("the player's car found: gearbox %llx, %d gear indices",
-                static_cast<unsigned long long>(s.player.load(kRelaxed)), g_reading.count.load(kRelaxed));
+        MT_INFO("the player's car found: gearbox %llx, %d gear indices, by its engine: %llx (%.0f rpm, the game says %.0f)",
+                static_cast<unsigned long long>(s.player.load(kRelaxed)), g_reading.count.load(kRelaxed),
+                static_cast<unsigned long long>(g_rpm_player.load(kRelaxed)),
+                static_cast<double>(s.rpm.load()), static_cast<double>(s.car_rpm.load()));
     }
     if (const auto r = s.refused.load(kRelaxed); r != g_seen.refused) {
         MT_INFO("downshift refused (over-rev, or into reverse while moving), held gear index %d",
@@ -333,8 +367,9 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
         g_seen.driving = driving;
         static int left = 200;  // without `log` too, up to a limit: it hides the gauge
         if (log || (left > 0 && left-- > 0))
-            MT_INFO("driving: %s (seated %d, gearbox %llx, last updated %lld ms ago)", driving ? "yes" : "no",
+            MT_INFO("driving: %s (seated %d, gearbox %llx, by its engine %llx, last updated %lld ms ago)", driving ? "yes" : "no",
                     static_cast<int>(s.vehicle()), static_cast<unsigned long long>(s.player.load(kRelaxed)),
+                    static_cast<unsigned long long>(g_rpm_player.load(kRelaxed)),
                     static_cast<long long>(now_ms()) - static_cast<long long>(s.player_seen_ms.load(kRelaxed)));
     }
     if (const bool clutch = s.clutch.load(kRelaxed); clutch != g_seen.clutch) {

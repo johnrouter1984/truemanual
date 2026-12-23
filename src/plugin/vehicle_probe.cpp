@@ -136,6 +136,21 @@ bool vehicle_of(const Handle& ped, Handle& car) {
     return true;
 }
 
+// The engine speed of the player's car, to find its gearbox by (RpmMatch).
+void read_engine(const Handle& car) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 2;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    if (!call(native::kGetVehicleEngineRpm, c) || c.return_count < 1) return;
+    const float rpm = std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
+    if (!(rpm >= 0.0f && rpm < 50000.0f)) return;
+    SharedState& s = shared();
+    s.car_rpm.store(rpm);
+    s.car_rpm_ms.store(now_ms(), std::memory_order_relaxed);
+    s.car_rpm_no.fetch_add(1, std::memory_order_release);
+}
+
 // Whether the player sits in the vehicle's driver's seat.
 Driver driver_of(const Handle& car, const Handle& ped) {
     if (car == Handle{}) return Driver::NotPlayer;
@@ -256,7 +271,10 @@ InVehicle probe(float dt, bool& held) {
     const Handle& moving = known && !(car == Handle{}) ? car : ped;
     read_speed(moving.lo, moving.hi);
     if (!seated) {
-        if (known && !(car == Handle{}) && has_pedals(car))
+        // On foot, only on the way in: the car named may be the last one, and LT aims.
+        bool getting_into = false;
+        if (on_foot && !ask_about_ped(native::kIsPedGettingIntoAVehicle, lo, hi, getting_into)) getting_into = false;
+        if (known && (!on_foot || getting_into) && !(car == Handle{}) && has_pedals(car))
             shared().getting_in_ms.store(now_ms(), std::memory_order_relaxed);
         return InVehicle::No;
     }
@@ -271,6 +289,7 @@ InVehicle probe(float dt, bool& held) {
         shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
     }
     if (driver == Driver::Player && has_pedals(car)) shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
+    if (!(car == Handle{})) read_engine(car);
     held = roll_and_hold(car, dt);
     return in;
 }

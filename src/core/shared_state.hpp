@@ -248,6 +248,9 @@ struct SharedState {
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
     std::atomic<std::uint64_t> getting_in_ms{0};  // when the player was last seen getting in or out of a car or bike
+    AtomicFloat car_rpm;                        // the engine speed of the car the player drives, from the game
+    std::atomic<std::uint32_t> car_rpm_no{0};   // counts those readings
+    std::atomic<std::uint64_t> car_rpm_ms{0};   // when it was last read
     AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), as last read; 0 until then
     std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)

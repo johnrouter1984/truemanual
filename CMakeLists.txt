@@ -143,6 +143,7 @@ if(MT_BUILD_TESTS)
         tests/test_keyboard.cpp
         tests/test_pad.cpp
         tests/test_player_detect.cpp
+        tests/test_rpm_match.cpp
         tests/test_shared_state.cpp
         tests/test_shift_input.cpp
         tests/test_triggers.cpp)
