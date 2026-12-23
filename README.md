@@ -11,23 +11,16 @@ A drop-in manual gearbox for GTA VI
 
 ## Requirements
 
-- A runner VISE supports, such as **VODKA**, **LarpCity** or **CNF-Larp**
+- A runner VISE supports
   ([VISE's list](https://github.com/letilav0/VISE#install-30-seconds)).
 - **[VISE](https://github.com/letilav0/VISE/releases/latest)**, the latest release, installed beside the runner exe.
-  This plugin follows VISE's newest version; older ones haven't been tested. Runners and VISE update often, so keep
-  both up to date.
-- Game build 1.0.2.1. On any other build the plugin logs a warning and does nothing.
-- For the gauge: `enable_overlay = true` in `vise.ini`. Without it the gearbox works and there is no gauge.
-
-> **Known issue: VISE's overlay with the Steam overlay.** With both on, the game can hang on the loading screen
-> (VISE's and Steam's `Present` hooks call each other). Until VISE has a fix, turn the Steam overlay off for the game,
-> or leave `enable_overlay = false` and play without the gauge.
+- Game build 1.0.2.1.
 
 ## Install
 
 1. Download `ManualTransmission.asi` and `ManualTransmission.ini` from the
    [latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest).
-2. Drag both files into VISE's `plugins\` folder, next to your runner (for VODKA: the folder holding `vodka.exe`).
+2. Drag both files into VISE's `plugins\` folder, next to your runner
 
 
 Settings are in `ManualTransmission.ini`
