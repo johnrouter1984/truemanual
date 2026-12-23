@@ -138,6 +138,7 @@ if(MT_BUILD_TESTS)
         tests/test_font_metrics.cpp
         tests/test_game_text.cpp
         tests/test_gear_logic.cpp
+        tests/test_gear_memory.cpp
         tests/test_hud.cpp
         tests/test_keyboard.cpp
         tests/test_pad.cpp

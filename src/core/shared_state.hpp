@@ -119,6 +119,7 @@ struct SharedState {
     std::atomic<std::uint64_t> physics_ms{0};      // when any car's gearbox was last updated (none while paused)
     std::atomic<std::int32_t> held{-1};            // gear index held in manual, -1 = none yet
     std::atomic<bool> reverse_held{false};         // manual holds reverse (reverse_gear): the triggers swap
+    std::atomic<bool> adopt_gear{false};           // manual was just switched on: hold the gear the car is in
     std::atomic<bool> neutral_held{false};         // manual holds neutral (neutral_gear): the drive is cut
 
     // Input thread → input thread and the log (reverse_gear's trigger mapping).
@@ -133,6 +134,7 @@ struct SharedState {
     // Script tick → everyone.
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
+    std::atomic<std::uint64_t> getting_in_ms{0};  // when the player was last seen getting in or out of a car or bike
     AtomicFloat road_speed;  // the player's speed in m/s (GET_ENTITY_SPEED), as last read; 0 until then
     std::atomic<std::uint64_t> road_speed_ms{0};  // when road_speed was last read successfully
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
@@ -186,11 +188,17 @@ struct SharedState {
 
     // Whether the triggers drive a car now, so LT may only brake. The game's word on the
     // driver's seat is enough: finding the gearbox takes a while after starting off or
-    // standing, and LT must not back the car up meanwhile. Not while paused.
+    // standing, and LT must not back the car up meanwhile (no car may be updated yet, the
+    // engine off). Not while paused.
     bool at_controls(std::uint64_t now_ms) const {
         return driving(now_ms) ||
                (vehicle() != InVehicle::No && recent(at_wheel_ms.load(std::memory_order_relaxed), now_ms, 500) &&
-                recent(physics_ms.load(std::memory_order_relaxed), now_ms, kPlayerFreshMs));
+                (recent(physics_ms.load(std::memory_order_relaxed), now_ms, kPlayerFreshMs) || !menu_open(now_ms)));
+    }
+
+    // Getting in or out: the game may drive on LT before the player counts as seated, so it gets none.
+    bool getting_in(std::uint64_t now_ms) const {
+        return vehicle() != InVehicle::Yes && recent(getting_in_ms.load(std::memory_order_relaxed), now_ms, 250);
     }
 
     // The switch was pressed: flip manual and start from the gear in.
@@ -200,6 +208,7 @@ struct SharedState {
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
+        adopt_gear.store(true, std::memory_order_relaxed);
         toggles.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -210,6 +219,7 @@ struct SharedState {
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
+        adopt_gear.store(false, std::memory_order_relaxed);
         players_found.fetch_add(1, std::memory_order_relaxed);
     }
 };

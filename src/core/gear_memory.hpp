@@ -1,0 +1,54 @@
+// The gear each car was left in, so getting back in carries on from it whatever the
+// game has done to the gearbox meanwhile. Forgotten when manual is switched.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "core/gear_logic.hpp"
+
+namespace mt {
+
+// Not thread-safe. No allocation.
+class GearMemory {
+public:
+    // `handling`: the car's model data, so a new car at an old address isn't taken for it.
+    void remember(std::uintptr_t gearbox, std::uintptr_t handling, std::int32_t gear) {
+        Slot* at = nullptr;
+        for (auto& s : slots_)
+            if (s.gearbox == gearbox) at = &s;
+        if (at == nullptr) {
+            at = &slots_[next_];
+            next_ = (next_ + 1) % slots_.size();
+        }
+        *at = {gearbox, handling, gear};
+    }
+
+    std::optional<std::int32_t> recall(std::uintptr_t gearbox, std::uintptr_t handling) const {
+        for (const auto& s : slots_)
+            if (gearbox != 0 && s.gearbox == gearbox && s.handling == handling) return s.gear;
+        return std::nullopt;
+    }
+
+    void clear() { slots_ = {}; }
+
+private:
+    struct Slot {
+        std::uintptr_t gearbox = 0, handling = 0;
+        std::int32_t gear = 0;
+    };
+    std::array<Slot, 16> slots_{};
+    std::size_t next_ = 0;
+};
+
+// The gear to hold on taking over a car (reverse_gear): the one it was left in. In a car
+// not driven before, first if the game has reverse in: only the driver picks reverse.
+// -1: the gear it is in.
+inline std::int32_t starting_gear(const GearboxView& b, std::optional<std::int32_t> left_in) {
+    if (left_in) return *left_in;
+    return has_reverse_gear(b) && b.engaged == b.reverse ? b.first : -1;
+}
+
+}  // namespace mt

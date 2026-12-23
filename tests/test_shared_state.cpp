@@ -119,7 +119,9 @@ TEST_CASE("LT only brakes from the driver's seat on, before the gearbox is found
     CHECK_FALSE(s.driving(1000));
     CHECK(s.at_controls(1000));
     CHECK(s.wants_hold(1000));
-    CHECK_FALSE(s.at_controls(1400));  // paused: no car is updated
+    CHECK(s.at_controls(1400));  // no car updated yet, the engine off
+    s.menu_open_ms = 1400;
+    CHECK_FALSE(s.at_controls(1400));  // paused
     s.physics_ms = 1400;
     CHECK(s.at_controls(1400));
     s.in_vehicle = static_cast<std::int8_t>(InVehicle::No);
@@ -153,4 +155,15 @@ TEST_CASE("the phone takes the shift buttons, but not during a call") {
     CHECK_FALSE(phone_has_buttons(true, true));
     CHECK_FALSE(phone_has_buttons(false, false));
     CHECK_FALSE(phone_has_buttons(false, true));
+}
+
+TEST_CASE("getting in or out, the game gets no LT until the seat is taken") {
+    SharedState s;
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::No);
+    CHECK_FALSE(s.getting_in(1000));  // on foot: LT aims
+    s.getting_in_ms = 1000;
+    CHECK(s.getting_in(1100));
+    CHECK_FALSE(s.getting_in(1300));  // gave up
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
+    CHECK_FALSE(s.getting_in(1100));  // seated: the mapping has it
 }

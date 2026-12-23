@@ -33,9 +33,9 @@ bool ask_about_ped(std::uint64_t hash, std::uint64_t lo, std::uint64_t hi, bool&
     return true;
 }
 
-// Reads the ped's speed in m/s (it follows the car it sits in, S4). A call that fails
+// Reads the speed in m/s of the car, or of the ped on foot. A call that fails
 // leaves the last one: a 0 would read as stopped, which cuts the brake and lets reverse in.
-void read_ped_speed(std::uint64_t lo, std::uint64_t hi) {
+void read_speed(std::uint64_t lo, std::uint64_t hi) {
     vise_native_ctx_v1 c{};
     c.arg_count = 2;
     c.args[0] = lo;
@@ -194,15 +194,22 @@ InVehicle probe(float dt, bool& held) {
     if (!call(native::kPlayerPedId, c) || c.return_count < 2) return InVehicle::Unknown;
     const std::uint64_t lo = c.returns[0], hi = c.returns[1];
     if (lo == 0 && hi == 0) return InVehicle::Unknown;
-    read_ped_speed(lo, hi);
     bool sitting = false, on_foot = false;
     if (!ask_about_ped(native::kIsPedSittingInAnyVehicle, lo, hi, sitting) ||
         !ask_about_ped(native::kIsPedOnFoot, lo, hi, on_foot))
         return InVehicle::Unknown;
-    if (in_vehicle_from(sitting, on_foot) != InVehicle::Yes) return InVehicle::No;
+    const bool seated = in_vehicle_from(sitting, on_foot) == InVehicle::Yes;
     const Handle ped{lo, hi};
-    Handle car;
-    if (!vehicle_of(ped, car)) return InVehicle::Yes;
+    Handle car;  // also the one being got into
+    const bool known = vehicle_of(ped, car);
+    const Handle& moving = known && !(car == Handle{}) ? car : ped;
+    read_speed(moving.lo, moving.hi);
+    if (!seated) {
+        if (known && !(car == Handle{}) && has_pedals(car))
+            shared().getting_in_ms.store(now_ms(), std::memory_order_relaxed);
+        return InVehicle::No;
+    }
+    if (!known) return InVehicle::Yes;
     const Driver driver = driver_of(car, ped);
     const InVehicle in = in_vehicle_from(sitting, on_foot, driver);
     if (in != InVehicle::Yes) return in;

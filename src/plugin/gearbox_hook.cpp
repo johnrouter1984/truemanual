@@ -12,6 +12,7 @@
 
 #include "core/drive_cut.hpp"
 #include "core/game_facts.hpp"
+#include "core/gear_memory.hpp"
 #include "core/gear_logic.hpp"
 #include "core/hud.hpp"
 #include "core/player_detect.hpp"
@@ -60,6 +61,11 @@ StuckDrive g_stuck;
 std::uint32_t g_side_seat = 0;  // seat_changes when g_side last looked
 std::atomic_flag g_side_busy = ATOMIC_FLAG_INIT;
 
+// The gears cars were left in. Like g_side: one player, one update at a time.
+GearMemory g_memory;
+std::uint32_t g_memory_toggles = 0;  // toggles when g_memory was last used
+std::atomic_flag g_memory_busy = ATOMIC_FLAG_INIT;
+
 // Which threads run the update (a fact for the docs, logged once each).
 std::array<std::atomic<std::uint32_t>, 4> g_threads{};
 
@@ -100,6 +106,29 @@ void free_stuck(void* gearbox, std::uintptr_t key, std::uint64_t now) {
     if (!stuck) return;
     full_drive(gearbox);
     s.freed.fetch_add(1, kRelaxed);
+}
+
+// Taking over a car, nothing held yet: the gear it was left in, never a reverse the game put in.
+void start_in(void* gearbox, std::uintptr_t key, const GearboxView& b) {
+    SharedState& s = shared();
+    if (s.adopt_gear.exchange(false, kRelaxed)) return;
+    if (g_memory_busy.test_and_set(std::memory_order_acquire)) return;
+    if (const auto t = s.toggles.load(kRelaxed); t != g_memory_toggles) {
+        g_memory_toggles = t;
+        g_memory.clear();
+    }
+    s.held.store(starting_gear(b, g_memory.recall(key, field<std::uintptr_t>(gearbox, gb::kHandling))), kRelaxed);
+    g_memory_busy.clear(std::memory_order_release);
+}
+
+void remember_gear(void* gearbox, std::uintptr_t key, std::int32_t gear) {
+    if (g_memory_busy.test_and_set(std::memory_order_acquire)) return;
+    if (const auto t = shared().toggles.load(kRelaxed); t != g_memory_toggles) {
+        g_memory_toggles = t;
+        g_memory.clear();
+    }
+    g_memory.remember(key, field<std::uintptr_t>(gearbox, gb::kHandling), gear);
+    g_memory_busy.clear(std::memory_order_release);
 }
 
 // Before and after the update: back to the held side if the game crossed over.
@@ -218,6 +247,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     std::copy_n(table, b.count, ratios.begin());
     const std::int32_t pending = s.pending.exchange(0, kRelaxed);
     const bool reverse_gear = config().reverse_gear;
+    if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b);
     // The gear held so far, before any new shift.
     if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
         keep_side(gearbox, key, held == b.reverse);
@@ -229,6 +259,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
                                 std::span<const float>(ratios.data(), static_cast<std::size_t>(b.count)), e, opt);
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
     s.held.store(c.gear, kRelaxed);
+    if (reverse_gear) remember_gear(gearbox, key, c.gear);
     s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
     const GearLimits limits = limits_for(b, c.gear, reverse_gear);
     // The gear the gearbox is really sent to (the game may forbid the one held).
