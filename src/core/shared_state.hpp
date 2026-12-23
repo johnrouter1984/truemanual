@@ -50,12 +50,44 @@ inline bool gauge_shown(bool driving, bool screen_hidden, bool switched_on = tru
     return driving && !screen_hidden && switched_on;
 }
 
-// Whether the game shows the car off itself, as in a mod shop or a Pay 'n' Spray: it took the
-// controls, or its own camera has the picture (neither the driving nor the cinematic one).
-// Only at a crawl (m/s): the gauge never goes while really driving.
-inline bool shop_view(bool control_off, bool game_camera, float speed) {
-    return (control_off || game_camera) && speed < 5.0f;
-}
+// One sign that the game has the car, not the player (ShopWatch). It counts only once it has
+// been off for 3 s of real driving since it was last on there: one that is on while driving
+// says nothing. One thread.
+class ShopSign {
+public:
+    bool update(bool on, bool driving, std::uint64_t ms) {
+        if (driving) off_ms_ = on ? 0 : off_ms_ + ms;
+        return on && off_ms_ >= 3000;
+    }
+
+private:
+    std::uint64_t off_ms_ = 0;
+};
+
+// Whether the player is in a shop with the car (mod shop, Pay 'n' Spray): the game took the
+// controls, or shows its own camera, with the car standing for a second and RT let go. It
+// lasts until the signs go or the car moves. One thread.
+class ShopWatch {
+public:
+    bool in_shop(bool control_off, bool game_camera, float speed, float rt, std::uint64_t now) {
+        const std::uint64_t ms = now > last_ && now - last_ < 100 ? now - last_ : 0;
+        last_ = now;
+        const bool driving = speed > 5.0f;
+        const bool a = control_.update(control_off, driving, ms), b = camera_.update(game_camera, driving, ms);
+        if (!(a || b) || !(speed < 0.5f) || (!in_ && rt > kThrottlePressed)) {
+            in_ = false;
+            since_ = now;
+        } else if (now - since_ >= 1000) {
+            in_ = true;
+        }
+        return in_;
+    }
+
+private:
+    ShopSign control_, camera_;
+    bool in_ = false;
+    std::uint64_t since_ = 0, last_ = 0;
+};
 
 // Whether the player sits in a car, for the clutch button: the game's word
 // when it has one, else whether they drive.
@@ -166,7 +198,7 @@ struct SharedState {
     // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).
     std::atomic<std::uint64_t> menu_open_ms{0};
 
-    // When the player was last seen in a shop with the car (shop_view); 0 = not.
+    // When the player was last seen in a shop with the car (ShopWatch); 0 = not.
     std::atomic<std::uint64_t> shop_ms{0};
 
     // Times the player got in or out: the gearbox may have been reset meanwhile (SideKeeper).

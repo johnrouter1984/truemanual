@@ -67,7 +67,7 @@ inline constexpr std::uint64_t kSetVehicleBrakeLights = 0x50DA6AD7E0691AF6ull;
 inline constexpr std::uint64_t kIsCutscenePlaying = 0x5729033625EDA6F2ull;  // ANIMSCENE::_IS_CUTSCENE_PLAYING () -> bool
 inline constexpr std::uint64_t kIsScreenFadedOut = 0x20D007B80AB8D37Full;         // () -> bool
 inline constexpr std::uint64_t kGetIsLoadingScreenActive = 0x6F9A64F38E2B40A7ull;  // () -> bool
-// For shops (shop_view); what they answer in one is not verified yet.
+// For shops (ShopWatch); what they answer in one is not verified yet.
 inline constexpr std::uint64_t kPlayerId = 0xBE0F39BFDF49C015ull;           // () -> player
 inline constexpr std::uint64_t kIsPlayerControlOn = 0xBF3072E0CFFAE89Eull;  // (i32 player) -> bool
 inline constexpr std::uint64_t kIsGameplayCamRendering = 0xB7CB1BED799F158Eull;       // () -> bool

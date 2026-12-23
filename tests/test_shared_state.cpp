@@ -168,11 +168,29 @@ TEST_CASE("getting in or out, the game gets no LT until the seat is taken") {
     CHECK_FALSE(s.getting_in(1100));  // seated: the mapping has it
 }
 
-TEST_CASE("the gauge goes in a shop, never while really driving") {
-    CHECK(shop_view(true, false, 0.0f));
-    CHECK(shop_view(false, true, 0.0f));
-    CHECK_FALSE(shop_view(false, false, 0.0f));  // standing at a light
-    CHECK_FALSE(shop_view(true, true, 20.0f));
+TEST_CASE("a shop is told by the game taking the car, never while driving") {
+    ShopWatch w;
+    std::uint64_t now = 1000;
+    // Ticks every 16 ms for `ms`: how many of them were in a shop.
+    const auto run = [&](bool control_off, bool camera, float speed, float rt, int ms) {
+        int in = 0;
+        for (int t = 0; t < ms; t += 16, now += 16) in += w.in_shop(control_off, camera, speed, rt, now);
+        return in;
+    };
+    CHECK(run(true, true, 0.0f, 0.0f, 5000) == 0);  // not driven yet: the signs mean nothing
+    CHECK(run(false, false, 20.0f, 1.0f, 4000) == 0);
+    CHECK(run(false, false, 0.0f, 0.0f, 5000) == 0);  // a red light
+    CHECK(run(true, false, 0.0f, 0.0f, 900) == 0);    // a moment
+    CHECK(run(false, false, 0.0f, 0.0f, 100) == 0);
+    CHECK(run(true, false, 3.0f, 0.0f, 5000) == 0);  // rolling
+    CHECK(run(true, false, 0.0f, 1.0f, 5000) == 0);  // pulling away
+    CHECK(run(true, false, 0.0f, 0.0f, 2000) > 50);
+    CHECK(run(true, false, 0.0f, 1.0f, 160) == 10);  // RT in its menu
+    CHECK(run(false, false, 0.0f, 0.0f, 160) == 0);
+    // A sign that is on while driving is not believed; the other one still is.
+    CHECK(run(false, true, 20.0f, 1.0f, 5000) == 0);
+    CHECK(run(false, true, 0.0f, 0.0f, 5000) == 0);
+    CHECK(run(true, true, 0.0f, 0.0f, 2000) > 50);
 }
 
 TEST_CASE("the phone stays in use inside an app, until it is put away") {

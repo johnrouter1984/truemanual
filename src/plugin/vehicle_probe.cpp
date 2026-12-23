@@ -173,7 +173,7 @@ bool ask_flag(std::uint64_t hash, bool& out) {
     return true;
 }
 
-// Whether the player is in a shop with the car (shop_view). A call that fails counts as no.
+// Whether the player is in a shop with the car (ShopWatch). A call that fails counts as no.
 bool in_shop() {
     vise_native_ctx_v1 id{}, c{};
     bool control_off = false;
@@ -189,11 +189,16 @@ bool in_shop() {
     const bool game_camera = known && !driving && !cinematic && !idle;
     static bool last_off = false, last_camera = false;
     if (config().log && (control_off != last_off || game_camera != last_camera))
-        MT_INFO("controls taken by the game: %s, the game's own camera: %s", control_off ? "yes" : "no",
-                game_camera ? "yes" : "no");
+        MT_INFO("controls taken by the game: %s, the game's own camera: %s, at %.1f m/s", control_off ? "yes" : "no",
+                game_camera ? "yes" : "no", static_cast<double>(shared().road_speed.load()));
     last_off = control_off;
     last_camera = game_camera;
-    return shop_view(control_off, game_camera, shared().road_speed.load());
+    static ShopWatch watch;
+    const bool shop = watch.in_shop(control_off, game_camera, shared().road_speed.load(), shared().rt.load(), now_ms());
+    static bool last_shop = false;
+    if (config().log && shop != last_shop) MT_INFO("in a shop: %s", shop ? "yes" : "no");
+    last_shop = shop;
+    return shop;
 }
 
 // Whether the game shows a loading screen, plays a cutscene or has faded the screen
