@@ -3,7 +3,7 @@
 # True Manual Transmission (VISE plugin):
 A drop-in manual gearbox for GTA VI
 
- **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control) this mod changes the way you shift to be more like a sim, it has a much stricter clutch (shifts fail if you do not use it, and a gear grinding sound plays), LT is always brake, and you need to shift into reverse and then use it with RT. added a neutral gear and an ACC style gauge.
+ **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control) this mod changes the way you shift to be more like a sim, it has a much stricter clutch (shifts fail if you do not use it, and a gear grinding sound plays), LT is always brake, and you need to shift into reverse and then use it with RT. added a neutral gear and an ACC style gauge. has an in game settings menu
 
 
 
@@ -23,8 +23,6 @@ A drop-in manual gearbox for GTA VI
    [latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest).
 2. Drag both files into VISE's `plugins\` folder, next to your runner
 
-
-Settings are in the game's pause menu, under **VISE Plugins > Manual Transmission** (buttons and keys are on its Controls tab), and in `ManualTransmission.ini`.
 
 
 ## License and credits
