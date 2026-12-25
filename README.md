@@ -30,8 +30,46 @@ off by default, turn them on in the settings menu or in the .ini:
 | clutch | LB | - |
 | manual / automatic | press both shift buttons together | = |
 | show / hide gauge | hold down on the d-pad and press B | 0 |
+| truck low / high range | no button, use the key | L |
+| truck splitter | no button, use the key | K |
 
 it starts in automatic, so switch to manual first. in reverse RT or W drives and LT or S brakes. to start a stalled car hold the clutch and the gas. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
+
+### How to use the optional stuff
+
+these are all off by default, turn them on first in the DRIVING tab of the settings menu
+
+**truck range and splitter** (Range and Splitter)
+- works in manual. pick "Heavy Trucks" for only big trucks or "Every Car" for everything
+- press L to go between low and high range. low pulls harder but tops out slower, use it for hills or getting moving. if you are going too fast for low it waits until you slow down
+- press K to turn the splitter on or off. its like half a gear up, so you can go 3rd, 3rd split, 4th, 4th split
+- it shows LOW or HIGH next to the gauge, and SPLIT when the splitter is on
+- there is no controller button for these, but you can put the keys on back paddles or with steam input
+
+**jake brake**
+- theres no button for it, it works by itself in heavy trucks only
+- just let go of the gas while in gear and it slows the truck down. dont touch the brake or the clutch or it stops
+- you need to be going over about 11 mph with the revs up, so shift down to make it stronger. JAKE shows next to the gauge when its working
+
+**launch control**
+- while stopped in 1st, hold the brake (or the clutch) and floor it. the revs will hold by themselves
+- let go of the brake or clutch while staying on the gas to launch
+- if you want to do burnouts from a stop turn this off, it uses the same buttons
+
+**line lock**
+- hold the brake and the gas while stopped or going slow. the front wheels lock and the back ones spin
+
+**P R N D**
+- this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
+- you have to be almost stopped to go into R or P
+
+**shift yourself for a moment**
+- also for automatic. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
+
+**clutch bite**
+- let the clutch out and it grips slowly instead of all at once. higher % is a longer slip
+
+traction control, stability control, engine braking and the rev limiter work by themselves once they are on. same for everything in the EXHAUST and WIDGETS tabs
 
 ## Requirements
 
