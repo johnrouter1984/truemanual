@@ -2,13 +2,16 @@
 // script tick asks IS_PED_SITTING_IN_ANY_VEHICLE and IS_PED_ON_FOOT about the
 // player ped and writes SharedState::in_vehicle. Optional: without natives the
 // plugin finds the player's car from the throttle alone, as Manual-6 does.
+// It also looks up the gearbox of the car the player sits in (core/player_gearbox.hpp).
 #pragma once
+
+#include <cstdint>
 
 #include <vise.h>
 
 namespace mt::plugin {
 
-void vehicle_probe_install(const vise_host_api_v1* host);
+void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_base);
 void vehicle_probe_shutdown(const vise_host_api_v1* host);
 
 }  // namespace mt::plugin

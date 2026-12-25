@@ -223,6 +223,10 @@ struct SharedState {
     std::atomic<bool> stalled{false};              // the engine is stalled (StallWatch)
     std::atomic<bool> engine_off{false};           // that, or a dead car that waits for the clutch and the throttle
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
+    std::atomic<std::uint64_t> own_gearbox{0};     // the gearbox of the car the player sits in, looked up (0: unknown)
+    std::atomic<std::uint64_t> own_gearbox_ms{0};  // when
+    std::atomic<bool> own_gearbox_proven{false};   // such a gearbox was seen updating: the lookup is right
+    std::atomic<bool> on_slope{false};             // the car points up or down one
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
     std::atomic<std::uint64_t> getting_in_ms{0};  // when the player was last seen getting in or out of a car or bike
     AtomicFloat car_rpm;                        // the engine speed of the car the player drives, from the game
@@ -279,13 +283,25 @@ struct SharedState {
         return recent(road_speed_ms.load(std::memory_order_relaxed), now_ms, 1000) && road_speed.load() < kStoppedSpeed;
     }
 
+    // Whether the throttle can't reach the wheels.
+    bool no_drive() const {
+        return clutch.load(std::memory_order_relaxed) || neutral_held.load(std::memory_order_relaxed) ||
+               engine_off.load(std::memory_order_relaxed);
+    }
+
+    // The player's gearbox as looked up; 0: not known. Lasts past the moment of getting out (SeatWatch).
+    std::uint64_t own_gearbox_now(std::uint64_t now_ms) const {
+        return recent(own_gearbox_ms.load(std::memory_order_acquire), now_ms, 1000) ? own_gearbox.load(std::memory_order_relaxed) : 0;
+    }
+
     // Whether to hold the car still for the brake now: manual, the pad and the speed read a moment ago.
     bool wants_hold(std::uint64_t now_ms) const {
         const auto fresh = [&](const std::atomic<std::uint64_t>& at) {
             return recent(at.load(std::memory_order_relaxed), now_ms, 500);
         };
         return manual.load(std::memory_order_relaxed) && at_controls(now_ms) && fresh(pad_lt_ms) && fresh(road_speed_ms) &&
-               hold_brake(brake_hold.load(std::memory_order_relaxed), pad_lt.load(), rt.load(), road_speed.load());
+               hold_brake(brake_hold.load(std::memory_order_relaxed), pad_lt.load(), rt.load(), road_speed.load(),
+                          no_drive());
     }
 
     // Which way the car rolls, if read a moment ago (else 0: unknown).

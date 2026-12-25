@@ -6,13 +6,17 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <optional>
 #include <string_view>
 
 #include "core/cold_start.hpp"
 #include "core/game_facts.hpp"
+#include "core/player_gearbox.hpp"
 #include "core/realism.hpp"
 #include "plugin/grind_sound.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/memory.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
 
@@ -162,6 +166,29 @@ void read_engine(const Handle& car) {
     s.car_rpm_no.fetch_add(1, std::memory_order_release);
 }
 
+std::uintptr_t g_base = 0;  // the game's image; 0: the vehicle lookup isn't the function we know
+
+struct ReadMemory {
+    template <typename T>
+    std::optional<T> operator()(std::uint64_t at) const {
+        const auto* p = reinterpret_cast<const T*>(static_cast<std::uintptr_t>(at));
+        if (at % alignof(T) != 0 || !readable(p, sizeof(T))) return std::nullopt;
+        return *p;
+    }
+};
+
+// Looks up the gearbox of the player's car, engine on or off (core/player_gearbox.hpp).
+void find_gearbox(const Handle& car) {
+    if (g_base == 0) return;
+    alignas(16) const Handle handle = car;
+    const auto resolve = reinterpret_cast<std::uintptr_t (*)(const Handle*)>(g_base + vehicle::kResolveRva);
+    const std::uintptr_t gearbox = gearbox_of_vehicle(g_base, resolve(&handle), ReadMemory{});
+    SharedState& s = shared();
+    if (gearbox == 0) return;
+    s.own_gearbox.store(gearbox, std::memory_order_relaxed);
+    s.own_gearbox_ms.store(now_ms(), std::memory_order_release);
+}
+
 // Whether the player sits in the vehicle's driver's seat.
 Driver driver_of(const Handle& car, const Handle& ped) {
     if (car == Handle{}) return Driver::NotPlayer;
@@ -178,13 +205,19 @@ Driver driver_of(const Handle& car, const Handle& ped) {
 // call that fails leaves the last direction, which counts for a moment only.
 // Whether the car is held.
 bool roll_and_hold(const Handle& car, float dt) {
-    Vec3 facing, velocity;
-    if (!ask_vector(native::kGetEntityForwardVector, car.lo, car.hi, 2, facing) ||
-        !ask_vector(native::kGetEntitySpeedVector, car.lo, car.hi, 3, velocity))
-        return false;
-    const auto v = forward_speed(facing, velocity);
-    if (!v) return false;
     SharedState& s = shared();
+    Vec3 facing, velocity;
+    std::optional<float> v;
+    if (ask_vector(native::kGetEntityForwardVector, car.lo, car.hi, 2, facing) &&
+        ask_vector(native::kGetEntitySpeedVector, car.lo, car.hi, 3, velocity))
+        v = forward_speed(facing, velocity);
+    if (!v) {
+        // Unknown which way it moves, but the brake must hold: it is slow enough to just stop.
+        if (!config().reverse_gear || !s.wants_hold(now_ms())) return false;
+        hold_still(car, 0.0f, dt);
+        return s.brake_hold.load(std::memory_order_relaxed);
+    }
+    s.on_slope.store(std::fabs(facing.z) > 0.03f, std::memory_order_relaxed);
     s.rolling.store(static_cast<std::int8_t>(rolling_from(s.rolling.load(std::memory_order_relaxed), *v)),
                     std::memory_order_relaxed);
     s.rolling_ms.store(now_ms(), std::memory_order_relaxed);
@@ -353,7 +386,7 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
         g_dead_car = {};
         return;
     }
-    static bool dead = false;  // off since getting in: no gear is known to be in
+    static bool dead = false;  // off since getting in: the gear in is known only once its gearbox is
     if (!g_stall.stalled()) dead = false;
     if (!(g_dead_car == Handle{}) && g_last == InVehicle::Yes) {
         if (g_dead_car == car && own_clutch) {
@@ -376,7 +409,9 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     in.can_stall = c.stall_engine && !s.buttons_taken(now_ms());
     in.needs_clutch = own_clutch;
     const EngineCmd cmd = g_stall.update(in, dt);
-    s.stalled.store(g_stall.stalled() && !dead, std::memory_order_relaxed);
+    const std::uint64_t own = s.own_gearbox_now(now_ms());
+    const bool known = own != 0 && own == s.player.load(std::memory_order_relaxed);
+    s.stalled.store(g_stall.stalled() && (!dead || known), std::memory_order_relaxed);
     s.engine_off.store(g_stall.stalled(), std::memory_order_relaxed);
     if (cmd == EngineCmd::None) return;
     g_stalled_car = car;
@@ -509,7 +544,10 @@ InVehicle probe(float dt, bool& held) {
         start_cold(car);
         shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
     }
-    if (!(car == Handle{})) read_engine(car);
+    if (!(car == Handle{})) {
+        find_gearbox(car);
+        read_engine(car);
+    }
     held = roll_and_hold(car, dt);
     if (driver == Driver::Player && has_pedals(car)) {
         SharedState& s = shared();
@@ -557,8 +595,13 @@ void VISE_CALL tick(void* /*user*/, double dt) {
 
 }  // namespace
 
-void vehicle_probe_install(const vise_host_api_v1* host) {
+void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_base) {
     if (vise_handle_valid(g_tick)) return;
+    const auto* resolve = reinterpret_cast<const void*>(image_base + vehicle::kResolveRva);
+    const bool known = readable(resolve, vehicle::kResolvePrologue.size()) &&
+                       std::memcmp(resolve, vehicle::kResolvePrologue.data(), vehicle::kResolvePrologue.size()) == 0;
+    g_base = known ? image_base : 0;
+    if (!known) MT_WARN("vehicle probe: the game's vehicle lookup differs; finding the player's gearbox by its engine");
     if (host->invoke_native == nullptr) {
         MT_WARN("vehicle probe: host can't call natives; finding the car from the throttle alone");
         return;
@@ -588,6 +631,8 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_tick = {};
     g_host = nullptr;
     g_held = {};
+    g_base = 0;
+    shared().own_gearbox_ms.store(0, std::memory_order_relaxed);
     shared().brake_hold.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
     shared().screen_hidden.store(false, std::memory_order_relaxed);

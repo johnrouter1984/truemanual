@@ -44,6 +44,21 @@ inline constexpr std::uint32_t kFirst = 0xe8;         // i32
 inline constexpr std::int32_t kDriveStateNone = 3;    // no torque to the wheels (the clutch)
 }  // namespace gearbox
 
+// ---- From a vehicle to its gearbox (core/player_gearbox.hpp) ------------------
+namespace vehicle {
+// (const 16-byte handle*) -> CVehicle*, 0 = none. VISE's own menu calls it too, with this check of its first bytes.
+inline constexpr std::uint64_t kResolveRva = 0x00D35050;
+inline constexpr std::array<std::uint8_t, 12> kResolvePrologue = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8,
+                                                                  0x76, 0x22, 0x70, 0xFF, 0x48, 0x85};
+inline constexpr std::uint32_t kNumber = 0x9C;  // u32 in CVehicle: slot (17 bits), kind (5 bits), flags
+inline constexpr std::uint32_t kSlotMask = 0x1FFFF, kKindMask = 0x3E0000, kKindVehicle = 0x40000;
+inline constexpr std::uint64_t kPartsPerVehicleRva = 0x0ABBDFE4;  // u32
+inline constexpr std::uint64_t kPartIndexRva = 0x0ABBDFF0;        // u16* [slot * parts per vehicle + part], 0xFFFF = none
+inline constexpr std::uint64_t kPartPoolsRva = 0x0ABBE000;        // {base, size}* [part]
+inline constexpr std::uint32_t kDrivetrainPart = 0x10;            // CVehicleECS_C10
+inline constexpr std::uint32_t kPartGearbox = 0x10;               // ptr in it
+}  // namespace vehicle
+
 // ---- Natives (called by hash through VISE) -----------------------------------
 namespace native {
 inline constexpr std::uint64_t kPlayerPedId = 0x6471F11FF69D8A77ull;  // () -> ped (2 cells)

@@ -18,6 +18,8 @@
 // wheels spin, for donuts and launches), never a change of direction.
 // Stopped with the brake alone, the game gets no brake, so the plugin holds the car
 // itself (hold_brake): else it would creep, brake, creep, ... in gear or on a hill.
+// With no drive to the wheels (the clutch in, neutral, the engine off) there is no burnout:
+// then the brake alone counts, whatever the throttle does.
 // Never the handbrake: it changes how the car drives.
 #pragma once
 
@@ -28,7 +30,8 @@ namespace mt {
 // Road speed (m/s) below which the car counts as stopped for the brake.
 inline constexpr float kStoppedSpeed = 1.0f;
 // The throttle (the pad's RT) pressed further than this counts as pressed.
-inline constexpr float kThrottlePressed = 0.05f;
+// Not less: a trigger that rests a little in must not take the brake's hold off.
+inline constexpr float kThrottlePressed = 0.1f;
 // The brake (the pad's LT) pressed further than this counts as pressed.
 inline constexpr float kBrakePressed = 0.05f;
 struct TriggersIn {
@@ -37,6 +40,7 @@ struct TriggersIn {
     bool reverse = false;  // manual holds reverse
     bool stopped = false;  // the car is (nearly) stopped; false when its speed is unknown
     int rolling = 0;       // 1 forwards, -1 backwards, 0 neither or unknown (rolling_from)
+    bool no_drive = false; // the clutch in, neutral or the engine off: the throttle can't move the car
 };
 
 struct TriggersOut {
@@ -50,7 +54,8 @@ TriggersOut map_triggers(const TriggersIn& in);
 // Whether the plugin holds the car still for the brake: LT alone, the car (nearly)
 // stopped. Once held it stays so to twice that speed; faster (the hold isn't
 // working, or a shove), the game's own brake has it again. `was`: the last answer.
-bool hold_brake(bool was, float lt, float rt, float speed);
+// `no_drive`: the throttle doesn't matter then.
+bool hold_brake(bool was, float lt, float rt, float speed, bool no_drive = false);
 
 // One step of that hold: the speed along the car to set, from the one it has,
 // slowing at 8 m/s2 to a full stop.

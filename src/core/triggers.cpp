@@ -6,10 +6,11 @@ namespace mt {
 
 TriggersOut map_triggers(const TriggersIn& in) {
     // Stopped, the brake alone would change direction; with the throttle it holds.
-    const bool cut_brake = in.stopped && !(in.rt > kThrottlePressed);
+    const bool burnout = in.rt > kThrottlePressed && !in.no_drive;
+    const bool cut_brake = in.stopped && !burnout;
     const bool against = in.reverse ? in.rolling > 0 : in.rolling < 0;
     TriggersOut out;
-    if (against && !(in.rt > kThrottlePressed)) {
+    if (against && !burnout && (in.lt > kBrakePressed || !(in.rt > kThrottlePressed))) {
         const float brake = cut_brake ? 0.0f : in.lt;
         (in.rolling < 0 ? out.rt : out.lt) = brake;
         return out;
@@ -24,8 +25,8 @@ TriggersOut map_triggers(const TriggersIn& in) {
     return out;
 }
 
-bool hold_brake(bool was, float lt, float rt, float speed) {
-    return lt > kBrakePressed && !(rt > kThrottlePressed) && speed < (was ? 2.0f * kStoppedSpeed : kStoppedSpeed);
+bool hold_brake(bool was, float lt, float rt, float speed, bool no_drive) {
+    return lt > kBrakePressed && (no_drive || !(rt > kThrottlePressed)) && speed < (was ? 2.0f * kStoppedSpeed : kStoppedSpeed);
 }
 
 float hold_speed(float v, float dt) {

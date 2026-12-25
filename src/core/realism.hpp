@@ -225,10 +225,11 @@ inline constexpr float kReverseLightBraked = 0.031f;  // held still by the brake
 inline constexpr float kClutchRollTrigger = 0.046f;
 
 // None while that trigger would brake (rolling the other way), or against the brake.
-inline float idle_nudge(bool reverse, bool clutch, float lt, float rt, bool stopped, int rolling) {
+// `slope`: braked on one, the game's own standstill brake is worth more than the lights.
+inline float idle_nudge(bool reverse, bool clutch, float lt, float rt, bool stopped, int rolling, bool slope = false) {
     if (rt > kThrottlePressed || (reverse ? rolling > 0 : rolling < 0)) return 0.0f;
     const bool brake = lt > 0.01f;
-    if (reverse) return !brake ? kReverseLightTrigger : stopped ? kReverseLightBraked : 0.0f;
+    if (reverse) return !brake ? kReverseLightTrigger : stopped && !slope ? kReverseLightBraked : 0.0f;
     return clutch && !brake ? kClutchRollTrigger : 0.0f;
 }
 

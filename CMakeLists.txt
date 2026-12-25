@@ -174,6 +174,7 @@ if(MT_BUILD_TESTS)
         tests/test_pause_menu.cpp
         tests/test_phone_use.cpp
         tests/test_player_detect.cpp
+        tests/test_player_gearbox.cpp
         tests/test_realism.cpp
         tests/test_rpm_match.cpp
         tests/test_settings_look.cpp

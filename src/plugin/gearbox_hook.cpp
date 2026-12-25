@@ -18,6 +18,7 @@
 #include "core/grind_sound.hpp"
 #include "core/hud.hpp"
 #include "core/player_detect.hpp"
+#include "core/player_gearbox.hpp"
 #include "core/realism.hpp"
 #include "core/rpm_match.hpp"
 #include "plugin/host_log.hpp"
@@ -275,10 +276,18 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (s.reverse_held.load(kRelaxed) && !recent(s.player_seen_ms.load(kRelaxed), now, kPlayerFreshMs))
         s.reverse_held.store(false, kRelaxed);
     const bool frozen = s.reverse_held.load(kRelaxed);
-    const bool guess = frozen ? s.player.load(kRelaxed) == key
+    // Looked up from the car the player sits in, this is certain, engine on or off. On foot the car
+    // they left stays the player's: another one is only theirs once they sit in it.
+    const std::uint64_t own = s.own_gearbox_now(now);
+    LookedUp mine = looked_up(key, own, s.own_gearbox_proven.load(kRelaxed));
+    if (mine == LookedUp::Yes) s.own_gearbox_proven.store(true, kRelaxed);
+    if (own == 0 && s.own_gearbox_proven.load(kRelaxed) && s.vehicle() == InVehicle::No)
+        mine = s.player.load(kRelaxed) == key ? LookedUp::Yes : LookedUp::No;
+    const bool guess = mine != LookedUp::Unknown ? mine == LookedUp::Yes
+                       : frozen ? s.player.load(kRelaxed) == key
                               : observe(key, throttle, std::max(s.rt.load(), s.creep.load()), throttle_may_be_cut(b, e), now);
     if (frozen && guess) keep(key, now);
-    const Match match = match_rpm(key, speed, now);
+    const Match match = mine != LookedUp::Unknown ? Match::Unknown : match_rpm(key, speed, now);
     const bool player = match == Match::Unknown ? guess : match == Match::Yes;
     if (player) {
         if (s.player.load(kRelaxed) != key) s.new_player(key);
@@ -417,8 +426,9 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     }
     if (const auto p = s.players_found.load(kRelaxed); p != g_seen.players) {
         g_seen.players = p;
-        MT_INFO("the player's car found: gearbox %llx, %d gear indices, by its engine: %llx (%.0f rpm, the game says %.0f)",
-                static_cast<unsigned long long>(s.player.load(kRelaxed)), g_reading.count.load(kRelaxed),
+        MT_INFO("the player's car found: gearbox %llx, held gear index %d of %d, looked up: %llx, by its engine: %llx (%.0f rpm, the game says %.0f)",
+                static_cast<unsigned long long>(s.player.load(kRelaxed)), s.held.load(kRelaxed), g_reading.count.load(kRelaxed),
+                static_cast<unsigned long long>(s.own_gearbox_now(now_ms())),
                 static_cast<unsigned long long>(g_rpm_player.load(kRelaxed)),
                 static_cast<double>(s.rpm.load()), static_cast<double>(s.car_rpm.load()));
     }

@@ -94,7 +94,8 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
             if (!at_controls) {
                 if (s.getting_in(now)) o.lt = 0.0f;
             } else {
-                o = map_triggers({lt, rt, reverse, s.stopped(now) || s.brake_hold.load(kRelaxed), s.rolling_now(now)});
+                o = map_triggers({lt, rt, reverse, s.stopped(now) || s.brake_hold.load(kRelaxed), s.rolling_now(now),
+                                  s.no_drive()});
             }
         }
         const bool shop = recent(s.shop_ms.load(kRelaxed), now, 500);
@@ -107,7 +108,7 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
         }
         if (idles && c.reverse_gear && !s.menu_open(now)) {
             nudge = idle_nudge(reverse, s.clutch.load(kRelaxed), lt, rt, s.stopped(now) || s.brake_hold.load(kRelaxed),
-                               s.rolling_now(now));
+                               s.rolling_now(now), s.on_slope.load(kRelaxed));
             if (nudge > creep) o = add_creep(o, reverse, nudge);
             else nudge = 0.0f;
         }

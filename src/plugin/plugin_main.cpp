@@ -162,7 +162,7 @@ bool check_target_image() {
         folder.resize(folder.find_last_of(L"\\/") + 1);
         plugin::load_grinds(folder + L"ManualTransmission-sounds");
     }
-    plugin::vehicle_probe_install(g_host);
+    plugin::vehicle_probe_install(g_host, static_cast<std::uintptr_t>(info.base_address));
     plugin::menu_watch_install(g_host);
     plugin::hud_install(g_host, overlay_draw, ini_path());
     plugin::game_atlas_install(g_host);
