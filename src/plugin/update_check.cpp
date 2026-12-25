@@ -25,7 +25,7 @@ namespace {
 
 constexpr wchar_t kHost[] = L"api.github.com";
 constexpr wchar_t kVisePath[] = L"/repos/letilav0/VISE/releases?per_page=10";
-constexpr wchar_t kPath[] = L"/repos/johnrouter1984/Eq-Transmission-control-truebrake/releases?per_page=20";
+constexpr wchar_t kPath[] = L"/repos/johnrouter1984/truemanual/releases?per_page=20";
 constexpr std::size_t kMostBytes = 1024 * 1024;
 constexpr float kShowSec = 12.0f, kFadeSec = 0.4f;
 
