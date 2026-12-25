@@ -14,7 +14,7 @@ on by default:
 - brake holds the car while you are on the gas, so you can do burnouts and donuts
 
 off by default, turn them on in the settings menu or in the .ini:
-- P R N D mode for automatic, LT is still always brake
+- P R N D mode for automatic
 - launch control, line lock, traction control and stability control
 - clutch bite point, slower falling revs, soft or hard rev limiter, stronger engine braking
 - low range and split gears for trucks, and jake brake
