@@ -41,6 +41,10 @@ struct KeyBindings {
     std::uint8_t clutch = key::kMinus;   // 0 = no clutch key
     std::uint8_t toggle = key::kEquals;  // manual/auto switch; 0 = none
     std::uint8_t gauge = key::k0;        // show/hide the gauge; 0 = none
+    // The keys the game drives with. Not the mod's own: it tells by them what the driver wants
+    // and swaps them where the triggers are swapped (input_drive_keys). 0 = left alone.
+    std::uint8_t throttle = 'W';
+    std::uint8_t brake = 'S';
 };
 
 // Which of the bound keys are down right now.

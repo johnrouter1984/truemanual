@@ -44,9 +44,11 @@ enum class PauseRow : std::size_t {
     KeyToggle,
     KeyGauge,
     KeyClutch,
+    KeyThrottle,
+    KeyBrake,
 };
 
-inline constexpr std::size_t kPauseRowCount = static_cast<std::size_t>(PauseRow::KeyClutch) + 1;
+inline constexpr std::size_t kPauseRowCount = static_cast<std::size_t>(PauseRow::KeyBrake) + 1;
 inline constexpr std::size_t kPauseTabCount = 2;
 
 // A tab's rows: the first, and one past the last.

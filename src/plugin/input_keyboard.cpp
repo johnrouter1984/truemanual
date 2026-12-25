@@ -16,16 +16,6 @@ namespace {
 vise_handle_t g_tick{};
 KeyboardInput g_keys;
 
-// Whether the foreground window is one of this process's (the game's): keys
-// pressed in another window are not ours.
-bool game_has_focus() {
-    HWND fg = GetForegroundWindow();
-    if (fg == nullptr) return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(fg, &pid);
-    return pid == GetCurrentProcessId();
-}
-
 bool held(std::uint8_t vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
 void VISE_CALL tick(void* /*user*/, double /*dt*/) {
@@ -50,6 +40,16 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
 }
 
 }  // namespace
+
+// Whether the foreground window is one of this process's (the game's): keys
+// pressed in another window are not ours.
+bool game_has_focus() {
+    HWND fg = GetForegroundWindow();
+    if (fg == nullptr) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
 
 void keyboard_install(const vise_host_api_v1* host) {
     if (vise_handle_valid(g_tick)) return;

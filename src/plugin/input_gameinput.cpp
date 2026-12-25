@@ -120,9 +120,19 @@ bool WINAPI state_detour(void* reading, GamepadState* out) {
     const float lt = share(out->left_trigger), rt = share(out->right_trigger);
     const std::uint32_t raw = gameinput_to_pad_buttons(out->buttons);
     const std::uint64_t now = now_ms();
+    SharedState& s = shared();
+    if (s.drive_keys_live(now)) {
+        // A runner that makes triggers of the keys: those were swapped already.
+        const DriveKeys held{s.throttle_key.load(std::memory_order_relaxed), s.brake_key.load(std::memory_order_relaxed)};
+        const DriveKeys game = s.map_drive_keys(held, now);
+        if (!(game == held) && game == DriveKeys{rt > 0.5f, lt > 0.5f}) {
+            s.rt.store(0.0f);
+            s.pad_lt.store(0.0f);
+            return ok;
+        }
+    }
     if (!pad_source().gameinput_reads(raw != 0 || lt > kBrakePressed || rt > kThrottlePressed, now)) return ok;
 
-    SharedState& s = shared();
     s.axis_reads.fetch_add(1, std::memory_order_relaxed);
     s.rt.store(rt);
     s.pad_lt.store(lt);

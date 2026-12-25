@@ -188,3 +188,19 @@ TEST_CASE("the clutch has to be worked only if there is a button or key for it")
     CHECK_FALSE(clutch_in_use(parse_config("use_clutch = true\ninput = gamepad\nclutch = off\n").config));
     CHECK_FALSE(clutch_in_use(parse_config("use_clutch = true\ninput = keyboard\nkey_clutch = off\n").config));
 }
+
+TEST_CASE("the driving keys: W and S, others, off, and never one of the mod's own") {
+    CHECK(parse_config("").config.keys.throttle == 'W');
+    CHECK(parse_config("").config.keys.brake == 'S');
+    const auto r = parse_config("key_throttle = ARROWUP\nkey_brake = off\n");
+    CHECK(r.warnings.empty());
+    CHECK(r.config.keys.throttle == 0x26);
+    CHECK(r.config.keys.brake == 0);
+    const auto clash = parse_config("key_up = W\n");  // someone who shifts with W keeps that
+    CHECK(clash.config.keys.up == 'W');
+    CHECK(clash.config.keys.throttle == 0);
+    CHECK(clash.warnings.size() == 1);
+    const auto same = parse_config("key_brake = W\n");
+    CHECK(same.config.keys.throttle == 0);
+    CHECK(same.config.keys.brake == 0);
+}

@@ -106,6 +106,7 @@ if(WIN32)
         src/plugin/hud.cpp
         src/plugin/input_gameinput.cpp
         src/plugin/input_keyboard.cpp
+        src/plugin/input_drive_keys.cpp
         src/plugin/input_sdl3.cpp
         src/plugin/memory.cpp
         src/plugin/menu_watch.cpp

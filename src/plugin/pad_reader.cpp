@@ -99,7 +99,8 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
             }
         }
         const bool shop = recent(s.shop_ms.load(kRelaxed), now, 500);
-        const bool idles = at_controls && s.driving(now) && !shop && !s.engine_off.load(kRelaxed) &&
+        const bool on_keys = s.key_throttle.load() > 0.0f || s.key_brake.load() > 0.0f;  // the pad only lies there
+        const bool idles = at_controls && !on_keys && s.driving(now) && !shop && !s.engine_off.load(kRelaxed) &&
                            !s.screen_hidden.load(kRelaxed) && recent(s.road_speed_ms.load(kRelaxed), now, 500);
         if (idles && c.idle_creep) {
             creep = creep_throttle(s.gear.load(kRelaxed), s.clutch.load(kRelaxed), lt, s.road_speed.load(), c.creep_strength,

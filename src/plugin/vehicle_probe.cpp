@@ -17,6 +17,7 @@
 #include "core/realism.hpp"
 #include "plugin/grind_sound.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/input_keyboard.hpp"
 #include "plugin/memory.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
@@ -240,6 +241,12 @@ void read_keys() {
         return std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
     };
     SharedState& s = shared();
+    if (s.drive_keys_live(now_ms())) {
+        const bool here = game_has_focus();
+        s.key_throttle.store(here && s.throttle_key.load(std::memory_order_relaxed) ? 1.0f : 0.0f);
+        s.key_brake.store(here && s.brake_key.load(std::memory_order_relaxed) ? 1.0f : 0.0f);
+        return;
+    }
     const bool pad = s.rt.load() > 0.02f || s.pad_lt.load() > 0.02f;
     const auto p = keys.update(ask(native::kControlAccelerate), ask(native::kControlBrake), pad,
                                s.reverse_held.load(std::memory_order_relaxed), now_ms());
@@ -248,7 +255,7 @@ void read_keys() {
     static bool said = false;
     if (!said && p.throttle > 0.0f) {
         said = true;
-        MT_INFO("driving with the keyboard: the pedals come from the game");
+        MT_INFO("driving with the keyboard: the pedals come from the game; in reverse its own keys are not swapped");
     }
 }
 
@@ -456,7 +463,8 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     in.gear = s.gear.load(std::memory_order_relaxed);
     in.speed = s.road_speed.load();
     in.rt = s.throttle();
-    if (was) in.rt = std::max(in.rt, s.key_brake.load() * (in.gear < 0 ? 1.0f : 0.0f));  // in reverse either key starts it
+    if (was && !s.drive_keys_live(now_ms()))
+        in.rt = std::max(in.rt, s.key_brake.load() * (in.gear < 0 ? 1.0f : 0.0f));  // in reverse either key starts it
     in.idle_speed = s.idle_speed.load();
     in.revs = s.revs_of_idle.load();
     // With the phone or a menu the clutch button is theirs: no stalling for that.

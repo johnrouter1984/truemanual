@@ -193,6 +193,13 @@ struct SharedState {
     // The throttle, from the pad or the keyboard.
     float throttle() const { return std::max(rt.load(), key_throttle.load()); }
 
+    // The runner's key thread → everyone (input_drive_keys): the driving keys as they are held.
+    std::atomic<bool> throttle_key{false}, brake_key{false};
+    std::atomic<std::uint64_t> drive_keys_ms{0};  // when the runner last asked for them
+    bool drive_keys_live(std::uint64_t now_ms) const {
+        return recent(drive_keys_ms.load(std::memory_order_relaxed), now_ms, 500);
+    }
+
     // Input thread → HUD (overlay thread).
     std::atomic<bool> gauge_on{true};       // the player hasn't hidden the gauge
     std::atomic<bool> gauge_prompt{false};  // hands-off is held in a car: show the gauge button's prompt
@@ -321,6 +328,21 @@ struct SharedState {
                hold_brake(brake_hold.load(std::memory_order_relaxed),
                           std::max(fresh(pad_lt_ms) ? pad_lt.load() : 0.0f, key_brake.load()), throttle(), road_speed.load(),
                           no_drive());
+    }
+
+    // The driving keys as the driver holds them → as the game gets them: as the triggers (map_triggers).
+    // A menu gets them as they are while the car stands, paused or not; so does a shop, where
+    // the plugin holds the car, but reverse still works there, to back out of a garage.
+    DriveKeys map_drive_keys(DriveKeys held, std::uint64_t now_ms) const {
+        if (!manual.load(std::memory_order_relaxed) || paused(now_ms)) return held;
+        if (!at_controls(now_ms)) return {held.throttle, held.brake && !getting_in(now_ms)};
+        const bool reverse = reverse_held.load(std::memory_order_relaxed);
+        const bool still = stopped(now_ms) || brake_hold.load(std::memory_order_relaxed);
+        if (still && (menu_open(now_ms) || (!reverse && recent(shop_ms.load(std::memory_order_relaxed), now_ms, 500))))
+            return held;
+        const TriggersOut o = map_triggers({held.brake ? 1.0f : 0.0f, held.throttle ? 1.0f : 0.0f, reverse, still,
+                                            rolling_now(now_ms), no_drive()});
+        return {o.rt > 0.5f, o.lt > 0.5f};
     }
 
     // Which way the car rolls, if read a moment ago (else 0: unknown).

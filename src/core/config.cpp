@@ -91,6 +91,8 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "key_clutch") set_key(r.config.keys.clutch, true);
         else if (key == "key_toggle") set_key(r.config.keys.toggle, true);
         else if (key == "key_gauge") set_key(r.config.keys.gauge, true);
+        else if (key == "key_throttle") set_key(r.config.keys.throttle, true);
+        else if (key == "key_brake") set_key(r.config.keys.brake, true);
         else if (key == "start_manual") set_bool(r.config.start_manual);
         else if (key == "shift_up") set_button(r.config.shift_up, false);
         else if (key == "shift_down") set_button(r.config.shift_down, false);
@@ -164,7 +166,8 @@ ConfigResult parse_config(std::string_view text) {
         c.clutch = 0;
     }
     if (auto& k = r.config.keys; !r.config.use_clutch && (k.clutch == k.up || k.clutch == k.down ||
-                                                          k.clutch == k.toggle || k.clutch == k.gauge))
+                                                          k.clutch == k.toggle || k.clutch == k.gauge ||
+                                                          k.clutch == k.throttle || k.clutch == k.brake))
         k.clutch = 0;
     {
         const auto& k = r.config.keys;
@@ -174,7 +177,29 @@ ConfigResult parse_config(std::string_view text) {
             for (std::size_t j = i + 1; j < std::size(all); ++j) clash |= all[i] != 0 && all[i] == all[j];
         if (clash) {
             r.warnings.push_back("key_up, key_down, key_clutch, key_toggle and key_gauge share a key; using [ ] - = 0");
+            const auto throttle = k.throttle, brake = k.brake;
             r.config.keys = KeyBindings{};
+            r.config.keys.throttle = throttle;
+            r.config.keys.brake = brake;
+        }
+    }
+    // The driving keys give way to the mod's own.
+    {
+        auto& k = r.config.keys;
+        if (k.throttle != 0 && k.throttle == k.brake) {
+            r.warnings.push_back("key_throttle and key_brake are the same key; both are off");
+            k.throttle = k.brake = 0;
+        }
+        const auto taken = [&k](std::uint8_t v) {
+            return v != 0 && (v == k.up || v == k.down || v == k.clutch || v == k.toggle || v == k.gauge);
+        };
+        if (taken(k.throttle)) {
+            r.warnings.push_back("key_throttle is also a key of the mod's; it is off");
+            k.throttle = 0;
+        }
+        if (taken(k.brake)) {
+            r.warnings.push_back("key_brake is also a key of the mod's; it is off");
+            k.brake = 0;
         }
     }
     const auto& c = r.config;

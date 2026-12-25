@@ -99,6 +99,8 @@ std::uint8_t KeyBindings::* key_of(PauseRow row) {
         case PauseRow::KeyToggle: return &KeyBindings::toggle;
         case PauseRow::KeyGauge: return &KeyBindings::gauge;
         case PauseRow::KeyClutch: return &KeyBindings::clutch;
+        case PauseRow::KeyThrottle: return &KeyBindings::throttle;
+        case PauseRow::KeyBrake: return &KeyBindings::brake;
         default: return nullptr;
     }
 }
@@ -106,7 +108,7 @@ std::uint8_t KeyBindings::* key_of(PauseRow row) {
 constexpr PauseRow kPadRows[] = {PauseRow::PadUp, PauseRow::PadDown, PauseRow::PadGauge, PauseRow::PadHandsOff,
                                  PauseRow::PadClutch};
 constexpr PauseRow kKeyRows[] = {PauseRow::KeyUp, PauseRow::KeyDown, PauseRow::KeyToggle, PauseRow::KeyGauge,
-                                 PauseRow::KeyClutch};
+                                 PauseRow::KeyClutch, PauseRow::KeyThrottle, PauseRow::KeyBrake};
 
 bool is_shift(PauseRow r) {
     return r == PauseRow::PadUp || r == PauseRow::PadDown || r == PauseRow::KeyUp || r == PauseRow::KeyDown;
@@ -231,6 +233,12 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::KeyGauge: return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "Press in a car.", "");
         case PauseRow::KeyClutch:
             return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it to shift, to stop and to start the engine.", "Needs Clutch turned on above.");
+        case PauseRow::KeyThrottle:
+            return meta("Throttle", "THROTTLE KEY", "The key you drive with. In reverse it backs the car up.",
+                        "Set it to the key the game uses. This doesn't change the game's own key.");
+        case PauseRow::KeyBrake:
+            return meta("Brake", "BRAKE KEY", "The key you brake with. In manual it only ever brakes.",
+                        "Set it to the key the game uses. This doesn't change the game's own key.");
     }
     return {};
 }
@@ -407,6 +415,7 @@ bool PauseMenuState::can_clear(std::size_t i) const {
 bool PauseMenuState::in_use(std::size_t i) const {
     const auto row = static_cast<PauseRow>(i);
     if ((row == PauseRow::PadClutch || row == PauseRow::KeyClutch) && !values.use_clutch) return false;
+    if (row == PauseRow::KeyThrottle || row == PauseRow::KeyBrake) return true;  // driven with, whatever shifts
     if (row == PauseRow::PadHandsOff) return true;  // the game's own view with the gauge's hint
     return pad_of(row) != nullptr ? uses_pad(values.input) : key_of(row) == nullptr || uses_keys(values.input);
 }
@@ -495,7 +504,8 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
         entries.push_back({"input", c.input == InputMode::Auto ? "auto" : c.input == InputMode::Gamepad ? "gamepad" : "keyboard"});
     // Buttons that clash in the file are read as others: once one changes, write them all.
     constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch"};
-    constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch"};
+    constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch",
+                                           "key_throttle", "key_brake"};
     bool pads = every_bind, keys = every_bind;
     for (const PauseRow r : kPadRows) pads = pads || c.*pad_of(r) != old.*pad_of(r);
     for (const PauseRow r : kKeyRows) keys = keys || c.keys.*key_of(r) != old.keys.*key_of(r);

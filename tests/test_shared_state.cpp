@@ -313,3 +313,60 @@ TEST_CASE("driving with the keyboard: a garage gives the buttons back and the br
     s.road_speed.store(5.0f);
     CHECK_FALSE(s.wants_hold(1000));
 }
+
+TEST_CASE("the driving keys work as the triggers: forwards, in reverse, and where the car isn't driven") {
+    SharedState s;
+    constexpr DriveKeys none{}, w{true, false}, sk{false, true}, both{true, true};
+    s.at_wheel_ms = s.road_speed_ms = s.rolling_ms = 1000;
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
+    s.road_speed.store(5.0f);
+    s.reverse_held = true;
+    CHECK(s.map_drive_keys(w, 1000) == w);  // automatic: the game's own
+    s.manual = true;
+    CHECK(s.map_drive_keys(none, 1000) == none);
+    CHECK(s.map_drive_keys(w, 1000) == sk);
+    s.rolling = -1;
+    CHECK(s.map_drive_keys(w, 1000) == sk);
+    CHECK(s.map_drive_keys(sk, 1000) == w);  // brakes
+    s.rolling = 1;                           // still rolling forwards
+    CHECK(s.map_drive_keys(sk, 1000) == sk);
+    s.rolling = 0;
+    s.road_speed.store(0.0f);
+    CHECK(s.map_drive_keys(w, 1000) == sk);
+    CHECK(s.map_drive_keys(sk, 1000) == none);  // the plugin holds it
+    CHECK(s.map_drive_keys(both, 1000) == both);
+
+    s.reverse_held = false;
+    CHECK(s.map_drive_keys(w, 1000) == w);
+    CHECK(s.map_drive_keys(sk, 1000) == none);  // never backs up
+    s.road_speed.store(5.0f);
+    CHECK(s.map_drive_keys(sk, 1000) == sk);
+    s.rolling = -1;
+    CHECK(s.map_drive_keys(sk, 1000) == w);
+    s.rolling = 0;
+
+    // Menus and garages.
+    s.reverse_held = true;
+    s.shop_ms = 1000;
+    s.road_speed.store(0.0f);
+    CHECK(s.map_drive_keys(w, 1000) == sk);  // backs out
+    s.reverse_held = false;
+    CHECK(s.map_drive_keys(sk, 1000) == sk);
+    s.shop_ms = 0;
+    s.menu_open_ms = 1000;
+    s.physics_ms = 1000;
+    CHECK(s.map_drive_keys(sk, 1000) == sk);
+    s.reverse_held = true;
+    s.road_speed.store(5.0f);
+    CHECK(s.map_drive_keys(w, 1000) == sk);  // on the phone, still driving
+    s.script_ms = 1000;
+    CHECK(s.map_drive_keys(w, 1700) == w);  // paused
+
+    // On foot, and getting in.
+    SharedState f;
+    f.manual = true;
+    f.in_vehicle = static_cast<std::int8_t>(InVehicle::No);
+    CHECK(f.map_drive_keys(both, 1000) == both);
+    f.getting_in_ms = 1000;
+    CHECK(f.map_drive_keys(both, 1000) == w);
+}

@@ -18,6 +18,7 @@
 #include "plugin/host_log.hpp"
 #include "plugin/grind_sound.hpp"
 #include "plugin/hud.hpp"
+#include "plugin/input_drive_keys.hpp"
 #include "plugin/input_gameinput.hpp"
 #include "plugin/input_keyboard.hpp"
 #include "plugin/input_sdl3.hpp"
@@ -170,6 +171,7 @@ bool check_target_image() {
     plugin::pause_menu_install(g_host, overlay_draw, ini_path());
     plugin::update_check_install(g_host, overlay_draw, ini_path());
     plugin::keyboard_install(g_host);
+    plugin::drive_keys_install();
     plugin::pad_reader_setup();
     plugin::gameinput_install(g_host, static_cast<std::uintptr_t>(info.base_address), static_cast<std::size_t>(info.image_size),
                               &input_ready);
@@ -257,6 +259,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     mt::plugin::update_check_shutdown(host);
     mt::plugin::pause_menu_shutdown(host);
     mt::plugin::gameinput_shutdown(host);
+    mt::plugin::drive_keys_shutdown();
     mt::plugin::keyboard_shutdown(host);
     mt::plugin::game_prompt_shutdown(host);
     mt::plugin::game_atlas_shutdown(host);

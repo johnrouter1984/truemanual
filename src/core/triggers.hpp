@@ -77,7 +77,14 @@ bool dropping(const Vec3& facing, const Vec3& velocity, float forward_speed);
 // counts, and it stays until under 0.5, so it doesn't flicker. Sliding sideways: 0.
 int rolling_from(int was, float forward_speed);
 
-// The pedals of someone driving with the keyboard. Where the runner gives the game the keys
+// The two driving keys: held, or not.
+struct DriveKeys {
+    bool throttle = false, brake = false;
+    bool operator==(const DriveKeys&) const = default;
+};
+
+// The pedals of someone driving with the keyboard, where the runner's reading of the keys
+// can't be hooked (input_drive_keys). Where the runner gives the game the keys
 // itself they never pass the pad's triggers; then the game's own word on its two pedals tells.
 // Keys are all or nothing, so the touches the mod gives the triggers don't count, and only with
 // the pad let go for a while. The game gets the keys as they are: in reverse its brake key
