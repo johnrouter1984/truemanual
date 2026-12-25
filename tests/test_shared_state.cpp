@@ -290,3 +290,26 @@ TEST_CASE("in the pause menu nothing ticks: its buttons, LB too, are its own") {
     s.physics_ms = 1600;
     CHECK_FALSE(s.buttons_taken(1700));
 }
+
+TEST_CASE("driving with the keyboard: a garage gives the buttons back and the brake key holds the car") {
+    SharedState s;
+    s.shop_ms = 1000;
+    CHECK(s.buttons_taken(1000));
+    s.key_brake.store(1.0f);
+    CHECK_FALSE(s.buttons_taken(1000));
+    s.key_brake.store(0.0f);
+    s.key_throttle.store(1.0f);
+    CHECK_FALSE(s.buttons_taken(1000));
+
+    s.manual = true;
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
+    s.at_wheel_ms = 1000;
+    s.road_speed_ms = 1000;
+    CHECK_FALSE(s.wants_hold(1000));
+    s.key_brake.store(1.0f);
+    CHECK_FALSE(s.wants_hold(1000));  // both: a burnout
+    s.key_throttle.store(0.0f);
+    CHECK(s.wants_hold(1000));  // no pad was ever read
+    s.road_speed.store(5.0f);
+    CHECK_FALSE(s.wants_hold(1000));
+}

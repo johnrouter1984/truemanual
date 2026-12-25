@@ -4,6 +4,7 @@
 // What "driving" and "in a car" mean, as pure functions so they are tested.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstdint>
@@ -187,6 +188,11 @@ struct SharedState {
     AtomicFloat nudge;                     // the touch of trigger the game gets that is no throttle (idle_nudge)
     AtomicFloat rt;                        // right trigger 0..1, for finding the player's car
 
+    // Script tick → everyone: the pedals from the keyboard (KeyPedals), 0 with a pad.
+    AtomicFloat key_throttle, key_brake;
+    // The throttle, from the pad or the keyboard.
+    float throttle() const { return std::max(rt.load(), key_throttle.load()); }
+
     // Input thread → HUD (overlay thread).
     std::atomic<bool> gauge_on{true};       // the player hasn't hidden the gauge
     std::atomic<bool> gauge_prompt{false};  // hands-off is held in a car: show the gauge button's prompt
@@ -286,7 +292,7 @@ struct SharedState {
                (phone_keys.load(std::memory_order_relaxed) && !phone_known.load(std::memory_order_relaxed) &&
                 !on_call.load(std::memory_order_relaxed)) ||
                (recent(shop_ms.load(std::memory_order_relaxed), now_ms, 500) && pad_lt.load() <= kBrakePressed &&
-                rt.load() <= kThrottlePressed);
+                key_brake.load() <= kBrakePressed && throttle() <= kThrottlePressed);
     }
 
     // The road speed, if read recently (else nothing is known).
@@ -310,8 +316,10 @@ struct SharedState {
         const auto fresh = [&](const std::atomic<std::uint64_t>& at) {
             return recent(at.load(std::memory_order_relaxed), now_ms, 500);
         };
-        return manual.load(std::memory_order_relaxed) && at_controls(now_ms) && fresh(pad_lt_ms) && fresh(road_speed_ms) &&
-               hold_brake(brake_hold.load(std::memory_order_relaxed), pad_lt.load(), rt.load(), road_speed.load(),
+        return manual.load(std::memory_order_relaxed) && at_controls(now_ms) && (fresh(pad_lt_ms) || key_brake.load() > 0.0f) &&
+               fresh(road_speed_ms) &&
+               hold_brake(brake_hold.load(std::memory_order_relaxed),
+                          std::max(fresh(pad_lt_ms) ? pad_lt.load() : 0.0f, key_brake.load()), throttle(), road_speed.load(),
                           no_drive());
     }
 

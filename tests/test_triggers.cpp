@@ -104,3 +104,16 @@ TEST_CASE("a car in the air drops; one on a slope only rolls") {
     CHECK(dropping({0, 1, 0}, {0, 0.5f, -0.3f}, 0.5f));  // one step of falling
     CHECK(dropping({0, 1, 0}, {0, 0.5f, 0.8f}, 0.5f));
 }
+
+TEST_CASE("the keyboard's pedals come from the game, but never while the pad is used") {
+    KeyPedals k;
+    using P = KeyPedals::Pedals;
+    CHECK(k.update(1, 0, false, false, 1000) == P{1, 0});
+    CHECK(k.update(0, 1, false, false, 1010) == P{0, 1});
+    CHECK(k.update(0, 1, false, true, 1020) == P{1, 0});  // in reverse the brake key drives
+    CHECK(k.update(1, 0, false, true, 1030) == P{0, 1});
+    CHECK(k.update(0.25f, 0.1f, false, false, 1040) == P{});  // idle creep, reverse lights
+    CHECK(k.update(1, 0, true, false, 1050) == P{});
+    CHECK(k.update(1, 0, false, false, 1300) == P{});  // the trigger just let go
+    CHECK(k.update(1, 0, false, false, 1350) == P{1, 0});
+}

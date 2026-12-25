@@ -23,6 +23,7 @@
 // Never the handbrake: it changes how the car drives.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 namespace mt {
@@ -75,5 +76,27 @@ bool dropping(const Vec3& facing, const Vec3& velocity, float forward_speed);
 // Which way the car rolls, from that speed and the last answer: beyond 1 m/s it
 // counts, and it stays until under 0.5, so it doesn't flicker. Sliding sideways: 0.
 int rolling_from(int was, float forward_speed);
+
+// The pedals of someone driving with the keyboard. Where the runner gives the game the keys
+// itself they never pass the pad's triggers; then the game's own word on its two pedals tells.
+// Keys are all or nothing, so the touches the mod gives the triggers don't count, and only with
+// the pad let go for a while. The game gets the keys as they are: in reverse its brake key
+// drives and its throttle key brakes. One thread.
+class KeyPedals {
+public:
+    struct Pedals {
+        float throttle = 0.0f, brake = 0.0f;
+        bool operator==(const Pedals&) const = default;
+    };
+    Pedals update(float accelerate, float brake, bool pad_used, bool reverse, std::uint64_t now) {
+        if (pad_used) pad_ms_ = now;
+        if (pad_ms_ != 0 && now < pad_ms_ + 300) return {};
+        const float a = accelerate > 0.5f ? 1.0f : 0.0f, b = brake > 0.5f ? 1.0f : 0.0f;
+        return reverse ? Pedals{b, a} : Pedals{a, b};
+    }
+
+private:
+    std::uint64_t pad_ms_ = 0;
+};
 
 }  // namespace mt

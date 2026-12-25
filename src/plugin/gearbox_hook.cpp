@@ -110,7 +110,7 @@ void full_drive(void* gearbox) {
 void free_stuck(void* gearbox, std::uintptr_t key, std::uint64_t now) {
     SharedState& s = shared();
     if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
-    const bool wants = s.rt.load() > 0.3f && s.vehicle() == InVehicle::Yes && s.road_speed.load() < 2.0f &&
+    const bool wants = s.throttle() > 0.3f && s.vehicle() == InVehicle::Yes && s.road_speed.load() < 2.0f &&
                        field<std::int32_t>(gearbox, gb::kEngaged) == field<std::int32_t>(gearbox, gb::kWanted) &&
                        !s.clutch.load(kRelaxed) && !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed);
     const bool stuck = g_stuck.check(key, wants, field<std::int32_t>(gearbox, gb::kDriveState), now);
@@ -255,7 +255,7 @@ void read_load(const void* gearbox, std::uintptr_t key, const GearboxView& b, st
     const auto drive = field<std::int32_t>(gearbox, gb::kDriveState);
     const bool locked = b.engaged == b.wanted && drive >= kFullDrive && drive < kNoDrive && !s.clutch.load(kRelaxed) &&
                         !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed) && s.rolling_now(now) == 1 &&
-                        s.rt.load() < 0.8f && e.speed < 0.97f * e.top;
+                        s.throttle() < 0.8f && e.speed < 0.97f * e.top;
     g_idle_speed.update(key, e.speed, e.idle, ratio, ratios[static_cast<std::size_t>(b.first)], s.road_speed.load(), locked);
     s.idle_speed.store(g_idle_speed.in_gear(ratio));
     s.revs_of_idle.store(e.idle > 0.0f ? e.speed / e.idle : 0.0f);
@@ -312,7 +312,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (other) mine = LookedUp::No;
     const bool guess = mine != LookedUp::Unknown ? mine == LookedUp::Yes
                        : frozen ? s.player.load(kRelaxed) == key
-                              : observe(key, throttle, std::max(s.rt.load(), s.creep.load()), throttle_may_be_cut(b, e), now);
+                              : observe(key, throttle, std::max(s.throttle(), s.creep.load()), throttle_may_be_cut(b, e), now);
     if (frozen && guess) keep(key, now);
     const Match match = mine != LookedUp::Unknown ? Match::Unknown : match_rpm(key, speed, now);
     const bool player = match == Match::Unknown ? guess : match == Match::Yes;
@@ -425,7 +425,9 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
 
     set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, limits.lowest);
-    const float gas = now < cut_until.load(kRelaxed) ? 0.0f : idle_throttle(throttle, s.nudge.load(), s.creep.load());
+    // Held still for the brake key the game means to drive the other way: no revving for that.
+    const bool key_held = s.brake_hold.load(kRelaxed) && s.key_brake.load() > 0.0f && !(s.throttle() > 0.0f);
+    const float gas = now < cut_until.load(kRelaxed) || key_held ? 0.0f : idle_throttle(throttle, s.nudge.load(), s.creep.load());
     g_original(gearbox, gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
     set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);

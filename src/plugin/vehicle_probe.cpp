@@ -228,6 +228,30 @@ bool in_air(const Handle& car) {
     return call(native::kIsEntityInAir, c) && c.return_count >= 1 && (c.returns[0] & 0xFF) != 0;
 }
 
+// The pedals as the game has them, for someone driving with the keyboard.
+void read_keys() {
+    static KeyPedals keys;
+    const auto ask = [](std::uint32_t control) {
+        vise_native_ctx_v1 c{};
+        c.arg_count = 2;
+        c.args[0] = 0;
+        c.args[1] = control;
+        if (!call(native::kGetControlNormal, c) || c.return_count < 1) return 0.0f;
+        return std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
+    };
+    SharedState& s = shared();
+    const bool pad = s.rt.load() > 0.02f || s.pad_lt.load() > 0.02f;
+    const auto p = keys.update(ask(native::kControlAccelerate), ask(native::kControlBrake), pad,
+                               s.reverse_held.load(std::memory_order_relaxed), now_ms());
+    s.key_throttle.store(p.throttle);
+    s.key_brake.store(p.brake);
+    static bool said = false;
+    if (!said && p.throttle > 0.0f) {
+        said = true;
+        MT_INFO("driving with the keyboard: the pedals come from the game");
+    }
+}
+
 // Reads which way the player's car rolls, and holds it still when the brake asks. A
 // call that fails leaves the last direction, which counts for a moment only.
 // Whether the car is held.
@@ -431,7 +455,8 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     in.clutch = s.clutch.load(std::memory_order_relaxed);
     in.gear = s.gear.load(std::memory_order_relaxed);
     in.speed = s.road_speed.load();
-    in.rt = s.rt.load();
+    in.rt = s.throttle();
+    if (was) in.rt = std::max(in.rt, s.key_brake.load() * (in.gear < 0 ? 1.0f : 0.0f));  // in reverse either key starts it
     in.idle_speed = s.idle_speed.load();
     in.revs = s.revs_of_idle.load();
     // With the phone or a menu the clutch button is theirs: no stalling for that.
@@ -502,7 +527,7 @@ bool in_shop() {
     static ShopWatch watch;
     static bool last_indoors = false, last_shop = false;
     const float speed = shared().road_speed.load();
-    const bool shop = watch.update(indoors, speed, shared().rt.load(), now_ms());
+    const bool shop = watch.update(indoors, speed, shared().throttle(), now_ms());
     if (g_last == InVehicle::Yes && (indoors != last_indoors || shop != last_shop)) {
         last_indoors = indoors;
         last_shop = shop;
@@ -579,6 +604,7 @@ InVehicle probe(float dt, bool& held) {
         find_gearbox(car);
         read_engine(car);
     }
+    if (driver == Driver::Player && has_pedals(car)) read_keys();
     held = roll_and_hold(car, dt);
     if (driver == Driver::Player && has_pedals(car)) {
         SharedState& s = shared();
@@ -618,6 +644,8 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     if (!held) let_go();
     if (now != InVehicle::Yes) {
         end_stall(false);
+        shared().key_throttle.store(0.0f);
+        shared().key_brake.store(0.0f);
         shared().other_vehicle.store(false, std::memory_order_relaxed);
     }
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
@@ -671,6 +699,8 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     shared().own_gearbox_ms.store(0, std::memory_order_relaxed);
     shared().script_ms.store(0, std::memory_order_relaxed);
     shared().brake_hold.store(false, std::memory_order_relaxed);
+    shared().key_throttle.store(0.0f);
+    shared().key_brake.store(0.0f);
     shared().other_vehicle.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
     shared().screen_hidden.store(false, std::memory_order_relaxed);

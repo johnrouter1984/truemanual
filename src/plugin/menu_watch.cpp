@@ -100,7 +100,7 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     // An older VISE can't see the home screen: then the phone being out is all there is.
     const bool phone = g_phone.open(g_vise_knows_phone ? phone_home() : out, out, call);
     SharedState& s = shared();
-    const bool fast = s.vehicle() == InVehicle::Yes && s.road_speed.load() > 10.0f && s.rt.load() > 0.5f;
+    const bool fast = s.vehicle() == InVehicle::Yes && s.road_speed.load() > 10.0f && s.throttle() > 0.5f;
     const bool signal = g_signal.update(phone_values(out), s.phone_opened_ms.load(std::memory_order_relaxed), fast, now);
     const bool keys = s.phone_keys.load(std::memory_order_relaxed);
     s.phone_known.store(g_signal.proven(), std::memory_order_relaxed);

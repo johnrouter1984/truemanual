@@ -70,6 +70,9 @@ inline constexpr std::uint64_t kGetEntitySpeed = 0x5ACC207E04945AEFull;
 inline constexpr std::uint64_t kGetVehiclePedIsUsing = 0xE5D157829F6B52FEull;    // (ped, bool) -> vehicle (2 cells)
 inline constexpr std::uint64_t kGetEntityForwardVector = 0xA44F6468DBED263Full;  // (entity) -> vector
 inline constexpr std::uint64_t kGetEntitySpeedVector = 0x95BE623A0D24F67Eull;    // (entity, bool relative) -> vector
+inline constexpr std::uint64_t kGetControlNormal = 0xACD84A9C13C36472ull;  // (i32 pad, u32 control) -> f32
+inline constexpr std::uint32_t kControlAccelerate = 0x5B9FD4E2u;  // joaat("INPUT_VEH_ACCELERATE")
+inline constexpr std::uint32_t kControlBrake = 0x6E1F639Bu;       // joaat("INPUT_VEH_BRAKE")
 inline constexpr std::uint64_t kIsEntityInAir = 0xB68DFF497791C813ull;  // (entity) -> bool
 inline constexpr std::uint64_t kGetPedInVehicleSeat = 0x8F49AC9944BF22DDull;  // (vehicle, i32 seat, -1 = driver) -> ped
 inline constexpr std::uint64_t kGetEntityModel = 0x6DEF2C9A2589560Cull;       // (entity) -> u64
