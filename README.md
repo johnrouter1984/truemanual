@@ -47,7 +47,6 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 - the controller buttons only work with the clutch turned on. you can change them in the CONTROLS tab
 
 **jake brake**
-- theres no button for it, it works by itself in heavy trucks only
 - just let go of the gas while in gear and it slows the truck down. dont touch the brake or the clutch or it stops
 - you need to be going over about 11 mph with the revs up, so shift down to make it stronger. JAKE shows next to the gauge when its working
 
