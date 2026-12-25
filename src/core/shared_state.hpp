@@ -226,6 +226,8 @@ struct SharedState {
     std::atomic<std::uint64_t> own_gearbox{0};     // the gearbox of the car the player sits in, looked up (0: unknown)
     std::atomic<std::uint64_t> own_gearbox_ms{0};  // when
     std::atomic<bool> own_gearbox_proven{false};   // such a gearbox was seen updating: the lookup is right
+    std::atomic<std::uint64_t> own_car{0};         // which car that is (its handle, mixed), 0 = unknown
+    std::atomic<std::uint64_t> script_ms{0};       // when the script tick last ran (not while paused), 0 = never
     std::atomic<bool> other_vehicle{false};        // the player sits in a boat, an aircraft, on a bicycle, ...: not ours
     std::atomic<bool> on_slope{false};             // the car points up or down one
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
@@ -268,11 +270,18 @@ struct SharedState {
         return recent(menu_open_ms.load(std::memory_order_relaxed), now_ms, 500);
     }
 
+    // Whether the game stands still, as in the pause menu: VISE ticks once a game frame, so then
+    // nobody is there to say that a menu is open. Longer than the game's stutters.
+    bool paused(std::uint64_t now_ms) const {
+        const std::uint64_t script = script_ms.load(std::memory_order_relaxed);
+        return script != 0 && !recent(script, now_ms, 500) && !recent(physics_ms.load(std::memory_order_relaxed), now_ms, 500);
+    }
+
     // Whether the shift buttons are someone else's: a menu's, the phone's or a shop's. A
     // shop is just any building to park in, so there a trigger held gives them back:
     // hold the brake and shift into reverse to back out of a garage.
     bool buttons_taken(std::uint64_t now_ms) const {
-        return menu_open(now_ms) ||
+        return menu_open(now_ms) || paused(now_ms) ||
                (phone_keys.load(std::memory_order_relaxed) && !phone_known.load(std::memory_order_relaxed) &&
                 !on_call.load(std::memory_order_relaxed)) ||
                (recent(shop_ms.load(std::memory_order_relaxed), now_ms, 500) && pad_lt.load() <= kBrakePressed &&

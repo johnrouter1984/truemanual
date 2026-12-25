@@ -276,3 +276,17 @@ TEST_CASE("a controller that goes away lets go of the clutch and the triggers") 
     CHECK(s.drop_quiet_pad(9000));
     CHECK(s.clutch);  // the key still holds it
 }
+
+TEST_CASE("in the pause menu nothing ticks: its buttons, LB too, are its own") {
+    SharedState s;
+    CHECK_FALSE(s.buttons_taken(9000));  // the probe never ran: unknown
+    s.script_ms = 1000;
+    s.physics_ms = 1000;
+    CHECK_FALSE(s.buttons_taken(1400));  // a stutter
+    CHECK(s.buttons_taken(1600));
+    s.script_ms = 1600;  // parked, no car near being updated
+    CHECK_FALSE(s.buttons_taken(1700));
+    s.script_ms = 1000;
+    s.physics_ms = 1600;
+    CHECK_FALSE(s.buttons_taken(1700));
+}

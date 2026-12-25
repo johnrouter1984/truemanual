@@ -33,6 +33,7 @@ InVehicle g_last = InVehicle::Unknown;
 SeatWatch g_seat;
 Steady g_hidden;
 bool g_last_hidden = false;
+bool g_covered = false;  // a loading screen, a cutscene or faded out: hidden, but not for a shop
 
 bool call(std::uint64_t hash, vise_native_ctx_v1& c) { return call_native(g_host, hash, c); }
 
@@ -202,7 +203,8 @@ void find_gearbox(const Handle& car) {
     const std::uintptr_t gearbox = gearbox_of_vehicle(g_base, resolve(&handle), ReadMemory{});
     SharedState& s = shared();
     if (gearbox == 0) return;
-    s.own_gearbox.store(gearbox, std::memory_order_relaxed);
+    s.own_car.store(car.lo ^ (car.hi * 0x9E3779B97F4A7C15ull), std::memory_order_relaxed);
+    s.own_gearbox.store(gearbox, std::memory_order_release);
     s.own_gearbox_ms.store(now_ms(), std::memory_order_release);
 }
 
@@ -395,10 +397,10 @@ void end_stall(bool seated) {
 void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     SharedState& s = shared();
     if (g_stall.stalled() && !(g_stalled_car == car)) end_stall(false);
-    // In a cutscene or a shop the game may need the car to run.
+    // In a cutscene the game may need the car to run. Not in a shop: that is any garage parked in.
     const Config& c = config();
     const bool own_clutch = clutch_in_use(c);
-    if ((!c.stall_engine && !own_clutch) || !manual || s.screen_hidden.load(std::memory_order_relaxed)) {
+    if ((!c.stall_engine && !own_clutch) || !manual || g_covered) {
         end_stall(true);
         g_dead_car = {};
         return;
@@ -589,10 +591,12 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         g_natives_live = true;
         MT_INFO("vehicle probe: natives live");
     }
+    shared().script_ms.store(now_ms(), std::memory_order_relaxed);
     const bool shop = in_shop();
     shared().shop_ms.store(shop ? now_ms() : 0, std::memory_order_relaxed);
     // Not for a moment's answer: real ones last.
-    const bool hidden = g_hidden.update(screen_hidden(), now_ms(), 200) || shop;
+    g_covered = g_hidden.update(screen_hidden(), now_ms(), 200);
+    const bool hidden = g_covered || shop;
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
         if (may_log()) MT_INFO("screen hidden (loading, cutscene, shop or faded out): %s", hidden ? "yes" : "no");
@@ -654,6 +658,7 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_held = {};
     g_base = 0;
     shared().own_gearbox_ms.store(0, std::memory_order_relaxed);
+    shared().script_ms.store(0, std::memory_order_relaxed);
     shared().brake_hold.store(false, std::memory_order_relaxed);
     shared().other_vehicle.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);

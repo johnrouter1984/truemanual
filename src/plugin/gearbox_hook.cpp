@@ -120,6 +120,14 @@ void free_stuck(void* gearbox, std::uintptr_t key, std::uint64_t now) {
     s.freed.fetch_add(1, kRelaxed);
 }
 
+// Which car the gearbox is in, 0 = unknown. Read between two looks, as the player may change cars.
+std::uint64_t car_of(std::uintptr_t key, std::uint64_t now) {
+    const SharedState& s = shared();
+    if (s.own_gearbox_now(now) != key) return 0;
+    const std::uint64_t car = s.own_car.load(std::memory_order_acquire);
+    return s.own_gearbox.load(std::memory_order_acquire) == key ? car : 0;
+}
+
 // The gear the car was left in. False: busy just now.
 bool recall_gear(void* gearbox, std::uintptr_t key, std::optional<std::int32_t>& gear) {
     if (g_memory_busy.test_and_set(std::memory_order_acquire)) return false;
@@ -127,7 +135,7 @@ bool recall_gear(void* gearbox, std::uintptr_t key, std::optional<std::int32_t>&
         g_memory_toggles = t;
         g_memory.clear();
     }
-    gear = g_memory.recall(key, field<std::uintptr_t>(gearbox, gb::kHandling));
+    gear = g_memory.recall(key, field<std::uintptr_t>(gearbox, gb::kHandling), car_of(key, now_ms()));
     g_memory_busy.clear(std::memory_order_release);
     return true;
 }
@@ -145,7 +153,7 @@ void remember_gear(void* gearbox, std::uintptr_t key, std::int32_t gear) {
         g_memory_toggles = t;
         g_memory.clear();
     }
-    g_memory.remember(key, field<std::uintptr_t>(gearbox, gb::kHandling), gear);
+    g_memory.remember(key, field<std::uintptr_t>(gearbox, gb::kHandling), gear, car_of(key, now_ms()));
     g_memory_busy.clear(std::memory_order_release);
 }
 

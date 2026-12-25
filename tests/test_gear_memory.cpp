@@ -36,3 +36,25 @@ TEST_CASE("gears are kept by car, and forgotten when cleared") {
     m.clear();
     CHECK_FALSE(m.recall(115, 1));
 }
+
+TEST_CASE("another car of the same model at the same address isn't taken for the one that was there") {
+    GearMemory m;
+    m.remember(7, 70, 4, 1001);
+    CHECK(m.recall(7, 70, 1001) == 4);
+    CHECK_FALSE(m.recall(7, 70, 1002));
+    CHECK(m.recall(7, 70) == 4);  // which car isn't known: the address has to do
+    m.remember(7, 70, 5);         // nor does that make it forget which
+    CHECK_FALSE(m.recall(7, 70, 1002));
+    m.remember(7, 70, 2, 1002);
+    CHECK(m.recall(7, 70, 1002) == 2);
+    CHECK_FALSE(m.recall(7, 70, 1001));
+}
+
+TEST_CASE("a car the game put away and brought back keeps its gear, wherever its gearbox is now") {
+    GearMemory m;
+    m.remember(7, 70, 3, 1001);
+    CHECK(m.recall(9, 70, 1001) == 3);
+    m.remember(9, 70, 2, 1001);
+    CHECK(m.recall(9, 70, 1001) == 2);
+    CHECK_FALSE(m.recall(7, 70));
+}

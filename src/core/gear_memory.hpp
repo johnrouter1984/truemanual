@@ -14,21 +14,28 @@ namespace mt {
 // Not thread-safe. No allocation.
 class GearMemory {
 public:
-    // `handling`: the car's model data, so a new car at an old address isn't taken for it.
-    void remember(std::uintptr_t gearbox, std::uintptr_t handling, std::int32_t gear) {
+    // `handling`: the car's model data; `car`: which car it is, 0 = unknown. The game uses a
+    // gearbox's address again for another car once this one is gone, maybe of the same model.
+    void remember(std::uintptr_t gearbox, std::uintptr_t handling, std::int32_t gear, std::uint64_t car = 0) {
         Slot* at = nullptr;
-        for (auto& s : slots_)
-            if (s.gearbox == gearbox) at = &s;
+        for (auto& s : slots_) {
+            if (car != 0 && s.car == car && s.gearbox != gearbox) s = {};  // it has moved
+            else if (s.gearbox == gearbox) at = &s;
+        }
         if (at == nullptr) {
             at = &slots_[next_];
             next_ = (next_ + 1) % slots_.size();
         }
-        *at = {gearbox, handling, gear};
+        if (car == 0 && at->gearbox == gearbox && at->handling == handling) car = at->car;
+        *at = {gearbox, handling, car, gear};
     }
 
-    std::optional<std::int32_t> recall(std::uintptr_t gearbox, std::uintptr_t handling) const {
+    std::optional<std::int32_t> recall(std::uintptr_t gearbox, std::uintptr_t handling, std::uint64_t car = 0) const {
+        if (gearbox == 0) return std::nullopt;
         for (const auto& s : slots_)
-            if (gearbox != 0 && s.gearbox == gearbox && s.handling == handling) return s.gear;
+            if (car != 0 && s.car == car && s.handling == handling) return s.gear;
+        for (const auto& s : slots_)
+            if (s.gearbox == gearbox && s.handling == handling && (car == 0 || s.car == 0)) return s.gear;
         return std::nullopt;
     }
 
@@ -37,6 +44,7 @@ public:
 private:
     struct Slot {
         std::uintptr_t gearbox = 0, handling = 0;
+        std::uint64_t car = 0;
         std::int32_t gear = 0;
     };
     std::array<Slot, 16> slots_{};
