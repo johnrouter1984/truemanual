@@ -244,3 +244,20 @@ TEST_CASE("without a clutch button on the pad the page says what works the clutc
     st.apply({PauseActionKind::Clear});
     CHECK(st.notice.empty());
 }
+
+TEST_CASE("turning the clutch on or off keeps the keys as the page shows them") {
+    for (const char* ini : {"use_clutch = false\nkey_up = -\n", "use_clutch = true\nkey_up = -\n",
+                            "use_clutch = false\nshift_up = LB\nhands_off = VIEW\n", "key_down = NUM/\nkey_clutch = =\n"}) {
+        PauseMenuState st;
+        st.open_with(parse_config(ini).config);
+        st.select(static_cast<std::size_t>(PauseRow::UseClutch));
+        st.apply({PauseActionKind::Accept});
+        const Config c = parse_config(update_ini_from_pause_state(ini, st)).config;
+        CHECK(c.use_clutch == st.values.use_clutch);
+        CHECK(c.keys.up == st.values.keys.up);
+        CHECK(c.keys.down == st.values.keys.down);
+        CHECK(c.keys.toggle == st.values.keys.toggle);
+        CHECK(c.shift_up == st.values.shift_up);
+        CHECK(c.hands_off == st.values.hands_off);
+    }
+}

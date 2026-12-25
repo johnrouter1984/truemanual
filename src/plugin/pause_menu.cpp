@@ -563,6 +563,12 @@ void flush_state_to_live_and_ini(PauseMenuState& st) {
     g_unsaved = false;
     if (g_ini_path.empty()) return;
     const auto existing = read_text_file(g_ini_path);
+    std::error_code ec;
+    if (!existing && (std::filesystem::exists(g_ini_path, ec) || ec)) {
+        // There, but not to be read now: writing would lose what else is in it.
+        MT_WARN("pause menu: couldn't read the ini, so the settings aren't saved; they last until the game is closed");
+        return;
+    }
     write_ini(update_ini_from_pause_state(existing ? std::string_view(*existing) : std::string_view{}, st));
 }
 
@@ -632,6 +638,10 @@ void VISE_CALL on_key(void* /*user*/, uint32_t vk_code, int32_t down, uint32_t m
     g_input_is_gamepad.store(false, std::memory_order_release);
     if (!g_key_poller.accept_from_vise(vk_code)) return;
     if (auto act = action_from_vk(vk_code, modifiers)) {
+        // Held down, only moving and adjusting go on.
+        const bool moves = act->kind == PauseActionKind::Up || act->kind == PauseActionKind::Down ||
+                           act->kind == PauseActionKind::Left || act->kind == PauseActionKind::Right;
+        if ((modifiers & VISE_KEY_MOD_REPEAT) != 0 && !moves) return;
         g_state.apply(*act);
         flush_state_to_live_and_ini(g_state);
     }
@@ -714,6 +724,7 @@ void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
             if (tab != tab_before) g_first = 0;
             g_first = look::first_shown(settings_items(tab), g_first, g_state.selected);
             first = g_first;
+            if (g_state.close_requested) g_mouse.dragging_row = -1;  // left with a slider in hand: saved too
             flush_state_to_live_and_ini(g_state);
             st = g_state;
             if (g_state.close_requested) {

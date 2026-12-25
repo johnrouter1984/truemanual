@@ -454,7 +454,10 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
     }
 }
 
-std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuState& st) {
+namespace {
+
+// `every_bind`: write all the buttons and keys, changed or not.
+std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool every_bind) {
     struct Entry {
         std::string_view key;
         std::string value;
@@ -493,10 +496,10 @@ std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuSta
     // Buttons that clash in the file are read as others: once one changes, write them all.
     constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch"};
     constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch"};
-    bool pads = false, keys = false;
+    bool pads = every_bind, keys = every_bind;
     for (const PauseRow r : kPadRows) pads = pads || c.*pad_of(r) != old.*pad_of(r);
     for (const PauseRow r : kKeyRows) keys = keys || c.keys.*key_of(r) != old.keys.*key_of(r);
-    const bool all = !parsed.warnings.empty();
+    const bool all = every_bind || !parsed.warnings.empty();
     for (std::size_t i = 0; i < std::size(kPadRows); ++i) {
         const auto b = pad_of(kPadRows[i]);
         if (pads && (all || c.*b != old.*b)) entries.push_back({kPadKeys[i], c.*b == 0 ? "off" : std::string(button_name(c.*b))});
@@ -540,6 +543,24 @@ std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuSta
         if (!out.empty() && out.back() != '\n') out.append(eol);
         out.append(e.key).append(" = ").append(e.value).append(eol);
     }
+    return out;
+}
+
+// Whether the buttons and keys are the same. The clutch's don't matter while it is off.
+bool same_binds(const Config& a, const Config& b) {
+    for (const PauseRow r : kPadRows)
+        if (a.*pad_of(r) != b.*pad_of(r) && (r != PauseRow::PadClutch || a.use_clutch)) return false;
+    for (const PauseRow r : kKeyRows)
+        if (a.keys.*key_of(r) != b.keys.*key_of(r) && (r != PauseRow::KeyClutch || a.use_clutch)) return false;
+    return true;
+}
+
+}  // namespace
+
+std::string update_ini_from_pause_state(std::string_view ini, const PauseMenuState& st) {
+    std::string out = updated_ini(ini, st, false);
+    // Which buttons clash in the file depends on use_clutch: with that changed it may read as others.
+    if (!same_binds(st.values, parse_config(out).config)) out = updated_ini(ini, st, true);
     return out;
 }
 

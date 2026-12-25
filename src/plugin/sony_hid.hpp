@@ -114,7 +114,7 @@ struct Pad {
     bool bluetooth = false;
     HANDLE handle = INVALID_HANDLE_VALUE;
     std::unique_ptr<OVERLAPPED> ov;
-    std::unique_ptr<std::array<std::uint8_t, 128>> buf;
+    std::unique_ptr<std::array<std::uint8_t, 1024>> buf;  // Windows wants room for the longest report (547, a DualShock 4 over Bluetooth)
     bool pending = false;
     std::uint32_t state = 0;
 
@@ -210,7 +210,7 @@ inline std::optional<Pad> open_pad(const wchar_t* path) {
     p.ov = std::make_unique<OVERLAPPED>();
     *p.ov = {};
     p.ov->hEvent = ev;
-    p.buf = std::make_unique<std::array<std::uint8_t, 128>>();
+    p.buf = std::make_unique<std::array<std::uint8_t, 1024>>();
     return p;
 }
 

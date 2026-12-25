@@ -65,7 +65,7 @@ bool button_detour(void* gamepad, int sdl_button) {
         const std::uint32_t raw = down ? (g_raw.fetch_or(bit, std::memory_order_relaxed) | bit)
                                        : (g_raw.fetch_and(~bit, std::memory_order_relaxed) & ~bit);
         const std::uint32_t game = pad_buttons(raw, now);
-        if ((bit & pad_watched()) != 0) out = down && (game & bit) != 0;
+        if ((bit & pad_watched()) != 0) out = (game & bit) != 0;  // also a tap given back a moment after it (automatic)
     }
     if (out && bit != 0) source.sdl_active(now);
     return out;
