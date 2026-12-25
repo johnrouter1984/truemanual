@@ -352,7 +352,11 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
 
     std::array<float, kMaxGears> ratios{};
     std::copy_n(table, b.count, ratios.begin());
-    const std::int32_t pending = s.pending.exchange(0, kRelaxed);
+    // A button pressed as the game paused was for its menu. With the engine off the gearbox may stand
+    // still too, but there the shifts asked for meanwhile are meant.
+    static std::atomic<std::uint64_t> last_step{0};
+    const bool resumed = !recent(last_step.exchange(now, kRelaxed), now, 600) && !recent(s.engine_off_ms.load(kRelaxed), now, 5000);
+    const std::int32_t asked = s.pending.exchange(0, kRelaxed), pending = resumed ? 0 : asked;
     const Config& cfg = config();
     const bool reverse_gear = cfg.reverse_gear;
     const float over_rev_limit = cfg.over_rev_limit > 0.0f ? cfg.over_rev_limit : 1e9f;

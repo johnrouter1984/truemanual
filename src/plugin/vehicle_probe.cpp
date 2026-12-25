@@ -220,6 +220,14 @@ Driver driver_of(const Handle& car, const Handle& ped) {
     return Handle{c.returns[0], c.returns[1]} == ped ? Driver::Player : Driver::NotPlayer;
 }
 
+bool in_air(const Handle& car) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 2;
+    c.args[0] = car.lo;
+    c.args[1] = car.hi;
+    return call(native::kIsEntityInAir, c) && c.return_count >= 1 && (c.returns[0] & 0xFF) != 0;
+}
+
 // Reads which way the player's car rolls, and holds it still when the brake asks. A
 // call that fails leaves the last direction, which counts for a moment only.
 // Whether the car is held.
@@ -240,6 +248,8 @@ bool roll_and_hold(const Handle& car, float dt) {
     s.rolling.store(static_cast<std::int8_t>(rolling_from(s.rolling.load(std::memory_order_relaxed), *v)),
                     std::memory_order_relaxed);
     s.rolling_ms.store(now_ms(), std::memory_order_relaxed);
+    // In the air nothing holds it: neither the brake nor the engine.
+    if (dropping(facing, velocity, *v) && in_air(car)) return false;
     // Stalled in gear with the clutch out: the engine holds the wheels, so the car jerks to a stop and stays.
     if (s.stalled.load(std::memory_order_relaxed) && !s.clutch.load(std::memory_order_relaxed) &&
         s.gear.load(std::memory_order_relaxed) != 0 && std::fabs(*v) < 4.0f && s.road_speed.load() < 4.0f)
@@ -432,6 +442,7 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     const bool known = own != 0 && own == s.player.load(std::memory_order_relaxed);
     s.stalled.store(g_stall.stalled() && (!dead || known), std::memory_order_relaxed);
     s.engine_off.store(g_stall.stalled(), std::memory_order_relaxed);
+    if (g_stall.stalled()) s.engine_off_ms.store(now_ms(), std::memory_order_relaxed);
     if (cmd == EngineCmd::None) return;
     g_stalled_car = car;
     set_engine(car, cmd == EngineCmd::Restart, cmd == EngineCmd::KeepOff, cmd == EngineCmd::KeepOff);

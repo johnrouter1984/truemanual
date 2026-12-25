@@ -221,6 +221,7 @@ struct SharedState {
 
     // Script tick → everyone.
     std::atomic<bool> stalled{false};              // the engine is stalled (StallWatch)
+    std::atomic<std::uint64_t> engine_off_ms{0};   // when that was last so
     std::atomic<bool> engine_off{false};           // that, or a dead car that waits for the clutch and the throttle
     std::atomic<std::int8_t> in_vehicle{static_cast<std::int8_t>(InVehicle::Unknown)};
     std::atomic<std::uint64_t> own_gearbox{0};     // the gearbox of the car the player sits in, looked up (0: unknown)

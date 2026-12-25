@@ -70,6 +70,7 @@ inline constexpr std::uint64_t kGetEntitySpeed = 0x5ACC207E04945AEFull;
 inline constexpr std::uint64_t kGetVehiclePedIsUsing = 0xE5D157829F6B52FEull;    // (ped, bool) -> vehicle (2 cells)
 inline constexpr std::uint64_t kGetEntityForwardVector = 0xA44F6468DBED263Full;  // (entity) -> vector
 inline constexpr std::uint64_t kGetEntitySpeedVector = 0x95BE623A0D24F67Eull;    // (entity, bool relative) -> vector
+inline constexpr std::uint64_t kIsEntityInAir = 0xB68DFF497791C813ull;  // (entity) -> bool
 inline constexpr std::uint64_t kGetPedInVehicleSeat = 0x8F49AC9944BF22DDull;  // (vehicle, i32 seat, -1 = driver) -> ped
 inline constexpr std::uint64_t kGetEntityModel = 0x6DEF2C9A2589560Cull;       // (entity) -> u64
 // (u64 model) -> bool. The names as VISE's scripts/sync-vi-natives.py corrects them.

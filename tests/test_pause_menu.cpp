@@ -228,3 +228,19 @@ TEST_CASE("pause menu: the two resets keep to their own tab") {
     CHECK(st.values.shift_up == button::kX);
     CHECK(st.values.keys.up == key::kLBracket);
 }
+
+TEST_CASE("without a clutch button on the pad the page says what works the clutch") {
+    PauseMenuState st;
+    st.open_with(Config{});
+    st.select(static_cast<std::size_t>(PauseRow::PadClutch));
+    st.apply({PauseActionKind::Clear});
+    CHECK(st.pad_bind(static_cast<std::size_t>(PauseRow::PadClutch)) == 0);
+    CHECK_FALSE(st.notice.empty());
+
+    Config c;
+    c.use_clutch = false;
+    st.open_with(c);
+    st.select(static_cast<std::size_t>(PauseRow::PadClutch));
+    st.apply({PauseActionKind::Clear});
+    CHECK(st.notice.empty());
+}

@@ -42,6 +42,10 @@ std::optional<float> forward_speed(const Vec3& facing, const Vec3& velocity) {
     return v;
 }
 
+bool dropping(const Vec3& facing, const Vec3& velocity, float forward_speed) {
+    return std::fabs(velocity.z - facing.z * forward_speed) > 0.12f;
+}
+
 int rolling_from(int was, float v) {
     if (v > (was > 0 ? 0.5f : 1.0f)) return 1;
     if (v < (was < 0 ? -0.5f : -1.0f)) return -1;

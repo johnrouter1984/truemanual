@@ -145,6 +145,7 @@ bool swap_in(std::span<const PauseRow> rows, PauseRow row, T to, Get get, Used u
 }
 
 constexpr std::string_view kSwapped = "It was in use, so the two have swapped places.";
+constexpr std::string_view kKeyClutchOnly = "Now only the clutch key works the clutch. To shift without one, turn Clutch off above.";
 constexpr std::string_view kRefused = "That one is needed by another control. Change that one first.";
 
 }  // namespace
@@ -283,7 +284,9 @@ void PauseMenuState::apply(PauseAction action) {
             if (!can_clear(selected)) return;
             if (const auto b = pad_of(row)) values.*b = 0;
             if (const auto k = key_of(row)) values.keys.*k = 0;
-            notice = {};
+            notice = row == PauseRow::PadClutch && values.use_clutch && uses_keys(values.input) && values.keys.clutch != 0
+                         ? kKeyClutchOnly
+                         : std::string_view{};
             dirty = true;
             return;
         case PauseActionKind::Back: close_requested = true; return;

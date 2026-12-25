@@ -68,6 +68,10 @@ struct Vec3 {
 // and velocity in the world; nullopt when they make no sense.
 std::optional<float> forward_speed(const Vec3& facing, const Vec3& velocity);
 
+// Whether the car drops (or is thrown up) rather than rolls: its speed up or down is not what its
+// way forwards accounts for. Setting its speed along the way it faces would hang it in the air.
+bool dropping(const Vec3& facing, const Vec3& velocity, float forward_speed);
+
 // Which way the car rolls, from that speed and the last answer: beyond 1 m/s it
 // counts, and it stays until under 0.5, so it doesn't flicker. Sliding sideways: 0.
 int rolling_from(int was, float forward_speed);

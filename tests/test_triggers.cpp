@@ -96,3 +96,11 @@ TEST_CASE("holding: down to a full stop, either way, and no flicker against a cr
     CHECK(changes == 1);
     CHECK(v == 0.0f);
 }
+
+TEST_CASE("a car in the air drops; one on a slope only rolls") {
+    CHECK_FALSE(dropping({0, 1, 0}, {0, 0, 0}, 0));
+    CHECK_FALSE(dropping({0, 0.95f, 0.3f}, {0, 0.95f, 0.3f}, 1));
+    CHECK_FALSE(dropping({0, 0.95f, -0.3f}, {0, -0.95f, 0.3f}, -1));
+    CHECK(dropping({0, 1, 0}, {0, 0.5f, -0.3f}, 0.5f));  // one step of falling
+    CHECK(dropping({0, 1, 0}, {0, 0.5f, 0.8f}, 0.5f));
+}
