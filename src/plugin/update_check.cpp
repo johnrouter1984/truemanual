@@ -27,7 +27,7 @@ constexpr wchar_t kHost[] = L"api.github.com";
 constexpr wchar_t kVisePath[] = L"/repos/letilav0/VISE/releases?per_page=10";
 constexpr wchar_t kPath[] = L"/repos/johnrouter1984/truemanual/releases?per_page=20";
 constexpr std::size_t kMostBytes = 1024 * 1024;
-constexpr float kShowSec = 12.0f, kFadeSec = 0.4f;
+constexpr float kShowSec = 15.0f, kFadeSec = 0.4f;
 
 vise_handle_t g_hud{};
 vise_handle_t g_tick{};
@@ -38,8 +38,8 @@ struct Card {
 };
 std::vector<Card> g_cards;  // written by the thread before g_found
 std::wstring g_plugins;     // the folder of the ini
-float g_shown = 0.0f;  // overlay thread
-std::uint64_t g_last_frame = 0;
+std::uint64_t g_first_shown = 0;  // overlay thread; 0 = not yet
+bool g_over = false;
 
 struct Handle {
     HINTERNET h;
@@ -140,18 +140,21 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
 }
 
 void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
-    if (!g_found.load(std::memory_order_acquire) || g_shown >= kShowSec) return;
+    if (!g_found.load(std::memory_order_acquire) || g_over) return;
     if (d == nullptr || d->size < offsetof(vise_draw_api_v1, measure_text_px) + sizeof(void*) || !d->draw_rect ||
         !d->draw_text_px || !d->measure_text_px || !(d->viewport_height > 0.0f))
         return;
-    // In the game only: its time stands still over a loading screen, a cutscene and in menus.
+    // In the game only. Once shown it goes for good after kShowSec, whatever hid it meanwhile.
     const SharedState& s = shared();
     const std::uint64_t now = now_ms();
-    const std::uint64_t ms = now - g_last_frame;
-    g_last_frame = now;
-    if (s.screen_hidden.load(std::memory_order_relaxed) || s.menu_open(now) || s.vehicle() == InVehicle::Unknown) return;
-    g_shown += ms < 200 ? static_cast<float>(ms) / 1000.0f : 0.0f;
-    const float a = std::clamp(std::min(g_shown, kShowSec - g_shown) / kFadeSec, 0.0f, 1.0f);
+    const float shown = g_first_shown == 0 ? 0.0f : static_cast<float>(now - g_first_shown) / 1000.0f;
+    if (shown >= kShowSec) {
+        g_over = true;
+        return;
+    }
+    if (s.screen_hidden.load(std::memory_order_relaxed) || s.menu_open(now) || s.paused(now) || s.vehicle() == InVehicle::Unknown) return;
+    if (g_first_shown == 0) g_first_shown = now;
+    const float a = std::clamp(std::min(shown, kShowSec - shown) / kFadeSec, 0.0f, 1.0f);
     if (a <= 0.0f) return;
 
     const float u = std::clamp(d->viewport_height / 1080.0f, 0.6f, 3.0f);
