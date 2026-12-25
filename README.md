@@ -23,7 +23,9 @@ A drop-in manual gearbox for GTA VI
    [latest release](https://github.com/johnrouter1984/Eq-Transmission-control-truebrake/releases/latest).
 2. Drag both files into VISE's `plugins\` folder, next to your runner
 
+## Updating
 
+You only need to replace the .asi file, if i make big changes to the .ini i will specify in the release notes
 
 ## License and credits
 
