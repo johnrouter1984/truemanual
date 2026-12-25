@@ -11,11 +11,14 @@ constexpr float kMph130 = 58.1152f;
 constexpr float kQuarterMileM = 402.336f;
 }  // namespace
 
-void KinematicsTracker::update(float local_vx, float local_vy, float dt_sec) {
+void KinematicsTracker::update(float local_vx, float local_vy, float dt_sec, float heading) {
     const float dt = std::clamp(dt_sec, 0.001f, 0.2f);
     if (has_prev) {
-        const float raw_lat = (local_vx - prev_vx) / (dt * kGravity);
-        const float raw_lon = (local_vy - prev_vy) / (dt * kGravity);
+        // The car's own directions turn with it: what that does to the velocity counts too.
+        float turned = std::remainder(heading - prev_heading, 6.2831853f);
+        if (!std::isfinite(turned) || std::fabs(turned) > 0.5f) turned = 0.0f;
+        const float raw_lat = (local_vx - prev_vx - turned * local_vy) / (dt * kGravity);
+        const float raw_lon = (local_vy - prev_vy + turned * local_vx) / (dt * kGravity);
         const float clamped_lat = std::clamp(raw_lat, -3.5f, 3.5f);
         const float clamped_lon = std::clamp(raw_lon, -3.5f, 3.5f);
         const float alpha = std::min(1.0f, dt * 14.0f);
@@ -24,6 +27,7 @@ void KinematicsTracker::update(float local_vx, float local_vy, float dt_sec) {
     }
     prev_vx = local_vx;
     prev_vy = local_vy;
+    prev_heading = heading;
     has_prev = true;
 
     const float speed = std::hypot(local_vx, local_vy);
@@ -119,9 +123,11 @@ void DragTimerState::update(float speed_ms, float raw_rt, float raw_lt, float dt
         braking_run = true;
         brake_dist_m = 0.0f;
     } else if (braking_run) {
-        if (raw_rt >= 0.20f) {
+        if (raw_rt >= 0.20f || raw_lt < 0.10f) {  // no longer braking: no 60-0 to time
             braking_run = false;
             brake_dist_m = 0.0f;
+        } else if (speed_ms >= kMph60) {
+            brake_dist_m = 0.0f;  // counted from 60, however fast it was going before
         } else {
             brake_dist_m += speed_ms * dt;
         }

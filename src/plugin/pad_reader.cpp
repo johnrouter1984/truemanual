@@ -35,7 +35,7 @@ ShiftContext shift_context(bool driving, std::uint64_t now) {
     const SharedState& s = shared();
     const bool shifts = s.lever() || (config().auto_temp_manual && !s.manual.load(kRelaxed));
     return {driving, s.in_car(now), shifts, s.gauge_ready.load(kRelaxed), s.buttons_taken(now),
-            s.by_hand() && !s.armed.load(kRelaxed)};
+            s.by_hand() && !s.armed.load(kRelaxed), s.by_hand() && s.has_truck_range(config())};
 }
 
 PadSource& pad_source() { return g_source; }
@@ -53,16 +53,18 @@ void pad_reader_setup() {
     const std::uint32_t clutch = pad && c.use_clutch ? c.clutch : 0;
     const std::uint32_t gauge = pad ? c.gauge_toggle : 0;
     const bool gauge_elsewhere = !pad && c.keys.gauge != 0;
+    const bool trucks = clutch != 0 && c.truck_range_splitter != TruckMode::Off;
     // The game's in-car wheels and menus: open while LB or DPAD LEFT is held.
     const std::uint32_t menus = pad ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
-    const ShiftKeys keys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus};
+    const ShiftKeys keys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus,
+                         {trucks ? c.truck_range : 0, trucks ? c.truck_split : 0}};
     // Held for moments only, by a reading of the pad.
     while (g_busy.test_and_set(std::memory_order_acquire)) std::this_thread::yield();
     if (!(keys == g_shift_keys)) {
         g_shift_keys = keys;
         g_shift = ShiftInput(keys);
     }
-    const std::uint32_t watched = up | down | clutch | c.hands_off | gauge | menus;
+    const std::uint32_t watched = up | down | clutch | c.hands_off | gauge | menus | keys.trucks[0] | keys.trucks[1];
     g_watched.store(watched, kRelaxed);
     g_listened.store(PhoneKeys::kButtons & ~watched, kRelaxed);
     g_pad_shifts.store(pad, kRelaxed);
@@ -74,6 +76,11 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
     if (g_busy.test_and_set(std::memory_order_acquire)) return g_out.load(kRelaxed);
     SharedState& s = shared();
     const bool driving = s.driving(now);
+    // First of all: D-pad up with the clutch held doesn't open the phone.
+    const TruckButtons trucks = g_shift.take_trucks(raw, shift_context(driving, now));
+    raw &= ~trucks.taken;
+    if (trucks.range) s.switch_range();
+    if (trucks.split) s.switch_split();
     s.phone_keys.store(g_phone_keys.update(raw, driving, now), kRelaxed);
     s.phone_opened_ms.store(g_phone_keys.opened(), kRelaxed);
     const ShiftContext ctx = shift_context(driving, now);

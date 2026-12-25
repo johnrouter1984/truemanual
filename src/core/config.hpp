@@ -47,6 +47,9 @@ struct Config {
     std::uint32_t shift_down = button::kB;
     std::uint32_t clutch = button::kLB;     // VICTORY_MANUAL_CLUTCH; 0 = none; only with use_clutch
     bool use_clutch = true;                 // false: no clutch at all (clutch and key_clutch do nothing)
+    // With the clutch button held (truck_range_splitter): low / high range and the splitter; 0 = none.
+    std::uint32_t truck_range = button::kUp;
+    std::uint32_t truck_split = button::kRight;
     std::uint32_t hands_off = button::kDown;  // held: all buttons are the game's; 0 = off (not in Manual-6)
     float over_rev_limit = game::kOverRevLimit;  // Manual-6 hard-codes 115%; 0 = never refuse a downshift
     // Manual: reverse is a gear below first, driven with RT; LT only ever brakes.

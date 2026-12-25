@@ -9,6 +9,7 @@
 #include <bit>
 #include <cstdint>
 
+#include "core/config.hpp"
 #include "core/triggers.hpp"
 
 namespace mt {
@@ -188,6 +189,14 @@ struct Telemetry {
 struct SharedState {
     Telemetry telemetry;
 
+    // Whether this car has a low range and a splitter to switch.
+    bool has_truck_range(const Config& c) const {
+        return c.truck_range_splitter == TruckMode::Always ||
+               (c.truck_range_splitter == TruckMode::Auto && heavy_truck.load(std::memory_order_relaxed));
+    }
+    void switch_range() { truck_low.store(!truck_low.load(std::memory_order_relaxed), std::memory_order_relaxed); }
+    void switch_split() { truck_split.store(!truck_split.load(std::memory_order_relaxed), std::memory_order_relaxed); }
+
     // Set once an input path hides buttons; without it the plugin never shifts.
     std::atomic<bool> input_ready{false};
 
@@ -255,6 +264,7 @@ struct SharedState {
     std::atomic<bool> yield_gear{false};           // a big slide: the gearbox may pick its gear
     std::atomic<bool> heavy_truck{false};
     std::atomic<bool> truck_low{false}, truck_split{false};
+    std::atomic<bool> truck_waits{false};  // the range asked for would over-rev the engine: not in yet
 
     // Input thread → input thread and the log (reverse_gear's trigger mapping).
     AtomicFloat pad_lt;                    // the pad's LT 0..1, also for keeping the player's car while braking
@@ -477,6 +487,9 @@ struct SharedState {
         neutral_held.store(false, std::memory_order_relaxed);
         parked.store(false, std::memory_order_relaxed);
         launch_staged.store(false, std::memory_order_relaxed);
+        truck_low.store(false, std::memory_order_relaxed);
+        truck_split.store(false, std::memory_order_relaxed);
+        truck_waits.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         adopt_gear.store(false, std::memory_order_relaxed);
         players_found.fetch_add(1, std::memory_order_relaxed);

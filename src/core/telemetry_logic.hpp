@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace mt {
 
@@ -14,6 +15,7 @@ namespace mt {
 struct KinematicsTracker {
     float prev_vx = 0.0f;
     float prev_vy = 0.0f;
+    float prev_heading = 0.0f;
     bool has_prev = false;
     float g_lat = 0.0f;
     float g_lon = 0.0f;
@@ -22,7 +24,9 @@ struct KinematicsTracker {
     float drift_grace_sec = 0.0f;
 
     // local_vx: lateral m/s (+right), local_vy: forward m/s (+forward).
-    void update(float local_vx, float local_vy, float dt_sec);
+    // `heading`: where the nose points, radians, + to the left; without it a bend taken at a steady
+    // speed has no sideways force. NaN: not known.
+    void update(float local_vx, float local_vy, float dt_sec, float heading = std::numeric_limits<float>::quiet_NaN());
 
     void reset() { *this = {}; }
 };

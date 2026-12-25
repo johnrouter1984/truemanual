@@ -81,6 +81,15 @@ bool velocity(const ExtrasCar& car, float& side, float& ahead) {
     return std::isfinite(side) && std::isfinite(ahead);
 }
 
+// Where the nose points, radians, + to the left; NaN when the game doesn't say.
+float heading_of(const ExtrasCar& car) {
+    auto c = about(car.lo, car.hi);
+    if (!ask(native::kGetEntityForwardVector, c, 2)) return kNan;
+    const float x = std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0]));
+    const float y = std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0] >> 32));
+    return std::atan2(-x, y);
+}
+
 void read_fuel(const ExtrasCar& car, Telemetry& t) {
     alignas(16) float tank[4]{}, level[4]{};
     auto c = about(car.lo, car.hi, 4);
@@ -167,7 +176,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const bool slides = c.hud_drift_telemetry || c.hud_gforce_globe || c.esc_mode != AssistLevel::Off || c.power_slide_protection;
     const bool moved = slides && velocity(car, side, ahead);
     if (moved) {
-        g_car.motion.update(side, ahead, dt);
+        g_car.motion.update(side, ahead, dt, c.hud_gforce_globe ? heading_of(car) : kNan);
         t.g_side.store(g_car.motion.g_lat);
         t.g_ahead.store(g_car.motion.g_lon);
         t.drift_deg.store(g_car.motion.drift_angle_deg);

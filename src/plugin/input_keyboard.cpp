@@ -40,10 +40,10 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
 
     // A truck's range and splitter.
     static bool range_was = false, split_was = false;
-    const bool trucks = c.truck_range_splitter != TruckMode::Off && game_has_focus() && driving && !ctx.menu;
+    const bool trucks = s.has_truck_range(c) && game_has_focus() && driving && !ctx.menu;
     const bool range = trucks && held(k.range), split = trucks && held(k.split);
-    if (range && !range_was) s.truck_low.store(!s.truck_low.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    if (split && !split_was) s.truck_split.store(!s.truck_split.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    if (range && !range_was) s.switch_range();
+    if (split && !split_was) s.switch_split();
     range_was = range;
     split_was = split;
 }

@@ -30,8 +30,8 @@ off by default, turn them on in the settings menu or in the .ini:
 | clutch | LB | - |
 | manual / automatic | press both shift buttons together | = |
 | show / hide gauge | hold down on the d-pad and press B | 0 |
-| truck low / high range | no button, use the key | L |
-| truck splitter | no button, use the key | K |
+| truck low / high range | hold the clutch and press d-pad up | L |
+| truck splitter | hold the clutch and press d-pad right | K |
 
 it starts in automatic, so switch to manual first. in reverse RT or W drives and LT or S brakes. to start a stalled car hold the clutch and the gas. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
 
@@ -41,10 +41,10 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 
 **truck range and splitter** (Range and Splitter)
 - works in manual. pick "Heavy Trucks" for only big trucks or "Every Car" for everything
-- press L to go between low and high range. low pulls harder but tops out slower, use it for hills or getting moving. if you are going too fast for low it waits until you slow down
-- press K to turn the splitter on or off. its like half a gear up, so you can go 3rd, 3rd split, 4th, 4th split
-- it shows LOW or HIGH next to the gauge, and SPLIT when the splitter is on
-- there is no controller button for these, but you can put the keys on back paddles or with steam input
+- press L (or hold the clutch and press d-pad up) to go between low and high range. low pulls harder but tops out slower, use it for hills or getting moving. if you are going too fast for low it waits until you slow down
+- press K (or hold the clutch and press d-pad right) to turn the splitter on or off. its like half a gear up, so you can go 3rd, 3rd split, 4th, 4th split
+- it shows LOW or HIGH next to the gauge, TOO FAST while low is waiting, and SPLIT when the splitter is on
+- the controller buttons only work with the clutch turned on. you can change them in the CONTROLS tab
 
 **jake brake**
 - theres no button for it, it works by itself in heavy trucks only

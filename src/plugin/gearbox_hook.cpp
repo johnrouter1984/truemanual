@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -95,6 +96,7 @@ std::atomic_flag g_extras_busy = ATOMIC_FLAG_INIT;
 
 // The slipping clutch, and the trucks' final drives, to put back.
 Slip g_slip;
+std::atomic<std::uintptr_t> g_slip_key{0};  // whose, 0 = none: the other cars needn't look
 std::atomic<bool> g_slipping{false};
 FinalDrives g_finals;
 std::atomic<bool> g_finals_any{false};
@@ -305,6 +307,7 @@ void clutch_after(void* gearbox, std::uintptr_t key, float grip = 1.0f) {
     }
     if (own == kDriveFading || g_back_busy.test_and_set(std::memory_order_acquire)) return;  // a shift works the clutch itself
     g_slip = {key, own, field<float>(gearbox, gb::kClutchNow), field<float>(gearbox, gb::kClutchTarget), grip};
+    g_slip_key.store(key, kRelaxed);
     set_field<float>(gearbox, gb::kClutchNow, grip);
     set_field<float>(gearbox, gb::kClutchTarget, grip);
     set_field<std::int32_t>(gearbox, gb::kDriveState, kDriveFading);
@@ -313,6 +316,7 @@ void clutch_after(void* gearbox, std::uintptr_t key, float grip = 1.0f) {
 
 // What the slipping clutch replaced, back in.
 void end_slip(void* gearbox, std::uintptr_t key) {
+    if (g_slip_key.load(kRelaxed) != key) return;
     if (g_back_busy.test_and_set(std::memory_order_acquire)) return;
     if (g_slip.restores(key, field<std::int32_t>(gearbox, gb::kDriveState))) {
         set_field<float>(gearbox, gb::kClutchNow, g_slip.now);
@@ -320,6 +324,7 @@ void end_slip(void* gearbox, std::uintptr_t key) {
         set_field<std::int32_t>(gearbox, gb::kDriveState, g_slip.drive);
     }
     if (g_slip.gearbox == key) g_slip = {};
+    g_slip_key.store(0, kRelaxed);
     g_back_busy.clear(std::memory_order_release);
 }
 
@@ -337,6 +342,35 @@ float set_final_drive(void* gearbox, std::uintptr_t key, float times) {
     }
     g_back_busy.clear(std::memory_order_release);
     return times;
+}
+
+// The range the player's truck is in now, as its final drive is changed: 1 = the game's own.
+std::atomic<float> g_range{1.0f};
+std::atomic<std::uintptr_t> g_range_key{0};  // whose, 0 = none
+
+// The truck's range asked for, or the one it is in while the engine would over-rev in that.
+float pick_range(std::uintptr_t key, const GearboxView& b, std::span<const float> ratios, const EngineReading& e, float asked,
+                 float limit, std::uint64_t now) {
+    SharedState& s = shared();
+    const float had = g_range_key.load(kRelaxed) == key ? g_range.load(kRelaxed) : 1.0f;
+    float out = asked;
+    if (asked > had && e.top > 0.0f && !s.neutral_held.load(kRelaxed)) {
+        // With the clutch in the engine turns by itself: go by the speed, as for a gear.
+        std::optional<float> revs = e.speed / e.top * asked / had;
+        if (g_side_busy.test_and_set(std::memory_order_acquire)) {
+            revs = std::numeric_limits<float>::infinity();  // at the next step
+        } else {
+            const std::int32_t held = s.held.load(kRelaxed), gear = held >= b.first && held <= b.top() ? held : b.engaged;
+            if (s.clutch.load(kRelaxed) || g_free_revs.free(now))
+                revs = g_free_revs.share(ratios[static_cast<std::size_t>(gear)] * asked, s.road_speed.load(), e.top);
+            g_side_busy.clear(std::memory_order_release);
+        }
+        if (revs && *revs > limit) out = had;
+    }
+    s.truck_waits.store(out != asked, kRelaxed);
+    g_range.store(out, kRelaxed);
+    g_range_key.store(key, kRelaxed);
+    return out;
 }
 
 // What the optional features make of the throttle, and how far the clutch grips.
@@ -445,6 +479,10 @@ void automatic(void* gearbox, std::uintptr_t key, GearboxView b, std::span<const
 
     const bool forward = !reverse && !neutral && b.engaged >= b.first && b.engaged <= b.top();
     if (forward && !g_extras_busy.test_and_set(std::memory_order_acquire)) {
+        if (g_extras.key != key) {  // another car: the gear picked for the last one isn't for it
+            g_extras.brief = {};
+            s.brief_gear.store(0, kRelaxed);
+        }
         const std::int32_t in = b.engaged - b.first + 1;
         if (pending < 0 && !sel) {
             const std::int32_t base = s.brief_gear.load(kRelaxed) > 0 ? s.brief_gear.load(kRelaxed) : in;
@@ -544,6 +582,8 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (frozen && guess) keep(key, now);
     const Match match = mine != LookedUp::Unknown ? Match::Unknown : match_rpm(key, speed, now);
     const bool player = match == Match::Unknown ? guess : match == Match::Yes;
+    const std::uint64_t ride = s.ride_gearbox.load(kRelaxed);
+    const bool rides_other = ride != 0 && ride != key && s.vehicle() == InVehicle::No;
     if (player) {
         if (s.player.load(kRelaxed) != key) s.new_player(key);
         s.player_seen_ms.store(now, kRelaxed);
@@ -556,12 +596,15 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         g_reading.throttle.store(throttle);
         g_reading.top.store(top);
         g_reading.speed.store(speed);
-        s.rpm.store(speed * kRadPerSecToRpm);
-        s.top_rpm.store(top * kRadPerSecToRpm);
+        // Not while the gauge is that of the car someone else drives: the player's own, left behind, still runs.
+        if (!rides_other) {
+            s.rpm.store(speed * kRadPerSecToRpm);
+            s.top_rpm.store(top * kRadPerSecToRpm);
+        }
     }
 
     // The car someone else drives, for its gauge.
-    if (s.ride_gearbox.load(kRelaxed) == key && s.vehicle() == InVehicle::No) {
+    if (ride == key && s.vehicle() == InVehicle::No) {
         s.rpm.store(speed * kRadPerSecToRpm);
         s.top_rpm.store(top * kRadPerSecToRpm);
         s.gear.store(driver_gear(b), kRelaxed);
@@ -580,10 +623,11 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
             s.parked.store(false, kRelaxed);
             s.launch_staged.store(false, kRelaxed);
             s.brief_gear.store(0, kRelaxed);
+            g_range_key.store(0, kRelaxed);
             // A shift asked for just before getting out isn't for the next time in.
             if (s.vehicle() == InVehicle::No) s.pending.store(0, kRelaxed);
             // Holding a gear, but not just now: the game's own choice meanwhile isn't shown.
-            if (!by_hand || s.held.load(kRelaxed) == -1) s.gear.store(driver_gear(b), kRelaxed);
+            if (!rides_other && (!by_hand || s.held.load(kRelaxed) == -1)) s.gear.store(driver_gear(b), kRelaxed);
         }
         set_final_drive(gearbox, key, 1.0f);
         g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
@@ -602,6 +646,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     const bool reverse_gear = cfg.reverse_gear;
     const float over_rev_limit = cfg.over_rev_limit > 0.0f ? cfg.over_rev_limit : 1e9f;
     if (!by_hand) {
+        g_range_key.store(0, kRelaxed);
         set_final_drive(gearbox, key, 1.0f);
         automatic(gearbox, key, b, {ratios.data(), static_cast<std::size_t>(b.count)}, e, pending, now, [&](float gas) {
             g_original(gearbox, gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
@@ -609,13 +654,10 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         return;
     }
     // A truck's range. Into the low one only when the engine can take it.
-    static std::atomic<float> range{1.0f};
-    float times = truck_final_drive_multiplier(cfg.truck_range_splitter, s.heavy_truck.load(kRelaxed), s.truck_low.load(kRelaxed),
-                                               s.truck_split.load(kRelaxed));
-    if (const float had = range.load(kRelaxed); times > had && top > 0.0f && !s.clutch.load(kRelaxed) && !s.neutral_held.load(kRelaxed) &&
-                                                speed / top * times / had > std::min(over_rev_limit, 1.0f))
-        times = had;
-    range.store(times, kRelaxed);
+    const float asked_range = truck_final_drive_multiplier(cfg.truck_range_splitter, s.heavy_truck.load(kRelaxed),
+                                                           s.truck_low.load(kRelaxed), s.truck_split.load(kRelaxed));
+    float times = pick_range(key, b, {ratios.data(), static_cast<std::size_t>(b.count)}, e, asked_range,
+                             std::min(over_rev_limit, 1.0f), now);
     times = set_final_drive(gearbox, key, times);
     // The learned speeds go by the whole reduction.
     for (float& r : ratios) r *= times;

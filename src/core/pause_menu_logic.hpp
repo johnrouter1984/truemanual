@@ -40,6 +40,8 @@ enum class PauseRow : std::size_t {
     PadGauge,
     PadHandsOff,
     PadClutch,
+    PadRange,
+    PadSplit,
     KeyUp,
     KeyDown,
     KeyToggle,

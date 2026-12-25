@@ -88,6 +88,8 @@ std::uint32_t Config::* pad_of(PauseRow row) {
         case PauseRow::PadGauge: return &Config::gauge_toggle;
         case PauseRow::PadHandsOff: return &Config::hands_off;
         case PauseRow::PadClutch: return &Config::clutch;
+        case PauseRow::PadRange: return &Config::truck_range;
+        case PauseRow::PadSplit: return &Config::truck_split;
         default: return nullptr;
     }
 }
@@ -108,7 +110,7 @@ std::uint8_t KeyBindings::* key_of(PauseRow row) {
 }
 
 constexpr PauseRow kPadRows[] = {PauseRow::PadUp, PauseRow::PadDown, PauseRow::PadGauge, PauseRow::PadHandsOff,
-                                 PauseRow::PadClutch};
+                                 PauseRow::PadClutch, PauseRow::PadRange, PauseRow::PadSplit};
 constexpr PauseRow kKeyRows[] = {PauseRow::KeyUp, PauseRow::KeyDown, PauseRow::KeyToggle, PauseRow::KeyGauge,
                                  PauseRow::KeyClutch, PauseRow::KeyThrottle, PauseRow::KeyBrake,
                                  PauseRow::KeyRange, PauseRow::KeySplit};
@@ -276,6 +278,12 @@ PauseRowMeta pause_row_meta(PauseRow row) {
                         "");
         case PauseRow::PadClutch:
             return meta("Clutch (Hold)", "CLUTCH BUTTON", "Hold it to shift, to stop and to start the engine.", "Needs Clutch turned on above.");
+        case PauseRow::PadRange:
+            return meta("Truck Range", "TRUCK RANGE", "Hold the clutch and press this to switch between low and high range.",
+                        "Needs Clutch on and Range and Splitter, under DRIVING.");
+        case PauseRow::PadSplit:
+            return meta("Truck Splitter", "TRUCK SPLITTER", "Hold the clutch and press this to switch the half gear on or off.",
+                        "Needs Clutch on and Range and Splitter, under DRIVING.");
         case PauseRow::KeyUp: return meta("Shift Up", "SHIFT UP", "Press to shift up.", "");
         case PauseRow::KeyDown: return meta("Shift Down", "SHIFT DOWN", "Press to shift down.", "");
         case PauseRow::KeyToggle:
@@ -508,6 +516,8 @@ bool PauseMenuState::in_use(std::size_t i) const {
     const auto row = static_cast<PauseRow>(i);
     if (const Extra* e = extra_of(i)) return e->used == nullptr || e->used(values);
     if (row == PauseRow::KeyRange || row == PauseRow::KeySplit) return values.truck_range_splitter != TruckMode::Off;
+    if (row == PauseRow::PadRange || row == PauseRow::PadSplit)
+        return values.truck_range_splitter != TruckMode::Off && uses_pad(values.input) && values.use_clutch && values.clutch != 0;
     if ((row == PauseRow::PadClutch || row == PauseRow::KeyClutch) && !values.use_clutch) return false;
     if (row == PauseRow::KeyThrottle || row == PauseRow::KeyBrake) return true;  // driven with, whatever shifts
     if (row == PauseRow::PadHandsOff) return true;  // the game's own view with the gauge's hint
@@ -631,7 +641,8 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
         put("_y", c.widget_y[i], old.widget_y[i]);
     }
     // Buttons that clash in the file are read as others: once one changes, write them all.
-    constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch"};
+    constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch",
+                                           "pad_truck_range", "pad_truck_split"};
     constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch",
                                            "key_throttle", "key_brake", "key_truck_range", "key_truck_split"};
     bool pads = every_bind, keys = every_bind;

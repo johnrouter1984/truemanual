@@ -53,7 +53,7 @@ TEST_CASE("TCS and ESC intervene on wheel spin and slide angle") {
     CHECK(out.esc_active);
     CHECK(out.yield_gear_lock);
     CHECK(out.throttle_cap < 0.5f);
-    CHECK(out.brake_wheel_mask == 0x01u);  // outer front left
+    CHECK(out.brake_wheel_mask == 0x02u);  // sliding to the right: the outer front wheel is the right one
 }
 
 TEST_CASE("ExhaustController fires shift pops, overrun burble, flames, and smoke") {
@@ -91,6 +91,7 @@ TEST_CASE("KinematicsTracker and DragTimerState compute drift angle, G-forces, a
     d.update(60.0f, 1.0f, 0.0f, 0.5f);
     // Braking run
     d.update(27.0f, 0.0f, 1.0f, 0.2f);
+    d.update(20.0f, 0.0f, 1.0f, 0.2f);
     d.update(0.0f, 0.0f, 1.0f, 0.2f);
     d.reset();
     CHECK_FALSE(d.running);
@@ -233,4 +234,64 @@ TEST_CASE("ExhaustController distributes 1..3 bursts evenly and prevents shift+l
         if (nxt.trigger_pop) ++total_pops;
     }
     CHECK(total_pops == 2u);
+}
+
+TEST_CASE("ESC brakes the wheel on the side the car slides to") {
+    const auto of = [](float side) {
+        return evaluate_driving_assists(AssistLevel::Off, AssistLevel::Full, false, false, 20.0f, 0.5f, side > 0 ? 25.0f : -25.0f, side, {}).brake_wheel_mask;
+    };
+    CHECK(of(8.0f) == 0x02u);
+    CHECK(of(-8.0f) == 0x01u);
+}
+
+TEST_CASE("TCS sees any driven axle spin, and not a tight bend") {
+    const auto cuts = [](WheelSpeeds w, float road) {
+        return evaluate_driving_assists(AssistLevel::Full, AssistLevel::Off, false, false, road, 0.9f, 0.0f, 0.0f, w).tcs_active;
+    };
+    CHECK(cuts({10, 10, 16, 16, true}, 10.0f));        // rear-wheel drive
+    CHECK(cuts({16, 16, 10, 10, true}, 10.0f));        // front-wheel drive
+    CHECK(cuts({16, 16, 16, 16, true}, 10.0f));        // all of them
+    CHECK_FALSE(cuts({10, 10, 10, 10, true}, 10.0f));
+    CHECK_FALSE(cuts({3.2f, 4.2f, 2.6f, 3.4f, true}, 3.2f));  // full lock, slowly
+}
+
+TEST_CASE("A steady bend has a sideways force") {
+    KinematicsTracker k;
+    float heading = 3.0f;  // passes the half turn
+    for (int i = 0; i < 200; ++i, heading += 0.5f * 0.016f) k.update(0.0f, 20.0f, 0.016f, std::remainder(heading, 6.2831853f));
+    CHECK(k.g_lat == doctest::Approx(-20.0f * 0.5f / 9.80665f).epsilon(0.02));  // to the left: pushed left
+    CHECK(std::fabs(k.g_lon) < 0.01f);
+    KinematicsTracker none;
+    for (int i = 0; i < 50; ++i) none.update(0.0f, 20.0f, 0.016f);
+    CHECK(none.g_lat == doctest::Approx(0.0f));
+}
+
+TEST_CASE("60-0 counts from 60 mph, and only while braking") {
+    DragTimerState d;
+    float v = 45.0f;
+    for (; v > 0.3f; v -= 1.0f) d.update(v, 0.0f, 1.0f, 0.1f);  // 10 m/s2 from 100 mph
+    d.update(0.0f, 0.0f, 1.0f, 0.1f);
+    CHECK(d.last_brake_m == doctest::Approx(26.8f * 26.8f / 20.0f).epsilon(0.06));
+    DragTimerState coast;
+    for (v = 30.0f; v > 0.3f; v -= 1.0f) coast.update(v, 0.0f, v > 20.0f ? 1.0f : 0.0f, 0.1f);
+    coast.update(0.0f, 0.0f, 0.0f, 0.1f);
+    CHECK(coast.last_brake_m == 0.0f);
+}
+
+TEST_CASE("Lift-off is seen however many readings the trigger takes to come up") {
+    const auto lifts = [](std::initializer_list<float> readings, std::uint64_t each_ms) {
+        ExhaustController ex;
+        int n = 0;
+        std::uint64_t t = 1000;
+        for (const float rt : readings) {
+            const auto o = ex.step(false, false, 0.8f, 1200, 0.45f, 15.0f, ExhaustFlameMode::Backfire, 100, ExhaustSmokeMode::Off, false,
+                                   true, false, 2, rt, 5500.0f, 7000.0f, 20.0f, false, t);
+            n += o.trigger_flame;
+            t += each_ms;
+        }
+        return n;
+    };
+    CHECK(lifts({1.0f, 0.0f, 0.0f}, 16) == 1);
+    CHECK(lifts({1.0f, 0.7f, 0.4f, 0.2f, 0.1f, 0.0f, 0.0f, 0.0f}, 16) == 1);
+    CHECK(lifts({1.0f, 0.3f, 0.3f, 0.2f, 0.0f}, 200) == 0);  // eased off
 }

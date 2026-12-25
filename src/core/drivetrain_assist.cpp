@@ -213,9 +213,18 @@ AssistOutput evaluate_driving_assists(AssistLevel tcs, AssistLevel esc, bool pow
     // 1. TCS / ASR (uses real per-wheel speeds when available)
     if (tcs != AssistLevel::Off && raw_rt >= 0.25f && road_speed_ms >= 2.0f && wheels.valid) {
         const float front_avg = 0.5f * (std::fabs(wheels.fl) + std::fabs(wheels.fr));
+        const float rear_avg = 0.5f * (std::fabs(wheels.rl) + std::fabs(wheels.rr));
         const float rear_max = std::max(std::fabs(wheels.rl), std::fabs(wheels.rr));
         const float ref_speed = std::max(front_avg, road_speed_ms);
-        const float slip = (ref_speed > 1.0f) ? ((rear_max - ref_speed) / ref_speed) : 0.0f;
+        const float rear_slip = (ref_speed > 1.0f) ? ((rear_max - ref_speed) / ref_speed) : 0.0f;
+        // Front-wheel and all-wheel drive: the front spins too. Steered wheels go a longer way round
+        // a bend than the rest of the car, so they get some more room.
+        constexpr float kSteerRoom = 0.15f;
+        const float front_ref = std::max(rear_avg, road_speed_ms);
+        const float front_slip = (front_ref > 1.0f) ? ((front_avg - front_ref) / front_ref - kSteerRoom) : 0.0f;
+        const float all_ref = std::max(road_speed_ms, 1.0f);
+        const float all_slip = (std::min(front_avg, rear_avg) - all_ref) / all_ref;
+        const float slip = std::max({rear_slip, front_slip, all_slip});
         const float thresh = (tcs == AssistLevel::Sport) ? 0.28f : 0.18f;
         if (slip > thresh && slip < 4.0f) {
             out.tcs_active = true;
@@ -233,8 +242,8 @@ AssistOutput evaluate_driving_assists(AssistLevel tcs, AssistLevel esc, bool pow
             const float sev = std::clamp((abs_angle - angle_thresh) / 22.0f, 0.0f, 1.0f);
             const float cap = (esc == AssistLevel::Sport) ? (1.0f - 0.50f * sev) : (1.0f - 0.85f * sev);
             out.throttle_cap = std::min(out.throttle_cap, std::max(0.10f, cap));
-            // Brake the outer front wheel to counter-yaw the slide
-            out.brake_wheel_mask = (lateral_vel >= 0.0f) ? 0x01u : 0x02u;  // FL or FR
+            // Brake the outer front wheel to counter-yaw the slide: the one on the side it slides to (+ is right)
+            out.brake_wheel_mask = (lateral_vel >= 0.0f) ? 0x02u : 0x01u;  // FR or FL
             out.brake_wheel_strength = std::clamp(0.25f + 0.65f * sev, 0.0f, 0.90f);
         }
     }

@@ -135,3 +135,32 @@ TEST_CASE("extras: the shipped ini has every one of them, as it comes") {
         CHECK(e.equal(r.config, Config{}));
     }
 }
+
+TEST_CASE("extras: the trucks' buttons give way, and are set on the page") {
+    CHECK(parse_config("").config.truck_range == button::kUp);
+    CHECK(parse_config("").config.truck_split == button::kRight);
+    const auto r = parse_config("shift_up = UP\nhands_off = RIGHT\n");
+    CHECK(r.warnings.empty());
+    CHECK(r.config.shift_up == button::kUp);
+    CHECK(r.config.truck_range == 0u);
+    CHECK(r.config.truck_split == 0u);
+
+    Config c;
+    PauseMenuState st;
+    st.open_with(c);
+    const auto range = static_cast<std::size_t>(PauseRow::PadRange);
+    CHECK_FALSE(st.in_use(range));
+    st.values.truck_range_splitter = TruckMode::Auto;
+    CHECK(st.in_use(range));
+    st.values.use_clutch = false;
+    CHECK_FALSE(st.in_use(range));
+    st.values.use_clutch = true;
+    st.select(range);
+    st.apply({PauseActionKind::Accept});
+    st.bind_pad(button::kRight);  // swaps with the splitter's
+    CHECK(st.values.truck_range == button::kRight);
+    CHECK(st.values.truck_split == button::kUp);
+    const auto back = parse_config(update_ini_from_pause_state("", st)).config;
+    CHECK(back.truck_range == button::kRight);
+    CHECK(back.truck_split == button::kUp);
+}

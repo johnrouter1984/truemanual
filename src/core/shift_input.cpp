@@ -4,6 +4,23 @@ namespace mt {
 
 using namespace shift_timing;
 
+TruckButtons ShiftInput::take_trucks(std::uint32_t buttons, const ShiftContext& ctx) {
+    TruckButtons out;
+    const std::uint32_t all = keys_.trucks[0] | keys_.trucks[1];
+    const std::uint32_t pressed = buttons & all & ~trucks_were_;
+    trucks_were_ = buttons & all;
+    trucks_ours_ &= buttons;
+    const bool clutch = (buttons & keys_.clutch) != 0 && ctx.trucks && ctx.driving && ctx.in_car && ctx.manual && ctx.clutch;
+    const bool elsewhere = ctx.menu || (buttons & (keys_.hands_off | (keys_.menus & ~all))) != 0;
+    if (clutch && !elsewhere) {
+        trucks_ours_ |= pressed;
+        out.range = (pressed & keys_.trucks[0]) != 0;
+        out.split = (pressed & keys_.trucks[1]) != 0;
+    }
+    out.taken = trucks_ours_;
+    return out;
+}
+
 ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const ShiftContext& ctx) {
     ShiftOutput out;
     out.buttons = buttons;

@@ -102,6 +102,8 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "shift_down") set_button(r.config.shift_down, false);
         else if (key == "clutch") set_button(r.config.clutch, true);
         else if (key == "use_clutch") set_bool(r.config.use_clutch);
+        else if (key == "pad_truck_range") set_button(r.config.truck_range, true);
+        else if (key == "pad_truck_split") set_button(r.config.truck_split, true);
         else if (key == "hands_off") set_button(r.config.hands_off, true);
         else if (key == "hud") set_bool(r.config.hud);
         else if (key == "reverse_gear") set_bool(r.config.reverse_gear);
@@ -222,6 +224,13 @@ ConfigResult parse_config(std::string_view text) {
     if (c.gauge_toggle != 0 && c.gauge_toggle == c.hands_off) {
         r.warnings.push_back("gauge_toggle is the hands_off button; gauge_toggle is off");
         r.config.gauge_toggle = 0;
+    }
+    // The trucks' buttons give way as their keys do. The gauge's is pressed with hands_off held: no clash.
+    {
+        auto& p = r.config;
+        const auto used = [&p](std::uint32_t b) { return b == p.shift_up || b == p.shift_down || b == p.clutch || b == p.hands_off; };
+        if (used(p.truck_range)) p.truck_range = 0;
+        if (used(p.truck_split) || p.truck_split == p.truck_range) p.truck_split = 0;
     }
     return r;
 }

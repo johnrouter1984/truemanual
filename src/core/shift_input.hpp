@@ -39,6 +39,7 @@ struct ShiftKeys {
     bool gauge_elsewhere = false; // a key shows/hides the gauge (input = keyboard): the view still shows
                                   // the prompt, but no pad button is taken for it
     std::uint32_t menus = 0;      // while any is held, the shift and clutch buttons are the game's
+    std::array<std::uint32_t, 2> trucks{};  // a truck's range and splitter, with the clutch button held (0 = none)
     bool operator==(const ShiftKeys&) const = default;
 };
 
@@ -49,6 +50,14 @@ struct ShiftContext {
     bool gauge = false;    // there is a gauge to show/hide
     bool menu = false;     // the phone or a menu is open: no shifting, its buttons are its own
     bool clutch = true;    // the clutch button works the clutch (with `manual`); else it is the game's
+    bool trucks = false;   // this car has a truck's range and splitter
+};
+
+// The trucks' buttons in one reading.
+struct TruckButtons {
+    std::uint32_t taken = 0;  // of the buttons held, those pressed for this: nobody else gets them
+    bool range = false;       // pressed just now
+    bool split = false;
 };
 
 struct ShiftOutput {
@@ -63,6 +72,10 @@ struct ShiftOutput {
 class ShiftInput {
 public:
     explicit ShiftInput(ShiftKeys keys) : keys_(keys) {}
+
+    // Before update(), which is to be given the buttons without those `taken`: a button pressed while the
+    // clutch button is held is ours until it is let go.
+    TruckButtons take_trucks(std::uint32_t buttons, const ShiftContext& ctx);
 
     // One pad reading. `now_ms` is any monotonic millisecond clock.
     ShiftOutput update(std::uint32_t buttons, std::uint64_t now_ms, const ShiftContext& ctx);
@@ -83,6 +96,7 @@ private:
 
     ShiftKeys keys_;
     std::array<KeyState, 2> state_{};  // [0] up, [1] down
+    std::uint32_t trucks_were_ = 0, trucks_ours_ = 0;  // the trucks' buttons: held last reading, and pressed for us
     std::uint64_t hands_off_since_ = 0;  // when hands-off was pressed
     bool hands_off_was_down_ = false;
     bool gauge_was_down_ = false;  // the gauge button, last reading

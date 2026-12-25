@@ -292,3 +292,40 @@ TEST_CASE("while a button that holds a wheel open is down, nothing shifts") {
     step(s, kX, 200, kManual);
     CHECK(step(s, 0, 250, kManual).shift == -1);
 }
+
+TEST_CASE("trucks: range and splitter only with the clutch held, and nobody else gets the press") {
+    ShiftKeys keys{kB, kX, kLB, kDown};
+    keys.menus = kLeft;
+    keys.trucks = {kUp, kRight};
+    ShiftInput s(keys);
+    ShiftContext c;
+    c.driving = c.in_car = c.manual = c.trucks = true;
+    // Without the clutch: the game's (the phone), also once the clutch is held too.
+    CHECK(s.take_trucks(kUp, c).taken == 0u);
+    CHECK_FALSE(s.take_trucks(kUp | kLB, c).range);
+    CHECK(s.take_trucks(kUp | kLB, c).taken == 0u);
+    s.take_trucks(kLB, c);
+    // With it: once a press, and ours until let go, the clutch out or not.
+    auto t = s.take_trucks(kUp | kLB, c);
+    CHECK(t.range);
+    CHECK_FALSE(t.split);
+    CHECK(t.taken == kUp);
+    t = s.take_trucks(kUp | kLB, c);
+    CHECK_FALSE(t.range);
+    CHECK(t.taken == kUp);
+    CHECK(s.take_trucks(kUp, c).taken == kUp);
+    CHECK(s.take_trucks(0, c).taken == 0u);
+    s.take_trucks(kLB, c);
+    CHECK(s.take_trucks(kRight | kLB, c).split);
+    s.take_trucks(kLB, c);
+    // Not in a menu, with hands-off, or in a car without them.
+    for (int i = 0; i < 3; ++i) {
+        ShiftContext n = c;
+        if (i == 0) n.menu = true;
+        if (i == 1) n.trucks = false;
+        const auto o = s.take_trucks(kUp | kLB | (i == 2 ? kDown : 0u), n);
+        CHECK_FALSE(o.range);
+        CHECK(o.taken == 0u);
+        s.take_trucks(kLB, c);
+    }
+}

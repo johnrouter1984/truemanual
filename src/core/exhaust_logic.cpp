@@ -108,7 +108,7 @@ ExhaustOutput ExhaustController::step(bool pops_on, bool burble_on, float burble
                                       std::uint32_t burble_max_pops) {
     ExhaustOutput out{};
     if (is_electric || !engine_running || top_rpm <= 100.0f) {
-        prev_rt = raw_rt;
+        gas_ms = 0;
         prev_gear = gear;
         pending_shift_pops = 0;
         burble_until_ms = 0;
@@ -119,7 +119,10 @@ ExhaustOutput ExhaustController::step(bool pops_on, bool burble_on, float burble
     const float rpm_share = std::clamp(rpm / top_rpm, 0.0f, 1.3f);
     const float speed_mph = road_speed_ms * 2.2369363f;
     const bool shifted = (prev_gear > 0 && gear > 0 && gear != prev_gear);
-    const bool lifted = (prev_rt >= 0.35f && raw_rt <= 0.08f);
+    // A trigger let go takes a few readings to come up.
+    if (raw_rt >= 0.35f) gas_ms = now_ms;
+    const bool lifted = raw_rt <= 0.08f && gas_ms != 0 && now_ms - gas_ms <= 250u;
+    if (raw_rt <= 0.08f) gas_ms = 0;
     const float min_pop_rpm = std::clamp(pop_min_rpm_pct, 0.30f, 0.95f);
     const auto chance_pct = static_cast<std::uint32_t>(std::lround(std::clamp(pop_chance, 0.10f, 1.0f) * 100.0f));
     const std::uint32_t p_lo = std::min(pop_min, 6u);
@@ -163,7 +166,6 @@ ExhaustOutput ExhaustController::step(bool pops_on, bool burble_on, float burble
     // 4. Exhaust smoke (diesel / heavy revving)
     step_exhaust_smoke(*this, smoke_mode, clutch_or_neutral, raw_rt, rpm_share, now_ms, out);
 
-    prev_rt = raw_rt;
     prev_gear = gear;
     return out;
 }

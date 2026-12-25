@@ -19,7 +19,7 @@ struct ExhaustOutput {
 };
 
 struct ExhaustController {
-    float prev_rt = 0.0f;
+    std::uint64_t gas_ms = 0;  // when the throttle was last well down, 0 = let go since
     std::int32_t prev_gear = 0;
     std::uint32_t pending_shift_pops = 0;
     std::uint64_t next_shift_pop_ms = 0;
@@ -58,7 +58,7 @@ struct ExhaustController {
                        std::uint32_t pop_interval_ms = 110u, std::uint32_t burble_max_pops = 6u);
 
     void reset() {
-        prev_rt = 0.0f;
+        gas_ms = 0;
         prev_gear = 0;
         pending_shift_pops = 0;
         next_shift_pop_ms = 0;

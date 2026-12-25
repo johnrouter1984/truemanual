@@ -68,9 +68,8 @@ std::string badges(const Config& c, const SharedState& s) {
         if (!out.empty()) out += "  ";
         out += word;
     };
-    if (s.by_hand() && (c.truck_range_splitter == TruckMode::Always ||
-                        (c.truck_range_splitter == TruckMode::Auto && s.heavy_truck.load(kRelaxed)))) {
-        add(true, s.truck_low.load(kRelaxed) ? "LOW" : "HIGH");
+    if (s.by_hand() && s.has_truck_range(c)) {
+        add(true, s.truck_waits.load(kRelaxed) ? "TOO FAST" : s.truck_low.load(kRelaxed) ? "LOW" : "HIGH");
         add(s.truck_split.load(kRelaxed), "SPLIT");
     }
     add(s.telemetry.line_lock.load(kRelaxed), "LINE LOCK");
@@ -192,8 +191,16 @@ void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config
         p.pair(*b, b->y + 53.0f * p.px, "60-0 mph", brake > 0.5f ? say("%.1f m", num(brake)) : std::string("--"));
     }
     if (shown[kBadges]) {
-        p.panel(at[kBadges]);
-        p.text(badge, at[kBadges].x + at[kBadges].w * 0.5f, at[kBadges].y + at[kBadges].h * 0.5f, 12.0f, kPink, VISE_TEXT_ALIGN_CENTER);
+        // As wide as its words, away from the gauge.
+        WidgetBox b = at[kBadges];
+        float w = 0.0f, h = 0.0f;
+        d->measure_text_px(d->ctx, sv(badge), 12.0f * p.px, VISE_TEXT_WEIGHT_SEMIBOLD, &w, &h);
+        const float wide = std::max(b.w, w + 16.0f * p.px);
+        if (b.x < gauge.left) b.x -= wide - b.w;
+        b.w = wide;
+        b.x = std::clamp(b.x, 0.0f, std::max(0.0f, d->viewport_width - wide));
+        p.panel(b);
+        p.text(badge, b.x + b.w * 0.5f, b.y + b.h * 0.5f, 12.0f, kPink, VISE_TEXT_ALIGN_CENTER);
     }
 }
 
