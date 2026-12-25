@@ -69,7 +69,7 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
     const bool driving = s.driving(now);
     s.phone_keys.store(g_phone_keys.update(raw, driving, now), kRelaxed);
     s.phone_opened_ms.store(g_phone_keys.opened(), kRelaxed);
-    const ShiftContext ctx{driving, is_in_car(s.vehicle(), driving), s.manual.load(kRelaxed),
+    const ShiftContext ctx{driving, s.in_car(now), s.manual.load(kRelaxed),
                            s.gauge_ready.load(kRelaxed), s.buttons_taken(now)};
     const ShiftOutput o = g_shift.update(raw, now, ctx);
     if (o.toggled) s.toggle();

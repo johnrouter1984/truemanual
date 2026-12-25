@@ -69,6 +69,7 @@ struct Reading {
 SideKeeper g_side;
 StuckDrive g_stuck;
 IdleSpeed g_idle_speed;
+FreeRevs g_free_revs;
 std::uint32_t g_side_seat = 0;  // seat_changes when g_side last looked
 std::atomic_flag g_side_busy = ATOMIC_FLAG_INIT;
 
@@ -222,6 +223,21 @@ bool clutch_missing(const Config& c, std::uint64_t now) {
     return clutch_in_use(c) && !recent(pressed.load(kRelaxed), now, 300) && !s.engine_off.load(kRelaxed);
 }
 
+// The revs a shift lands at with the clutch in, up to date. Busy just now: none known.
+FreeRevs watch_revs(const void* gearbox, std::uintptr_t key, const GearboxView& b, std::span<const float> ratios,
+                    const EngineReading& e, std::uint64_t now) {
+    SharedState& s = shared();
+    if (g_side_busy.test_and_set(std::memory_order_acquire)) return {};
+    const auto drive = field<std::int32_t>(gearbox, gb::kDriveState);
+    const bool in = b.engaged == b.wanted && drive >= kFullDrive && drive < kNoDrive && !s.neutral_held.load(kRelaxed) &&
+                    is_trusted(e, ratios[static_cast<std::size_t>(b.engaged)]);
+    g_free_revs.update(key, e.speed, in ? ratios[static_cast<std::size_t>(b.engaged)] : 0.0f, s.road_speed.load(),
+                       s.clutch.load(kRelaxed), now);
+    const FreeRevs copy = g_free_revs;
+    g_side_busy.clear(std::memory_order_release);
+    return copy;
+}
+
 // How slow the car can go in the gear in, for stalling and idle creep.
 void read_load(const void* gearbox, std::uintptr_t key, const GearboxView& b, std::span<const float> ratios,
                const EngineReading& e, std::uint64_t now) {
@@ -280,9 +296,12 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     // they left stays the player's: another one is only theirs once they sit in it.
     const std::uint64_t own = s.own_gearbox_now(now);
     LookedUp mine = looked_up(key, own, s.own_gearbox_proven.load(kRelaxed));
-    if (mine == LookedUp::Yes) s.own_gearbox_proven.store(true, kRelaxed);
+    if (mine == LookedUp::Yes && !s.own_gearbox_proven.load(kRelaxed)) s.own_gearbox_proven.store(true, kRelaxed);
     if (own == 0 && s.own_gearbox_proven.load(kRelaxed) && s.vehicle() == InVehicle::No)
         mine = s.player.load(kRelaxed) == key ? LookedUp::Yes : LookedUp::No;
+    // Whatever moves near a boat or an aircraft the player sits in, it isn't theirs to shift.
+    const bool other = s.other_vehicle.load(kRelaxed);
+    if (other) mine = LookedUp::No;
     const bool guess = mine != LookedUp::Unknown ? mine == LookedUp::Yes
                        : frozen ? s.player.load(kRelaxed) == key
                               : observe(key, throttle, std::max(s.rt.load(), s.creep.load()), throttle_may_be_cut(b, e), now);
@@ -313,6 +332,8 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         if (player) {
             s.reverse_held.store(false, kRelaxed);
             s.neutral_held.store(false, kRelaxed);
+            // A shift asked for just before getting out isn't for the next time in.
+            if (s.vehicle() == InVehicle::No) s.pending.store(0, kRelaxed);
             // Holding a gear, but not just now: the game's own choice meanwhile isn't shown.
             if (!s.manual.load(kRelaxed) || s.held.load(kRelaxed) == -1) s.gear.store(driver_gear(b), kRelaxed);
         }
@@ -338,7 +359,13 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
                           !clutch_missing(cfg, now)};
     const std::span<const float> ratio_span(ratios.data(), static_cast<std::size_t>(b.count));
     const std::int32_t before = s.held.load(kRelaxed);
-    const GearChoice c = decide(b, before, pending, over_rev_limit, ratio_span, e, opt);
+    const FreeRevs free_revs = watch_revs(gearbox, key, b, ratio_span, e, now);
+    const auto revs_in = [&](std::int32_t g) -> std::optional<float> {
+        if (!free_revs.free(now) || s.engine_off.load(kRelaxed)) return revs_share_after(b, ratio_span, e, g);
+        if (g < 0 || g >= b.count || !recent(s.road_speed_ms.load(kRelaxed), now, 500)) return std::nullopt;
+        return free_revs.share(ratios[static_cast<std::size_t>(g)], s.road_speed.load(), top);
+    };
+    const GearChoice c = decide(b, before, pending, over_rev_limit, revs_in, opt);
     if ((c.ground > 0 || c.refused > 0) && !s.engine_off.load(kRelaxed)) {
         // Below first only reverse is left to be refused.
         const bool into_reverse = pending < 0 && c.gear <= b.first && !opt.reverse_ok;
@@ -357,7 +384,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     }
     if (pending < 0 && cfg.engine_damage) {
         const bool down = before > c.gear && c.gear >= b.first;
-        const float revs = down ? revs_share_after(b, ratio_span, e, c.gear).value_or(0.0f) : 0.0f;
+        const float revs = down ? revs_in(c.gear).value_or(0.0f) : 0.0f;
         const bool slam = c.gear <= b.first && !opt.reverse_ok && (c.ground > 0 || c.refused > 0) && s.rolling_now(now) >= 0;
         const float wear = downshift_wear(c.refused, revs, cfg.engine_damage_scale) +
                            (slam ? reverse_slam_wear(s.road_speed.load(), cfg.engine_damage_scale) : 0.0f);

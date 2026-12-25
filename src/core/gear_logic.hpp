@@ -148,6 +148,35 @@ inline bool is_upshift(const GearboxView& b, std::int32_t before, std::int32_t g
     return before >= b.first && gear > before && gear <= b.top();
 }
 
+// With the clutch in, the engine turns by itself: its revs say nothing of those after a shift.
+// Then the road speed does, by how the wheels last turned the engine. Not thread-safe.
+class FreeRevs {
+public:
+    static constexpr std::uint64_t kSettleMs = 400;  // the clutch let out: until the engine turns with the wheels
+
+    // One update, before any shift. `ratio`: of the gear in, 0 when none is fully in; `road` in m/s.
+    void update(std::uint64_t car, float engine, float ratio, float road, bool clutch, std::uint64_t now) {
+        if (car != car_) {
+            car_ = car;
+            per_ratio_ = 0.0f;
+            clutch_ms_ = 0;
+        }
+        if (clutch) clutch_ms_ = now;
+        if (!free(now) && ratio > 0.0f && road > 3.0f && engine > 0.0f) per_ratio_ = engine / (ratio * road);
+    }
+    // Whether the engine turns by itself now, or did a moment ago.
+    bool free(std::uint64_t now) const { return clutch_ms_ != 0 && now < clutch_ms_ + kSettleMs; }
+    // The revs with that gear in at that speed, as a share of `top`; nullopt = unknown.
+    std::optional<float> share(float ratio, float road, float top) const {
+        if (!(per_ratio_ > 0.0f) || !(ratio > 0.0f) || !(road >= 0.0f) || !(top > 0.0f)) return std::nullopt;
+        return per_ratio_ * ratio * road / top;
+    }
+
+private:
+    std::uint64_t car_ = 0, clutch_ms_ = 0;
+    float per_ratio_ = 0.0f;
+};
+
 struct GearLimits {
     std::int32_t highest = 0;
     std::int32_t lowest = 0;

@@ -243,3 +243,36 @@ TEST_CASE("one odd answer about the seat or the screen changes nothing") {
     CHECK(s.update(true, 1400, 200));
     CHECK_FALSE(s.update(false, 1416, 200));
 }
+
+TEST_CASE("a boat or an aircraft isn't ours: no gears, and its buttons and triggers stay the game's") {
+    SharedState s;
+    s.manual = true;
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
+    s.player = 1;
+    s.player_seen_ms = 1000;
+    CHECK(s.driving(1000));
+    CHECK(s.in_car(1000));
+    s.other_vehicle = true;
+    CHECK_FALSE(s.driving(1000));
+    CHECK_FALSE(s.in_car(1000));
+    CHECK_FALSE(s.at_controls(1000));
+}
+
+TEST_CASE("a controller that goes away lets go of the clutch and the triggers") {
+    SharedState s;
+    CHECK_FALSE(s.drop_quiet_pad(5000));  // never read
+    s.pad_lt_ms = 1000;
+    s.rt.store(1.0f);
+    s.hold_clutch(s.pad_clutch, true);
+    CHECK_FALSE(s.drop_quiet_pad(1400));
+    CHECK(s.clutch);
+    CHECK(s.drop_quiet_pad(3000));
+    CHECK_FALSE(s.clutch);
+    CHECK(s.rt.load() == 0.0f);
+    CHECK_FALSE(s.drop_quiet_pad(3016));  // once
+    s.pad_lt_ms = 4000;
+    s.hold_clutch(s.key_clutch, true);
+    s.hold_clutch(s.pad_clutch, true);
+    CHECK(s.drop_quiet_pad(9000));
+    CHECK(s.clutch);  // the key still holds it
+}

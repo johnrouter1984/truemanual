@@ -226,6 +226,7 @@ struct SharedState {
     std::atomic<std::uint64_t> own_gearbox{0};     // the gearbox of the car the player sits in, looked up (0: unknown)
     std::atomic<std::uint64_t> own_gearbox_ms{0};  // when
     std::atomic<bool> own_gearbox_proven{false};   // such a gearbox was seen updating: the lookup is right
+    std::atomic<bool> other_vehicle{false};        // the player sits in a boat, an aircraft, on a bicycle, ...: not ours
     std::atomic<bool> on_slope{false};             // the car points up or down one
     std::atomic<std::uint64_t> at_wheel_ms{0};  // when the player was last seen in the driver's seat of a car or bike
     std::atomic<std::uint64_t> getting_in_ms{0};  // when the player was last seen getting in or out of a car or bike
@@ -312,11 +313,17 @@ struct SharedState {
     // With the engine stalled the gearbox may stand still: the seat is enough, or one couldn't shift
     // down to start it again.
     bool driving(std::uint64_t now_ms) const {
+        if (other_vehicle.load(std::memory_order_relaxed)) return false;
         if (stalled.load(std::memory_order_relaxed) && vehicle() == InVehicle::Yes && !menu_open(now_ms) &&
             recent(at_wheel_ms.load(std::memory_order_relaxed), now_ms, 500) && player.load(std::memory_order_relaxed) != 0)
             return true;
         return is_driving(vehicle(), player.load(std::memory_order_relaxed),
                           player_seen_ms.load(std::memory_order_relaxed), now_ms);
+    }
+
+    // Whether the clutch button is the clutch's: not in a boat or an aircraft, where it does something else.
+    bool in_car(std::uint64_t now_ms) const {
+        return !other_vehicle.load(std::memory_order_relaxed) && is_in_car(vehicle(), driving(now_ms));
     }
 
     // Whether the triggers drive a car now, so LT may only brake. The game's word on the
@@ -339,6 +346,21 @@ struct SharedState {
         which.store(down, std::memory_order_relaxed);
         clutch.store(pad_clutch.load(std::memory_order_relaxed) || key_clutch.load(std::memory_order_relaxed),
                      std::memory_order_relaxed);
+    }
+
+    // The pad hasn't been read for a while (unplugged, its battery empty): nothing on it is held any more.
+    // Whether that let go of something.
+    bool drop_quiet_pad(std::uint64_t now_ms) {
+        const std::uint64_t read = pad_lt_ms.load(std::memory_order_relaxed);
+        if (read == 0 || recent(read, now_ms, 1500)) return false;
+        const bool held = pad_clutch.load(std::memory_order_relaxed) || rt.load() > 0.0f || pad_lt.load() > 0.0f;
+        if (!held) return false;
+        rt.store(0.0f);
+        pad_lt.store(0.0f);
+        creep.store(0.0f);
+        nudge.store(0.0f);
+        hold_clutch(pad_clutch, false);
+        return true;
     }
 
     // The switch was pressed: flip manual and start from the gear in.

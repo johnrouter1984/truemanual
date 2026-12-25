@@ -336,3 +336,26 @@ TEST_CASE("without the clutch no gear goes in; only out to neutral") {
     CHECK(decide(b, b.top(), 1, kLimit, free, no) == GearChoice{b.top(), 0, 0});
     CHECK(decide(b, 0, -1, kLimit, free, no) == GearChoice{0, 0, 0});
 }
+
+TEST_CASE("with the clutch in, the road speed says where a downshift lands, not the revs") {
+    FreeRevs r;
+    // 3rd (ratio 2) at 30 m/s turns the engine at 400 rad/s; its limiter is 700.
+    r.update(1, 400, 2, 30, false, 1000);
+    CHECK_FALSE(r.free(1000));
+    // Clutch in: the revs fall to idle, or are blipped up. Neither counts.
+    r.update(1, 80, 2, 30, true, 1100);
+    r.update(1, 690, 2, 30, true, 1200);
+    CHECK(r.free(1200));
+    CHECK(*r.share(3, 30, 700) == doctest::Approx(600.0f / 700.0f));   // 2nd: fine
+    CHECK(*r.share(5, 30, 700) == doctest::Approx(1000.0f / 700.0f));  // 1st: far over
+    CHECK(*r.share(5, 15, 700) == doctest::Approx(500.0f / 700.0f));   // slowed down first: fine
+    // Just let out, the engine isn't with the wheels yet.
+    r.update(1, 690, 2, 30, false, 1300);
+    CHECK(r.free(1300));
+    CHECK(*r.share(3, 30, 700) == doctest::Approx(600.0f / 700.0f));
+    r.update(1, 420, 2, 30, false, 1700);
+    CHECK_FALSE(r.free(1700));
+    // Another car: nothing known yet, so nothing refused.
+    r.update(2, 80, 0, 10, true, 1800);
+    CHECK_FALSE(r.share(3, 10, 700).has_value());
+}

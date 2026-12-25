@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <optional>
 #include <string_view>
 
@@ -115,30 +116,46 @@ void hold_still(const Handle& car, float forward, float dt) {
     shared().brake_hold.store(true, std::memory_order_relaxed);
 }
 
-// Whether the vehicle is a car, motorbike or quad: LT means something else in a plane or boat.
-bool has_pedals(const Handle& car) {
+// What the vehicle is. Other: a boat, an aircraft, a train or a bicycle, where LT and the clutch button
+// mean something else. Unknown: a call failed, or none of them.
+enum class Kind { Unknown, Car, Other };
+Kind kind_of(const Handle& car) {
     static std::uint64_t model = 0;
-    static bool answer = false;
+    static Kind answer = Kind::Unknown;
     vise_native_ctx_v1 c{};
     c.arg_count = 2;
     c.args[0] = car.lo;
     c.args[1] = car.hi;
-    if (!call(native::kGetEntityModel, c) || c.return_count < 1 || c.returns[0] == 0) return false;
+    if (!call(native::kGetEntityModel, c) || c.return_count < 1 || c.returns[0] == 0) return Kind::Unknown;
     if (c.returns[0] == model) return answer;
     const std::uint64_t asked = c.returns[0];
-    bool any = false;
-    for (const std::uint64_t kind : {native::kIsThisModelACar, native::kIsThisModelABike, native::kIsThisModelAQuadbike}) {
-        vise_native_ctx_v1 k{};
-        k.arg_count = 1;
-        k.args[0] = asked;
-        if (!call(kind, k) || k.return_count < 1) return false;  // asked again next time
-        any = any || (k.returns[0] & 0xFF) != 0;
-    }
+    // Whether it is any of these; nothing when a call fails (asked again next time).
+    const auto any = [asked](std::initializer_list<std::uint64_t> kinds) -> std::optional<bool> {
+        for (const std::uint64_t kind : kinds) {
+            vise_native_ctx_v1 k{};
+            k.arg_count = 1;
+            k.args[0] = asked;
+            if (!call(kind, k) || k.return_count < 1) return std::nullopt;
+            if ((k.returns[0] & 0xFF) != 0) return true;
+        }
+        return false;
+    };
+    const auto road = any({native::kIsThisModelACar, native::kIsThisModelABike, native::kIsThisModelAQuadbike});
+    if (!road) return Kind::Unknown;
+    Kind kind = *road ? Kind::Car : Kind::Unknown;
+    if (!*road)
+        if (const auto other = any({native::kIsThisModelABoat, native::kIsThisModelAHeli, native::kIsThisModelAJetski,
+                                    native::kIsThisModelAPlane, native::kIsThisModelATrain, native::kIsThisModelABicycle});
+            other && *other)
+            kind = Kind::Other;
     model = asked;
-    answer = any;
-    if (config().log) MT_INFO("vehicle model %llx: %s", static_cast<unsigned long long>(asked), any ? "car or bike" : "other");
-    return any;
+    answer = kind;
+    if (config().log)
+        MT_INFO("vehicle model %llx: %s", static_cast<unsigned long long>(asked),
+                kind == Kind::Car ? "car or bike" : kind == Kind::Other ? "boat, aircraft or bicycle" : "other");
+    return kind;
 }
+bool has_pedals(const Handle& car) { return kind_of(car) == Kind::Car; }
 
 // The vehicle the player is in (0, 0: none). False when the call failed.
 bool vehicle_of(const Handle& ped, Handle& car) {
@@ -540,6 +557,7 @@ InVehicle probe(float dt, bool& held) {
         last_car = car;
         shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
     }
+    shared().other_vehicle.store(!(car == Handle{}) && kind_of(car) == Kind::Other, std::memory_order_relaxed);
     if (driver == Driver::Player && has_pedals(car)) {
         start_cold(car);
         shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
@@ -583,7 +601,10 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     bool held = false;
     const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
     if (!held) let_go();
-    if (now != InVehicle::Yes) end_stall(false);
+    if (now != InVehicle::Yes) {
+        end_stall(false);
+        shared().other_vehicle.store(false, std::memory_order_relaxed);
+    }
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
     if (now != g_last) {
         shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
@@ -634,6 +655,7 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_base = 0;
     shared().own_gearbox_ms.store(0, std::memory_order_relaxed);
     shared().brake_hold.store(false, std::memory_order_relaxed);
+    shared().other_vehicle.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
     shared().screen_hidden.store(false, std::memory_order_relaxed);
     shared().shop_ms.store(0, std::memory_order_relaxed);

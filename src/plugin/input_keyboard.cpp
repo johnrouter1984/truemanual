@@ -38,8 +38,9 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
         down = {held(k.up), held(k.down), c.use_clutch && held(k.clutch), held(k.toggle), held(k.gauge)};
 
     const std::uint64_t now = now_ms();
+    if (s.drop_quiet_pad(now)) MT_INFO("input: the controller is gone; its clutch and triggers are let go");
     const bool driving = s.driving(now);
-    const ShiftContext ctx{driving, is_in_car(s.vehicle(), driving), s.manual.load(std::memory_order_relaxed),
+    const ShiftContext ctx{driving, s.in_car(now), s.manual.load(std::memory_order_relaxed),
                            s.gauge_ready.load(std::memory_order_relaxed), s.buttons_taken(now)};
     const ShiftOutput o = g_keys.update(down, ctx);
     if (o.toggled) s.toggle();
