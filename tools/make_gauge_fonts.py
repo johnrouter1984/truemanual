@@ -12,7 +12,7 @@ from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-FONTS = [("kGearFont", 700, "0123456789RN ?."), ("kSpeedFont", 400, "0123456789 ?."), ("kUnitFont", 300, "01kmph/ ?.")]
+FONTS = [("kGearFont", 700, "0123456789RNP ?."), ("kSpeedFont", 400, "0123456789 ?."), ("kUnitFont", 300, "01kmph/ ?.")]
 
 out = ["// Made by tools/make_gauge_fonts.py: Roboto Condensed, cut down to the gauge's",
        "// characters. Copyright 2011 The Roboto Project Authors, SIL Open Font License 1.1",

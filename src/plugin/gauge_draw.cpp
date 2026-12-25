@@ -137,19 +137,21 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
     const float start = dial_angle_deg(0.0f), end = dial_angle_deg(1.0f);
     const float rev = dial_angle_deg(share), red = dial_angle_deg(r.dial.red_from);
     const float thick = kBand * p.unit;
-    p.arc(start, rev, kShade, thick + 2.0f, 0.0f);
-    p.arc(start, std::min(rev, red), kWhite, thick, 0.5f);
-    p.arc(red, rev, kRed, thick, 0.5f);
+    if (r.show_dial) {
+        p.arc(start, rev, kShade, thick + 2.0f, 0.0f);
+        p.arc(start, std::min(rev, red), kWhite, thick, 0.5f);
+        p.arc(red, rev, kRed, thick, 0.5f);
 
-    // Marks a degree apart, or 2.5 px on a small gauge, where they would run together.
-    const float wanted = std::max(1.0f, 2.5f / (kRadius * p.unit) * 180.0f / kPi);
-    const int marks = std::max(1, static_cast<int>((end - start) / wanted));
-    const float step = (end - start) / static_cast<float>(marks);
-    const float mark = std::max(1.0f, step * 0.5f * kPi / 180.0f * kRadius * p.unit);
-    for (int i = 0; i <= marks; ++i) {
-        const float deg = start + step * static_cast<float>(i);
-        if (deg < rev + step * 0.5f) continue;
-        p.tick(deg, deg >= red ? Rgba{0.78f, 0.34f, 0.35f, 0.55f} : kWhite.with(0.32f), mark);
+        // Marks a degree apart, or 2.5 px on a small gauge, where they would run together.
+        const float wanted = std::max(1.0f, 2.5f / (kRadius * p.unit) * 180.0f / kPi);
+        const int marks = std::max(1, static_cast<int>((end - start) / wanted));
+        const float step = (end - start) / static_cast<float>(marks);
+        const float mark = std::max(1.0f, step * 0.5f * kPi / 180.0f * kRadius * p.unit);
+        for (int i = 0; i <= marks; ++i) {
+            const float deg = start + step * static_cast<float>(i);
+            if (deg < rev + step * 0.5f) continue;
+            p.tick(deg, deg >= red ? Rgba{0.78f, 0.34f, 0.35f, 0.55f} : kWhite.with(0.32f), mark);
+        }
     }
 
     // The gear, big. Dimmed in automatic, green while the clutch is in, red as a shift fails.
@@ -165,6 +167,8 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
         const float base = kGearBase - (kGearLine - line) * 0.303f;
         pen.text(r.gear, kGearAt - pen.ink_middle(r.gear, line), base, line, c);
     }
+
+    if (!r.show_speed) return;
 
     // The unit, over the speed.
     {

@@ -11,7 +11,9 @@
 
 #include <vise.hpp>
 
+#include "core/auto_gears.hpp"
 #include "core/drive_cut.hpp"
+#include "core/drivetrain_assist.hpp"
 #include "core/game_facts.hpp"
 #include "core/gear_memory.hpp"
 #include "core/gear_logic.hpp"
@@ -78,6 +80,26 @@ GearMemory g_memory;
 std::uint32_t g_memory_toggles = 0;  // toggles when g_memory was last used
 std::atomic_flag g_memory_busy = ATOMIC_FLAG_INIT;
 
+// The optional features of the player's car. Like g_side: one player, one update at a time.
+struct Extras {
+    std::uintptr_t key = 0;
+    std::uint64_t last = 0;
+    LaunchController launch;
+    RevLimiter limiter;
+    ClutchBiteState bite;
+    FastShift fast;
+    AutoTempManual brief;
+    std::uint64_t shift_from = 0;  // when the shift under way began, 0 = none
+} g_extras;
+std::atomic_flag g_extras_busy = ATOMIC_FLAG_INIT;
+
+// The slipping clutch, and the trucks' final drives, to put back.
+Slip g_slip;
+std::atomic<bool> g_slipping{false};
+FinalDrives g_finals;
+std::atomic<bool> g_finals_any{false};
+std::atomic_flag g_back_busy = ATOMIC_FLAG_INIT;
+
 // Which threads run the update (a fact for the docs, logged once each).
 std::array<std::atomic<std::uint32_t>, 4> g_threads{};
 
@@ -112,7 +134,8 @@ void free_stuck(void* gearbox, std::uintptr_t key, std::uint64_t now) {
     if (g_side_busy.test_and_set(std::memory_order_acquire)) return;
     const bool wants = s.throttle() > 0.3f && s.vehicle() == InVehicle::Yes && s.road_speed.load() < 2.0f &&
                        field<std::int32_t>(gearbox, gb::kEngaged) == field<std::int32_t>(gearbox, gb::kWanted) &&
-                       !s.clutch.load(kRelaxed) && !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed);
+                       !s.clutch.load(kRelaxed) && !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed) &&
+                       !s.launch_staged.load(kRelaxed);
     const bool stuck = g_stuck.check(key, wants, field<std::int32_t>(gearbox, gb::kDriveState), now);
     g_side_busy.clear(std::memory_order_release);
     if (!stuck) return;
@@ -228,7 +251,7 @@ bool clutch_missing(const Config& c, std::uint64_t now) {
     static std::atomic<std::uint64_t> pressed{0};
     SharedState& s = shared();
     if (s.clutch.load(kRelaxed)) pressed.store(now, kRelaxed);
-    return clutch_in_use(c) && !recent(pressed.load(kRelaxed), now, 300) && !s.engine_off.load(kRelaxed);
+    return clutch_in_use(c) && !s.armed.load(kRelaxed) && !recent(pressed.load(kRelaxed), now, 300) && !s.engine_off.load(kRelaxed);
 }
 
 // The revs a shift lands at with the clutch in, up to date. Busy just now: none known.
@@ -238,7 +261,7 @@ FreeRevs watch_revs(const void* gearbox, std::uintptr_t key, const GearboxView& 
     if (g_side_busy.test_and_set(std::memory_order_acquire)) return {};
     const auto drive = field<std::int32_t>(gearbox, gb::kDriveState);
     const bool in = b.engaged == b.wanted && drive >= kFullDrive && drive < kNoDrive && !s.neutral_held.load(kRelaxed) &&
-                    is_trusted(e, ratios[static_cast<std::size_t>(b.engaged)]);
+                    !g_slipping.load(kRelaxed) && is_trusted(e, ratios[static_cast<std::size_t>(b.engaged)]);
     g_free_revs.update(key, e.speed, in ? ratios[static_cast<std::size_t>(b.engaged)] : 0.0f, s.road_speed.load(),
                        s.clutch.load(kRelaxed), now);
     const FreeRevs copy = g_free_revs;
@@ -255,6 +278,7 @@ void read_load(const void* gearbox, std::uintptr_t key, const GearboxView& b, st
     const auto drive = field<std::int32_t>(gearbox, gb::kDriveState);
     const bool locked = b.engaged == b.wanted && drive >= kFullDrive && drive < kNoDrive && !s.clutch.load(kRelaxed) &&
                         !s.neutral_held.load(kRelaxed) && !s.brake_hold.load(kRelaxed) && s.rolling_now(now) == 1 &&
+                        !g_slipping.load(kRelaxed) &&
                         s.throttle() < 0.8f && e.speed < 0.97f * e.top;
     g_idle_speed.update(key, e.speed, e.idle, ratio, ratios[static_cast<std::size_t>(b.first)], s.road_speed.load(), locked);
     s.idle_speed.store(g_idle_speed.in_gear(ratio));
@@ -262,15 +286,217 @@ void read_load(const void* gearbox, std::uintptr_t key, const GearboxView& b, st
     g_side_busy.clear(std::memory_order_release);
 }
 
-// After the update: the clutch held, neutral, or the car held still for the brake takes the torque off the wheels
-// for the rest of this step (the drivetrain after the update reads the drive state).
-void clutch_after(void* gearbox, std::uintptr_t key) {
+// After the update: the clutch held, neutral, launch control, or the car held still for the brake takes the torque
+// off the wheels for the rest of this step (the drivetrain after the update reads the drive state). `grip`: less
+// than 1 for a clutch that slips.
+void clutch_after(void* gearbox, std::uintptr_t key, float grip = 1.0f) {
     SharedState& s = shared();
-    if (!(s.clutch.load(kRelaxed) || s.neutral_held.load(kRelaxed) || s.brake_hold.load(kRelaxed)) || s.player.load(kRelaxed) != key) return;
+    if (s.player.load(kRelaxed) != key) return;
+    const bool none = s.clutch.load(kRelaxed) || s.neutral_held.load(kRelaxed) || s.brake_hold.load(kRelaxed) ||
+                      s.launch_staged.load(kRelaxed);
+    g_slipping.store(!none && grip < 0.995f, kRelaxed);
+    if (!none && !(grip < 0.995f)) return;
     const auto own = field<std::int32_t>(gearbox, gb::kDriveState);
     if (!clutch_may_replace(own) || own == kNoDrive) return;  // no drive already: not ours to give back
-    g_saved.save(key, own);
-    set_field<std::int32_t>(gearbox, gb::kDriveState, gb::kDriveStateNone);
+    if (none) {
+        g_saved.save(key, own);
+        set_field<std::int32_t>(gearbox, gb::kDriveState, gb::kDriveStateNone);
+        return;
+    }
+    if (own == kDriveFading || g_back_busy.test_and_set(std::memory_order_acquire)) return;  // a shift works the clutch itself
+    g_slip = {key, own, field<float>(gearbox, gb::kClutchNow), field<float>(gearbox, gb::kClutchTarget), grip};
+    set_field<float>(gearbox, gb::kClutchNow, grip);
+    set_field<float>(gearbox, gb::kClutchTarget, grip);
+    set_field<std::int32_t>(gearbox, gb::kDriveState, kDriveFading);
+    g_back_busy.clear(std::memory_order_release);
+}
+
+// What the slipping clutch replaced, back in.
+void end_slip(void* gearbox, std::uintptr_t key) {
+    if (g_back_busy.test_and_set(std::memory_order_acquire)) return;
+    if (g_slip.restores(key, field<std::int32_t>(gearbox, gb::kDriveState))) {
+        set_field<float>(gearbox, gb::kClutchNow, g_slip.now);
+        set_field<float>(gearbox, gb::kClutchTarget, g_slip.target);
+        set_field<std::int32_t>(gearbox, gb::kDriveState, g_slip.drive);
+    }
+    if (g_slip.gearbox == key) g_slip = {};
+    g_back_busy.clear(std::memory_order_release);
+}
+
+// A truck's range: the final drive times this much, 1 = the game's own. Returns what it is now.
+float set_final_drive(void* gearbox, std::uintptr_t key, float times) {
+    if (times == 1.0f && !g_finals_any.load(kRelaxed)) return 1.0f;
+    static std::atomic<float> applied{1.0f};
+    if (g_back_busy.test_and_set(std::memory_order_acquire)) return applied.load(kRelaxed);
+    if (times != 1.0f || g_finals.has(key)) {
+        const float now = field<float>(gearbox, gb::kFinalDrive);
+        const float next = g_finals.apply(key, now, times);
+        if (next != now) set_field<float>(gearbox, gb::kFinalDrive, next);
+        applied.store(times, kRelaxed);
+        g_finals_any.store(true, kRelaxed);
+    }
+    g_back_busy.clear(std::memory_order_release);
+    return times;
+}
+
+// What the optional features make of the throttle, and how far the clutch grips.
+struct PowerIn {
+    float gas = 0.0f;
+    bool first = false, neutral = false, parked = false;
+    bool limiter = false;   // the gear can't change by itself, so the revs may stay at the limiter
+    bool shifted = false;   // the driver's shift, just now
+    bool shifting = false;  // a shift is under way
+    bool cut = false;       // the throttle is shut for a shift
+};
+struct PowerOut {
+    float gas = 0.0f, grip = 1.0f;
+};
+PowerOut power(std::uintptr_t key, const EngineReading& e, const PowerIn& in, std::uint64_t now) {
+    SharedState& s = shared();
+    const Config& c = config();
+    PowerOut out{in.gas, 1.0f};
+    if (s.engine_off.load(kRelaxed) || g_extras_busy.test_and_set(std::memory_order_acquire)) {
+        s.launch_staged.store(false, kRelaxed);
+        return out;
+    }
+    Extras& x = g_extras;
+    if (x.key != key || now - x.last > 500) {
+        const AutoTempManual brief = x.key == key ? x.brief : AutoTempManual{};
+        x = {};
+        x.brief = brief;
+        x.key = key;
+    }
+    const float dt = x.last == 0 ? 0.005f : static_cast<float>(now - x.last) / 1000.0f;
+    x.last = now;
+    const float rpm = e.speed * kRadPerSecToRpm, top = e.top * kRadPerSecToRpm, road = s.road_speed.load();
+    const float rt = s.throttle(), lt = std::max(s.pad_lt.load(), s.key_brake.load());
+    const bool hand = s.by_hand(), clutch = s.clutch.load(kRelaxed);
+
+    const LaunchOutput l = x.launch.step(c.launch_control, c.launch_rpm_pct, c.launch_turbo_spool, in.first, in.parked, in.neutral,
+                                         road, rt, lt, clutch, rpm, top, now);
+    s.launch_staged.store(l.staged, kRelaxed);
+    s.launch_ready.store(l.staged && l.ready, kRelaxed);
+    out.gas = std::min(out.gas, l.throttle_cap);
+
+    const bool bites = hand && clutch_in_use(c) && c.clutch_bite > 0.0f;
+    x.bite.step(clutch || l.staged, in.neutral, bites ? c.clutch_bite : 0.1f, c.rev_retention, rt, rpm, top, dt);
+    if (in.shifted && c.rev_retention) x.bite.on_shift(rpm, now);
+    s.free_rev.store(x.bite.free_rev_norm);
+    if (bites && !in.neutral) out.grip = x.bite.clutch_slip_scale();
+    if (hand && !l.staged && !in.neutral && !in.cut)
+        out.gas = std::max(out.gas, x.bite.rev_retention_throttle_floor(c.rev_retention, clutch, lt > kBrakePressed, road, rpm, top, now));
+
+    if (in.limiter && !l.staged) {
+        const RevLimiterOutput r = x.limiter.step(c.rev_limiter, rpm, top, rt, now);
+        out.gas *= r.throttle_mult;
+        if (r.pop_trigger) s.limiter_pops.fetch_add(1, kRelaxed);
+    }
+    if (recent(s.assist_ms.load(kRelaxed), now, 300)) out.gas = std::min(out.gas, s.gas_cap.load());
+
+    if (in.shifting && x.shift_from == 0) x.shift_from = now;
+    if (!in.shifting && x.shift_from != 0) {
+        if (now - x.shift_from < 3000) s.shift_ms.store(static_cast<std::uint32_t>(now - x.shift_from), kRelaxed);
+        x.shift_from = 0;
+    }
+    g_extras_busy.clear(std::memory_order_release);
+    return out;
+}
+
+// Whether a setting has something to do in the game's own automatic.
+bool automatic_extras(const Config& c) {
+    return c.auto_fast_shifts || c.auto_temp_manual || c.auto_hold_gear || c.rev_limiter != RevLimiterMode::Stock ||
+           c.launch_control != LaunchMode::Off || c.tcs_mode != AssistLevel::Off || c.esc_mode != AssistLevel::Off ||
+           c.power_slide_protection || c.free_rev_audio || c.hud_shift_preview;
+}
+
+// The game's gearbox does the shifting: with the selector (P, R, N, D), or as it is with what the settings add.
+template <class RunFn>
+void automatic(void* gearbox, std::uintptr_t key, GearboxView b, std::span<const float> ratios, const EngineReading& e,
+               std::int32_t pending, std::uint64_t now, RunFn&& run) {
+    SharedState& s = shared();
+    const Config& c = config();
+    const bool sel = s.selecting();
+    const float road = s.road_speed.load(), rt = s.throttle();
+    GearLimits limits{b.highest, b.lowest};
+    bool reverse = false, neutral = false, parked = false, fixed = false;
+    if (sel) {
+        std::int32_t held = s.held.load(kRelaxed);
+        // The place the car was left in; never a reverse the game put in.
+        if (held == -1 && !s.adopt_gear.exchange(false, kRelaxed)) {
+            held = b.first;
+            if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in)) held = left_in.value_or(b.first);
+        }
+        const GearChoice g = select_prnd(b, held, pending, road < game::kReverseMaxSpeed);
+        if (g.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(g.refused), kRelaxed);
+        s.held.store(g.gear, kRelaxed);
+        remember_gear(gearbox, key, g.gear);
+        reverse = has_reverse_gear(b) && g.gear == b.reverse;
+        parked = g.gear == kPark;
+        const std::int32_t target = parked || g.gear == kNeutral ? kNeutral : g.gear;
+        neutral = in_neutral(b, target, s.neutral_held.load(kRelaxed));
+        limits = reverse || target == kNeutral ? limits_for(b, target, true) : forward_limits(b);
+        keep_side(gearbox, key, reverse, reverse ? limits.highest : -1);
+        b = view_of(gearbox);
+        read_load(gearbox, key, b, ratios, e, now);
+    }
+    s.reverse_held.store(reverse, kRelaxed);
+    s.neutral_held.store(neutral, kRelaxed);
+    s.parked.store(parked, kRelaxed);
+
+    const bool forward = !reverse && !neutral && b.engaged >= b.first && b.engaged <= b.top();
+    if (forward && !g_extras_busy.test_and_set(std::memory_order_acquire)) {
+        const std::int32_t in = b.engaged - b.first + 1;
+        if (pending < 0 && !sel) {
+            const std::int32_t base = s.brief_gear.load(kRelaxed) > 0 ? s.brief_gear.load(kRelaxed) : in;
+            const auto revs = revs_share_after(b, ratios, e, std::max(b.first, b.first + base - 2));
+            if (revs && c.over_rev_limit > 0.0f && *revs > c.over_rev_limit) pending = 0;
+        }
+        const std::int32_t brief = g_extras.brief.step(c.auto_temp_manual && !sel, false, std::clamp(pending, -1, 1), in,
+                                                       b.top() - b.first + 1, road, rt, now);
+        s.brief_gear.store(brief, kRelaxed);
+        if (brief > 0) {
+            limits = limits_for(b, b.first + brief - 1);
+            fixed = true;
+        } else if (c.auto_hold_gear && holds_gear(b, rt, road, e.top > 0.0f ? e.speed / e.top : 0.0f)) {
+            limits = {b.engaged, b.engaged};
+        }
+        if (const std::int32_t next = c.auto_fast_shifts && road > 2.0f ? g_extras.fast.next(b, now) : -1; next >= 0) {
+            set_field<std::int32_t>(gearbox, gb::kEngaged, next);
+            set_field<std::int32_t>(gearbox, gb::kWanted, next);
+            if (const auto d = field<std::int32_t>(gearbox, gb::kDriveState); d == kNoDrive || d == kDriveFading) full_drive(gearbox);
+            b = view_of(gearbox);
+        }
+        g_extras_busy.clear(std::memory_order_release);
+    } else if (!forward) {
+        s.brief_gear.store(0, kRelaxed);
+    }
+    const auto show = [&](const GearboxView& v) { s.gear.store(parked ? kShownPark : shown_gear(v, neutral), kRelaxed); };
+    show(b);
+    const bool more = forward && b.engaged < b.top() && ratios[static_cast<std::size_t>(b.engaged)] > 0.0f;
+    s.next_rpm.store(more ? e.speed * kRadPerSecToRpm * ratios[static_cast<std::size_t>(b.engaged + 1)] /
+                                ratios[static_cast<std::size_t>(b.engaged)]
+                          : 0.0f);
+
+    PowerIn in;
+    const bool key_held = s.brake_hold.load(kRelaxed) && s.key_brake.load() > 0.0f && !(rt > 0.0f);
+    in.gas = key_held ? 0.0f : idle_throttle(e.throttle, s.nudge.load(), s.creep.load());
+    in.first = forward && b.engaged == b.first;
+    in.neutral = neutral;
+    in.parked = parked;
+    in.limiter = fixed || neutral || b.engaged == b.top();
+    in.shifting = b.engaged != b.wanted;
+    const PowerOut p = power(key, e, in, now);
+    set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
+    set_field<std::int32_t>(gearbox, gb::kLowest, limits.lowest);
+    run(p.gas);
+    set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
+    set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);
+    if (sel) {
+        keep_side(gearbox, key, reverse, reverse ? limits.highest : -1);
+        show(view_of(gearbox));
+        free_stuck(gearbox, key, now);
+    }
+    clutch_after(gearbox, key);
 }
 
 // Physics thread, every geared car, every step: no locks, no logging.
@@ -287,6 +513,8 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     if (std::int32_t own = 0; g_saved.take(key, own))
         set_field<std::int32_t>(gearbox, gb::kDriveState,
                                 drive_to_restore(field<std::int32_t>(gearbox, gb::kDriveState), own));
+
+    end_slip(gearbox, key);
 
     GearboxView b = view_of(gearbox);
     const EngineReading e{throttle, idle, top, speed};
@@ -332,19 +560,32 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         s.top_rpm.store(top * kRadPerSecToRpm);
     }
 
+    // The car someone else drives, for its gauge.
+    if (s.ride_gearbox.load(kRelaxed) == key && s.vehicle() == InVehicle::No) {
+        s.rpm.store(speed * kRadPerSecToRpm);
+        s.top_rpm.store(top * kRadPerSecToRpm);
+        s.gear.store(driver_gear(b), kRelaxed);
+        s.ride_seen_ms.store(now, kRelaxed);
+    }
+
+    const bool by_hand = s.by_hand();
     const bool act = player && s.player.load(kRelaxed) == key && s.input_ready.load(kRelaxed) &&
-                     s.manual.load(kRelaxed) && s.vehicle() != InVehicle::No &&
+                     (by_hand || s.selecting() || automatic_extras(config())) && s.vehicle() != InVehicle::No &&
                      (is_sane(b) || (s.held.load(kRelaxed) != -1 && has_sane_gears(b))) && b.count <= kMaxGears;
     const auto* table = act ? field<const float*>(gearbox, gb::kRatios) : nullptr;
     if (table == nullptr || !pointer_ok(reinterpret_cast<std::uintptr_t>(table) & ~std::uintptr_t{7})) {
         if (player) {
             s.reverse_held.store(false, kRelaxed);
             s.neutral_held.store(false, kRelaxed);
+            s.parked.store(false, kRelaxed);
+            s.launch_staged.store(false, kRelaxed);
+            s.brief_gear.store(0, kRelaxed);
             // A shift asked for just before getting out isn't for the next time in.
             if (s.vehicle() == InVehicle::No) s.pending.store(0, kRelaxed);
             // Holding a gear, but not just now: the game's own choice meanwhile isn't shown.
-            if (!s.manual.load(kRelaxed) || s.held.load(kRelaxed) == -1) s.gear.store(driver_gear(b), kRelaxed);
+            if (!by_hand || s.held.load(kRelaxed) == -1) s.gear.store(driver_gear(b), kRelaxed);
         }
+        set_final_drive(gearbox, key, 1.0f);
         g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
         clutch_after(gearbox, key);
         return;
@@ -360,10 +601,32 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     const Config& cfg = config();
     const bool reverse_gear = cfg.reverse_gear;
     const float over_rev_limit = cfg.over_rev_limit > 0.0f ? cfg.over_rev_limit : 1e9f;
+    if (!by_hand) {
+        set_final_drive(gearbox, key, 1.0f);
+        automatic(gearbox, key, b, {ratios.data(), static_cast<std::size_t>(b.count)}, e, pending, now, [&](float gas) {
+            g_original(gearbox, gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+        });
+        return;
+    }
+    // A truck's range. Into the low one only when the engine can take it.
+    static std::atomic<float> range{1.0f};
+    float times = truck_final_drive_multiplier(cfg.truck_range_splitter, s.heavy_truck.load(kRelaxed), s.truck_low.load(kRelaxed),
+                                               s.truck_split.load(kRelaxed));
+    if (const float had = range.load(kRelaxed); times > had && top > 0.0f && !s.clutch.load(kRelaxed) && !s.neutral_held.load(kRelaxed) &&
+                                                speed / top * times / had > std::min(over_rev_limit, 1.0f))
+        times = had;
+    range.store(times, kRelaxed);
+    times = set_final_drive(gearbox, key, times);
+    // The learned speeds go by the whole reduction.
+    for (float& r : ratios) r *= times;
+    s.parked.store(false, kRelaxed);
+    s.brief_gear.store(0, kRelaxed);
+    const bool yields = s.yield_gear.load(kRelaxed) && recent(s.assist_ms.load(kRelaxed), now, 300) &&
+                        s.held.load(kRelaxed) >= b.first && !s.neutral_held.load(kRelaxed);
     if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b);
     // The gear held so far, before any new shift.
     if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
-        keep_side(gearbox, key, held == b.reverse, limits_for(b, held, true).highest);
+        keep_side(gearbox, key, held == b.reverse, yields ? -1 : limits_for(b, held, true).highest);
         b = view_of(gearbox);
     }
     // Into reverse only when (nearly) stopped; 0 = speed never read, allowed.
@@ -377,7 +640,10 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
         if (g < 0 || g >= b.count || !recent(s.road_speed_ms.load(kRelaxed), now, 500)) return std::nullopt;
         return free_revs.share(ratios[static_cast<std::size_t>(g)], s.road_speed.load(), top);
     };
-    const GearChoice c = decide(b, before, pending, over_rev_limit, revs_in, opt);
+    GearChoice c = decide(b, before, pending, over_rev_limit, revs_in, opt);
+    if (cfg.auto_downshift_first && pending == 0 && c.gear == before && !s.engine_off.load(kRelaxed) &&
+        recent(s.road_speed_ms.load(kRelaxed), now, 500) && drops_to_first(before, b.first, s.road_speed.load(), s.idle_speed.load()))
+        c.gear = b.first;
     if ((c.ground > 0 || c.refused > 0) && !s.engine_off.load(kRelaxed)) {
         // Below first only reverse is left to be refused.
         const bool into_reverse = pending < 0 && c.gear <= b.first && !opt.reverse_ok;
@@ -406,17 +672,17 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     s.held.store(c.gear, kRelaxed);
     if (reverse_gear) remember_gear(gearbox, key, c.gear);
     s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
-    const GearLimits limits = limits_for(b, c.gear, reverse_gear);
+    const GearLimits limits = yields && c.gear >= b.first ? forward_limits(b) : limits_for(b, c.gear, reverse_gear);
     read_load(gearbox, key, b, ratio_span, e, now);
     // The gear the gearbox is really sent to (the game may forbid the one held).
-    const std::int32_t target = c.gear == kNeutral ? kNeutral : limits.highest;
+    const std::int32_t target = c.gear == kNeutral ? kNeutral : yields ? c.gear : limits.highest;
     const bool neutral = in_neutral(b, target, s.neutral_held.load(kRelaxed));
     s.neutral_held.store(neutral, kRelaxed);
     // Taking the car (back) over: the held gear shows at once, not the game's until it is in.
     static std::atomic<std::uint64_t> last_act{0}, settle_since{0};
     if (!recent(last_act.exchange(now, kRelaxed), now, 100)) settle_since.store(now, kRelaxed);
     if (b.engaged == limits.highest) settle_since.store(0, kRelaxed);
-    const bool settling = recent(settle_since.load(kRelaxed), now, 1000);
+    const bool settling = !yields && recent(settle_since.load(kRelaxed), now, 1000);
     const auto show = [&](GearboxView v) {
         if (settling) v.engaged = limits.highest;
         s.gear.store(shown_gear(v, neutral), kRelaxed);
@@ -428,15 +694,26 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     // Held still for the brake key the game means to drive the other way: no revving for that.
     const bool key_held = s.brake_hold.load(kRelaxed) && s.key_brake.load() > 0.0f && !(s.throttle() > 0.0f);
     const float gas = now < cut_until.load(kRelaxed) || key_held ? 0.0f : idle_throttle(throttle, s.nudge.load(), s.creep.load());
-    g_original(gearbox, gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    const auto next_revs = c.gear >= b.first && c.gear < b.top() ? revs_in(c.gear + 1) : std::nullopt;
+    s.next_rpm.store(next_revs ? *next_revs * top * kRadPerSecToRpm : 0.0f);
+    PowerIn in;
+    in.gas = gas;
+    in.first = target == b.first && !neutral;
+    in.neutral = neutral;
+    in.limiter = true;
+    in.shifted = before != c.gear && before != -1;
+    in.shifting = target >= 0 && b.engaged != target;
+    in.cut = now < cut_until.load(kRelaxed) || key_held;
+    const PowerOut out = power(key, e, in, now);
+    g_original(gearbox, out.gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
     set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);
     if (reverse_gear) {
-        keep_side(gearbox, key, c.gear == b.reverse, limits.highest);
+        keep_side(gearbox, key, c.gear == b.reverse, yields ? -1 : limits.highest);
         show(view_of(gearbox));
     }
     free_stuck(gearbox, key, now);
-    clutch_after(gearbox, key);
+    clutch_after(gearbox, key, out.grip);
 }
 
 // ---- Script tick: the log -------------------------------------------------------
@@ -548,8 +825,11 @@ void gearbox_shutdown(const vise_host_api_v1* host) {
     SharedState& s = shared();
     const std::uintptr_t player = s.player.load(kRelaxed);
     std::int32_t own = 0;
-    if (player != 0 && recent(s.player_seen_ms.load(kRelaxed), now_ms(), 1000) && g_saved.take(player, own)) {
-        void* const gearbox = reinterpret_cast<void*>(player);
+    if (player == 0 || !recent(s.player_seen_ms.load(kRelaxed), now_ms(), 1000)) return;
+    void* const gearbox = reinterpret_cast<void*>(player);
+    end_slip(gearbox, player);
+    set_final_drive(gearbox, player, 1.0f);
+    if (g_saved.take(player, own)) {
         set_field<std::int32_t>(gearbox, gb::kDriveState,
                                 drive_to_restore(field<std::int32_t>(gearbox, gb::kDriveState), own));
     }

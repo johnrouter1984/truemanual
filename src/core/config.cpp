@@ -3,6 +3,8 @@
 #include <charconv>
 #include <optional>
 
+#include "core/extras.hpp"
+
 namespace mt {
 namespace {
 
@@ -93,6 +95,8 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "key_gauge") set_key(r.config.keys.gauge, true);
         else if (key == "key_throttle") set_key(r.config.keys.throttle, true);
         else if (key == "key_brake") set_key(r.config.keys.brake, true);
+        else if (key == "key_truck_range") set_key(r.config.keys.range, true);
+        else if (key == "key_truck_split") set_key(r.config.keys.split, true);
         else if (key == "start_manual") set_bool(r.config.start_manual);
         else if (key == "shift_up") set_button(r.config.shift_up, false);
         else if (key == "shift_down") set_button(r.config.shift_down, false);
@@ -149,6 +153,8 @@ ConfigResult parse_config(std::string_view text) {
             if (lower(value) == "off") r.config.over_rev_limit = 0.0f;
             else if (auto f = parse_float(value); f && *f >= 1.0f && *f <= 2.0f) r.config.over_rev_limit = *f;
             else bad();
+        } else if (const auto extra = read_extra(r.config, key, value)) {
+            if (!*extra) bad();
         } else {
             r.warnings.push_back(where + "unknown key '" + key + "'");
         }
@@ -177,10 +183,12 @@ ConfigResult parse_config(std::string_view text) {
             for (std::size_t j = i + 1; j < std::size(all); ++j) clash |= all[i] != 0 && all[i] == all[j];
         if (clash) {
             r.warnings.push_back("key_up, key_down, key_clutch, key_toggle and key_gauge share a key; using [ ] - = 0");
-            const auto throttle = k.throttle, brake = k.brake;
-            r.config.keys = KeyBindings{};
-            r.config.keys.throttle = throttle;
-            r.config.keys.brake = brake;
+            KeyBindings fresh;
+            fresh.throttle = k.throttle;
+            fresh.brake = k.brake;
+            fresh.range = k.range;
+            fresh.split = k.split;
+            r.config.keys = fresh;
         }
     }
     // The driving keys give way to the mod's own.
@@ -201,6 +209,10 @@ ConfigResult parse_config(std::string_view text) {
             r.warnings.push_back("key_brake is also a key of the mod's; it is off");
             k.brake = 0;
         }
+        // The trucks' keys give way to all others, without a word: they came later than most inis.
+        const auto used = [&](std::uint8_t v) { return taken(v) || v == k.throttle || v == k.brake; };
+        if (used(k.range)) k.range = 0;
+        if (used(k.split) || k.split == k.range) k.split = 0;
     }
     const auto& c = r.config;
     if (c.hands_off != 0 && (c.hands_off == c.shift_up || c.hands_off == c.shift_down || c.hands_off == c.clutch)) {

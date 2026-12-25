@@ -48,6 +48,7 @@ struct ShiftContext {
     bool manual = false;   // manual mode on, before this reading's switch is applied
     bool gauge = false;    // there is a gauge to show/hide
     bool menu = false;     // the phone or a menu is open: no shifting, its buttons are its own
+    bool clutch = true;    // the clutch button works the clutch (with `manual`); else it is the game's
 };
 
 struct ShiftOutput {

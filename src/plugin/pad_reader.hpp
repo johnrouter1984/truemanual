@@ -6,9 +6,13 @@
 #include <cstdint>
 
 #include "core/pad_source.hpp"
+#include "core/shift_input.hpp"
 #include "core/triggers.hpp"
 
 namespace mt::plugin {
+
+// What the shift buttons and keys may do now.
+ShiftContext shift_context(bool driving, std::uint64_t now);
 
 // Which path has the pad.
 PadSource& pad_source();

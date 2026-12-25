@@ -15,6 +15,7 @@
 #include "core/game_facts.hpp"
 #include "core/player_gearbox.hpp"
 #include "core/realism.hpp"
+#include "plugin/extras_tick.hpp"
 #include "plugin/grind_sound.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/input_keyboard.hpp"
@@ -209,6 +210,17 @@ void find_gearbox(const Handle& car) {
     s.own_gearbox_ms.store(now_ms(), std::memory_order_release);
 }
 
+// The gearbox of a car someone else drives, for its gauge (hud_passenger_mode).
+void ride_along(const Handle& car) {
+    std::uint64_t gearbox = 0;
+    if (g_base != 0 && !(car == Handle{}) && has_pedals(car)) {
+        alignas(16) const Handle handle = car;
+        const auto resolve = reinterpret_cast<std::uintptr_t (*)(const Handle*)>(g_base + vehicle::kResolveRva);
+        gearbox = gearbox_of_vehicle(g_base, resolve(&handle), ReadMemory{});
+    }
+    shared().ride_gearbox.store(gearbox, std::memory_order_relaxed);
+}
+
 // Whether the player sits in the vehicle's driver's seat.
 Driver driver_of(const Handle& car, const Handle& ped) {
     if (car == Handle{}) return Driver::NotPlayer;
@@ -259,6 +271,26 @@ void read_keys() {
     }
 }
 
+// Whether the brake is ours to hold with: reverse is a gear, or something asked for holds the car.
+bool may_hold() {
+    const SharedState& s = shared();
+    return config().reverse_gear || s.selecting() || s.launch_staged.load(std::memory_order_relaxed);
+}
+
+// Automatic, standing, the brake let go: the brake lights stay on (auto_brake_lights).
+Handle g_lit;
+void light_up(const Handle& car, bool held) {
+    const SharedState& s = shared();
+    // Just let go of: the hold's lights go out first, after this.
+    const bool want = !held && !(g_held == car) && config().auto_brake_lights && !s.by_hand() && s.driving(now_ms()) && s.stopped(now_ms()) &&
+                      !(s.throttle() > kThrottlePressed);
+    if (g_lit == (want ? car : Handle{})) return;
+    // Held now: the lights are the hold's.
+    if (!(g_lit == Handle{}) && !(held && g_lit == g_held)) set_brake_lights(g_lit, false);
+    g_lit = want ? car : Handle{};
+    if (want) set_brake_lights(car, true);
+}
+
 // Reads which way the player's car rolls, and holds it still when the brake asks. A
 // call that fails leaves the last direction, which counts for a moment only.
 // Whether the car is held.
@@ -271,7 +303,7 @@ bool roll_and_hold(const Handle& car, float dt) {
         v = forward_speed(facing, velocity);
     if (!v) {
         // Unknown which way it moves, but the brake must hold: it is slow enough to just stop.
-        if (!config().reverse_gear || !s.wants_hold(now_ms())) return false;
+        if (!may_hold() || !s.wants_hold(now_ms())) return false;
         hold_still(car, 0.0f, dt);
         return s.brake_hold.load(std::memory_order_relaxed);
     }
@@ -285,7 +317,7 @@ bool roll_and_hold(const Handle& car, float dt) {
     if (s.stalled.load(std::memory_order_relaxed) && !s.clutch.load(std::memory_order_relaxed) &&
         s.gear.load(std::memory_order_relaxed) != 0 && std::fabs(*v) < 4.0f && s.road_speed.load() < 4.0f)
         set_forward_speed(car, hold_speed(*v, dt));
-    if (!config().reverse_gear || !s.wants_hold(now_ms())) return false;
+    if (!may_hold() || !s.wants_hold(now_ms())) return false;
     hold_still(car, *v, dt);
     return s.brake_hold.load(std::memory_order_relaxed);
 }
@@ -440,7 +472,8 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     if (g_stall.stalled() && !(g_stalled_car == car)) end_stall(false);
     // In a cutscene the game may need the car to run. Not in a shop: that is any garage parked in.
     const Config& c = config();
-    const bool own_clutch = clutch_in_use(c);
+    // With a weapon out the car may work its own clutch: then it stalls only as one without does.
+    const bool own_clutch = clutch_in_use(c) && !s.armed.load(std::memory_order_relaxed);
     if ((!c.stall_engine && !own_clutch) || !manual || g_covered) {
         end_stall(true);
         g_dead_car = {};
@@ -459,7 +492,7 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     StallIn in;
     in.engine_on = was || engine_runs(car);
     in.driving = driving;
-    in.clutch = s.clutch.load(std::memory_order_relaxed);
+    in.clutch = s.clutch.load(std::memory_order_relaxed) || s.launch_staged.load(std::memory_order_relaxed);
     in.gear = s.gear.load(std::memory_order_relaxed);
     in.speed = s.road_speed.load();
     in.rt = s.throttle();
@@ -565,6 +598,8 @@ bool screen_hidden() {
     return which != 0;
 }
 
+bool g_drove = false;  // the player was at a car's wheel in this tick
+
 InVehicle probe(float dt, bool& held) {
     vise_native_ctx_v1 c{};
     if (!call(native::kPlayerPedId, c) || c.return_count < 2) return InVehicle::Unknown;
@@ -596,6 +631,7 @@ InVehicle probe(float dt, bool& held) {
     if (!known) return InVehicle::Yes;
     const Driver driver = driver_of(car, ped);
     const InVehicle in = in_vehicle_from(sitting, on_foot, driver);
+    ride_along(in == InVehicle::No && driver == Driver::NotPlayer && config().hud_passenger_mode ? car : Handle{});
     if (in != InVehicle::Yes) return in;
     // Into another car without getting out: a new seat too.
     static Handle last_car;
@@ -616,13 +652,16 @@ InVehicle probe(float dt, bool& held) {
     held = roll_and_hold(car, dt);
     if (driver == Driver::Player && has_pedals(car)) {
         SharedState& s = shared();
-        const bool manual = s.input_ready.load(std::memory_order_relaxed) && s.manual.load(std::memory_order_relaxed);
+        const bool manual = s.input_ready.load(std::memory_order_relaxed) && s.by_hand();
         // The gearbox's own word, not driving(): that also holds while stalled.
         const bool live = manual && s.player.load(std::memory_order_relaxed) != 0 &&
                           recent(s.player_seen_ms.load(std::memory_order_relaxed), now_ms(), kPlayerFreshMs);
         grind(car);
         wear_engine(car, live, dt);
         stall_engine(car, manual, live, dt);
+        light_up(car, held);
+        extras_drive({car.lo, car.hi, lo, hi}, dt);
+        g_drove = true;
     }
     return in;
 }
@@ -648,8 +687,14 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         g_last_hidden = hidden;
     }
     bool held = false;
+    g_drove = false;
     const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
     if (!held) let_go();
+    if (!g_drove && now != InVehicle::Yes) {
+        light_up({}, held);
+        extras_idle();
+    }
+    if (now == InVehicle::Yes) shared().ride_gearbox.store(0, std::memory_order_relaxed);
     if (now != InVehicle::Yes) {
         end_stall(false);
         shared().key_throttle.store(0.0f);
@@ -687,6 +732,7 @@ void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_ba
         g_host = nullptr;
         return;
     }
+    extras_init(host, g_base);
     // Hidden until the probe can ask the game (the game loads before its scripts run).
     shared().screen_hidden.store(true, std::memory_order_relaxed);
     g_last_hidden = true;
@@ -694,6 +740,8 @@ void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_ba
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     stop_grind();
+    extras_shutdown();
+    shared().ride_gearbox.store(0, std::memory_order_relaxed);
     g_stall.reset();
     g_dead_car = {};
     g_cold.away();

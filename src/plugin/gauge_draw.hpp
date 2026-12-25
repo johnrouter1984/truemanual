@@ -24,6 +24,7 @@ struct GaugeReading {
     std::string_view units;
     std::string_view gear;
     GearColor color = GearColor::Automatic;
+    bool show_dial = true, show_speed = true;
 };
 
 // A font VISE has been asked to load; id 0: none, VISE's own is used.

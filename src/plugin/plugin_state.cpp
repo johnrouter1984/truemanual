@@ -26,7 +26,10 @@ SharedState& shared() { return g_shared; }
 const Config& config() { return *g_config.load(std::memory_order_acquire); }
 // The old settings are never freed: another thread may be reading them. They change only when
 // a person changes one, so that is a few hundred bytes each.
-void set_config(const Config& c) { g_config.store(new Config(c), std::memory_order_release); }
+void set_config(const Config& c) {
+    g_config.store(new Config(c), std::memory_order_release);
+    g_shared.set_selector(c.real_auto_mode);
+}
 
 std::uint64_t now_ms() {
     LARGE_INTEGER t;

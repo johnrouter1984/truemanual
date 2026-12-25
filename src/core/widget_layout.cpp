@@ -1,0 +1,57 @@
+#include "core/widget_layout.hpp"
+
+#include <algorithm>
+
+namespace mt {
+namespace {
+struct Size {
+    float w, h;
+};
+// In 1080p pixels, by Widget; the last one is the badges.
+constexpr std::array<Size, kWidgetCount + 1> kSizes = {{
+    {150, 26}, {56, 62}, {120, 34}, {120, 34}, {120, 26}, {150, 46}, {120, 26}, {72, 86}, {150, 64}, {120, 22},
+}};
+constexpr float kGap = 6.0f;
+}  // namespace
+
+float widget_px(float vh, float size) { return vh / 1080.0f * std::clamp(size, 0.5f, 3.0f); }
+
+WidgetLayout lay_widgets(float vw, float vh, const GaugeBox& gauge, const Config& c, const WidgetsShown& shown) {
+    WidgetLayout out{};
+    const float px = widget_px(vh, c.hud_widget_scale), gap = kGap * px;
+    const float bottom = gauge.top + kGaugeBoxH * gauge.unit;
+    const float room = std::max(kGaugeBoxH * gauge.unit, 90.0f * px);
+    std::array<bool, kWidgetCount + 1> placed{};
+    for (std::size_t i = 0; i < kWidgetCount; ++i) {
+        if (!shown[i] || c.widget_x[i] < 0.0f || c.widget_y[i] < 0.0f) continue;
+        const float w = kSizes[i].w * px, h = kSizes[i].h * px;
+        out[i] = {std::clamp(c.widget_x[i] / 100.0f * vw, 0.0f, std::max(0.0f, vw - w)),
+                  std::clamp(c.widget_y[i] / 100.0f * vh, 0.0f, std::max(0.0f, vh - h)), w, h};
+        placed[i] = true;
+    }
+    // To the right first; then, if they don't all fit there, to the left.
+    for (const float side : {1.0f, -1.0f}) {
+        float edge = side > 0.0f ? gauge.left + kGaugeBoxW * gauge.unit + 2.0f * gap : gauge.left - 2.0f * gap;
+        float up = 0.0f, wide = 0.0f;
+        bool fits = true;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            if (!shown[i] || placed[i]) continue;
+            const float w = kSizes[i].w * px, h = kSizes[i].h * px;
+            if (up > 0.0f && up + h > room) {
+                edge += side * (wide + gap);
+                up = wide = 0.0f;
+            }
+            out[i] = {side > 0.0f ? edge : edge - w, bottom - up - h, w, h};
+            up += h + gap;
+            wide = std::max(wide, w);
+            fits = fits && out[i].x >= 0.0f && out[i].x + w <= vw;
+        }
+        if (fits) return out;
+    }
+    // Neither side has room for all of them: on the screen at least.
+    for (std::size_t i = 0; i < out.size(); ++i)
+        if (shown[i] && !placed[i]) out[i].x = std::clamp(out[i].x, 0.0f, std::max(0.0f, vw - out[i].w));
+    return out;
+}
+
+}  // namespace mt

@@ -94,7 +94,7 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     s.axis_reads.fetch_add(1, std::memory_order_relaxed);
     (right ? s.rt : s.pad_lt).store(trigger_share(v));
     if (!right) s.pad_lt_ms.store(now, std::memory_order_relaxed);
-    if (!s.manual.load(std::memory_order_relaxed)) {
+    if (!s.lever()) {
         s.creep.store(0.0f);
         s.nudge.store(0.0f);
         if (pulled) source.sdl_active(now);

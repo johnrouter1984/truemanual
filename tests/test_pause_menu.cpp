@@ -20,7 +20,8 @@ TEST_CASE("pause menu: every row has a name and does something") {
         st.open_with(Config{});
         st.selected = i;
         const auto row = static_cast<PauseRow>(i);
-        const bool act = row == PauseRow::ResetDefaults || row == PauseRow::ResetControls || pause_row_meta(row).is_bind();
+        const Extra* extra = extra_of(i);
+        const bool act = (extra != nullptr && extra->kind == Extra::Kind::Reset) || row == PauseRow::ResetDefaults || row == PauseRow::ResetControls || pause_row_meta(row).is_bind();
         st.apply({act ? PauseActionKind::Accept : PauseActionKind::Right});
         CHECK((st.dirty || st.capturing));
     }
@@ -109,11 +110,21 @@ TEST_CASE("pause menu: the tabs, each with its own rows") {
     st.apply({PauseActionKind::TabRight});
     CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
     st.apply({PauseActionKind::Up});
-    CHECK(st.selected == kPauseRowCount - 1);
+    CHECK(st.selected == static_cast<std::size_t>(PauseRow::KeySplit));
     st.apply({PauseActionKind::Down});
     CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
     st.apply({PauseActionKind::TabLeft});
     CHECK(st.selected == 0);
+    // All the way round, either way.
+    st.apply({PauseActionKind::TabLeft});
+    CHECK(pause_tab_of(st.selected) == kPauseTabCount - 1);
+    for (std::size_t i = 0; i < kPauseTabCount; ++i) {
+        st.apply({PauseActionKind::TabRight});
+        CHECK(pause_tab_of(st.selected) == i);
+        CHECK(st.selected == pause_tab_rows(i).first);
+    }
+    st.select_tab(1);
+    CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
 }
 
 TEST_CASE("pause menu: shift with both, the controller or the keyboard") {
@@ -188,7 +199,7 @@ TEST_CASE("pause menu: whatever is set, the ini reads back the same without a wa
     for (int i = 0; i < 4000; ++i) {
         seed = seed * 1664525u + 1013904223u;
         const std::uint32_t r = seed >> 8;
-        st.select(static_cast<std::size_t>(PauseRow::UseClutch) + r % (kPauseRowCount - static_cast<std::size_t>(PauseRow::UseClutch)));
+        st.select(static_cast<std::size_t>(PauseRow::UseClutch) + r % (kFirstExtraRow - static_cast<std::size_t>(PauseRow::UseClutch)));
         st.apply({r % 7 == 0 ? PauseActionKind::Clear : PauseActionKind::Accept});
         st.bind_pad(pads[(r >> 5) % std::size(pads)]);
         st.bind_key(keys[(r >> 5) % std::size(keys)]);

@@ -7,6 +7,7 @@
 #include "core/keyboard.hpp"
 #include "core/shared_state.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/pad_reader.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
 
@@ -30,13 +31,21 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     const std::uint64_t now = now_ms();
     if (s.drop_quiet_pad(now)) MT_INFO("input: the controller is gone; its clutch and triggers are let go");
     const bool driving = s.driving(now);
-    const ShiftContext ctx{driving, s.in_car(now), s.manual.load(std::memory_order_relaxed),
-                           s.gauge_ready.load(std::memory_order_relaxed), s.buttons_taken(now)};
+    const ShiftContext ctx = shift_context(driving, now);
     const ShiftOutput o = g_keys.update(down, ctx);
     if (o.toggled) s.toggle();
     if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(std::memory_order_relaxed), std::memory_order_relaxed);
     if (o.shift != 0) s.pending.fetch_add(o.shift, std::memory_order_relaxed);
     s.hold_clutch(s.key_clutch, o.clutch);
+
+    // A truck's range and splitter.
+    static bool range_was = false, split_was = false;
+    const bool trucks = c.truck_range_splitter != TruckMode::Off && game_has_focus() && driving && !ctx.menu;
+    const bool range = trucks && held(k.range), split = trucks && held(k.split);
+    if (range && !range_was) s.truck_low.store(!s.truck_low.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    if (split && !split_was) s.truck_split.store(!s.truck_split.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    range_was = range;
+    split_was = split;
 }
 
 }  // namespace

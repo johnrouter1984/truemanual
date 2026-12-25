@@ -45,6 +45,9 @@ struct KeyBindings {
     // and swaps them where the triggers are swapped (input_drive_keys). 0 = left alone.
     std::uint8_t throttle = 'W';
     std::uint8_t brake = 'S';
+    // Heavy trucks (truck_range_splitter): low / high range and the splitter; 0 = none.
+    std::uint8_t range = 'L';
+    std::uint8_t split = 'K';
 };
 
 // Which of the bound keys are down right now.

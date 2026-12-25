@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(ManualTransmission
-    VERSION 0.2.3
+    VERSION 0.3.0
     DESCRIPTION "Drop-in manual gearbox for GTA VI 1.0.2.1 (VISE plugin), ported from Manual-6"
     LANGUAGES CXX)
 
@@ -66,6 +66,18 @@ if(WIN32)
         ${minhook_SOURCE_DIR}/src/hde/hde32.c
         ${minhook_SOURCE_DIR}/src/hde/hde64.c)
     target_include_directories(mt_minhook SYSTEM PUBLIC ${minhook_SOURCE_DIR}/include)
+
+    # SafetyHook (hooks in the middle of a function of the game's, for some of the optional features),
+    # with Zydis, which it downloads itself.
+    set(SAFETYHOOK_FETCH_ZYDIS ON CACHE BOOL "" FORCE)
+    set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+    set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(safetyhook
+        GIT_REPOSITORY https://github.com/cursey/safetyhook.git
+        GIT_TAG        v0.6.9
+        GIT_SHALLOW    TRUE
+        SYSTEM)
+    FetchContent_MakeAvailable(safetyhook)
 endif()
 
 # ---- Warnings ----------------------------------------------------------------
@@ -79,6 +91,9 @@ endif()
 # ---- core: pure logic, no Windows / VISE / game memory -----------------------
 add_library(mt_core STATIC
     src/core/config.cpp
+    src/core/drivetrain_assist.cpp
+    src/core/exhaust_logic.cpp
+    src/core/extras.cpp
     src/core/font_metrics.cpp
     src/core/game_text.cpp
     src/core/gear_logic.cpp
@@ -88,8 +103,11 @@ add_library(mt_core STATIC
     src/core/pause_menu_logic.cpp
     src/core/player_detect.cpp
     src/core/shift_input.cpp
+    src/core/telemetry_logic.cpp
     src/core/triggers.cpp
-    src/core/version.cpp)
+    src/core/vehicle_filter.cpp
+    src/core/version.cpp
+    src/core/widget_layout.cpp)
 target_include_directories(mt_core PUBLIC src)
 target_link_libraries(mt_core PRIVATE mt_warnings)
 
@@ -98,25 +116,30 @@ if(WIN32)
     add_library(ManualTransmission MODULE
         src/plugin/plugin_main.cpp
         src/plugin/host_log.cpp
+        src/plugin/exhaust_fx.cpp
+        src/plugin/extras_tick.cpp
         src/plugin/game_atlas.cpp
         src/plugin/game_prompt.cpp
         src/plugin/gauge_draw.cpp
         src/plugin/gearbox_hook.cpp
         src/plugin/grind_sound.cpp
         src/plugin/hud.cpp
+        src/plugin/hud_widgets.cpp
         src/plugin/input_gameinput.cpp
         src/plugin/input_keyboard.cpp
         src/plugin/input_drive_keys.cpp
         src/plugin/input_sdl3.cpp
         src/plugin/memory.cpp
         src/plugin/menu_watch.cpp
+        src/plugin/mid_hooks.cpp
         src/plugin/pad_reader.cpp
         src/plugin/pause_menu.cpp
         src/plugin/plugin_state.cpp
         src/plugin/settings_page.cpp
         src/plugin/update_check.cpp
+        src/plugin/vehicle_ecs.cpp
         src/plugin/vehicle_probe.cpp)
-    target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook mt_warnings
+    target_link_libraries(ManualTransmission PRIVATE mt_core mt_vise_sdk mt_minhook safetyhook::safetyhook mt_warnings
         winhttp bcrypt setupapi hid winmm)
     if(MT_SOUNDS_DIR)
         enable_language(RC)
@@ -164,6 +187,8 @@ if(MT_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_config.cpp
         tests/test_drive_cut.cpp
+        tests/test_drivetrain_suite.cpp
+        tests/test_extras.cpp
         tests/test_font_metrics.cpp
         tests/test_game_text.cpp
         tests/test_gear_logic.cpp
@@ -182,7 +207,10 @@ if(MT_BUILD_TESTS)
         tests/test_shared_state.cpp
         tests/test_shift_input.cpp
         tests/test_triggers.cpp
-        tests/test_version.cpp)
+        tests/test_vehicle_filter.cpp
+        tests/test_version.cpp
+        tests/test_auto_gears.cpp)
     target_link_libraries(mt_tests PRIVATE mt_core doctest::doctest mt_warnings)
+    target_compile_definitions(mt_tests PRIVATE MT_INI="${CMAKE_CURRENT_SOURCE_DIR}/config/ManualTransmission.ini")
     add_test(NAME core COMMAND mt_tests)
 endif()

@@ -19,6 +19,18 @@ inline constexpr std::int32_t kFullDrive = 0;
 // else was written meanwhile (the game, as the engine starts): then that stands.
 inline std::int32_t drive_to_restore(std::int32_t now, std::int32_t saved) { return now == kNoDrive ? saved : now; }
 
+// A clutch that slips (clutch_bite): the same, but with part of the drive, by the gearbox's own
+// clutch; what that read before goes back too. Not thread-safe.
+struct Slip {
+    std::uintptr_t gearbox = 0;  // 0 = none
+    std::int32_t drive = kFullDrive;
+    float now = 1.0f, target = 1.0f;
+    float written = 1.0f;
+
+    // Whether to put it all back in a gearbox that reads so now; the game's own later word stands.
+    bool restores(std::uintptr_t key, std::int32_t drive_now) const { return gearbox == key && drive_now == kDriveFading; }
+};
+
 // The drive states taken away, by gearbox. More than one, since the player can change
 // cars before the last one is updated again. Any thread; a gearbox is on one at a time.
 class DriveSaves {

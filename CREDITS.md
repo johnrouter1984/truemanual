@@ -12,8 +12,18 @@
   stalling, idle creep, the throttle cut on upshifts, the steady reverse lights, rolling with the clutch in, the
   pause menu settings page, reading pads through GameInput and the idea of the update and VISE version checks are
   adapted from it (reference commit `3c81721`, later v0.4.1), with the natives they use.
+  From its v0.6.2 (`3fbe764`): the P R N D automatic, launch control, line lock, traction and stability control,
+  clutch bite, rev limiters, engine and Jake braking, truck ranges, exhaust pops, burble, flames and smoke, free rev
+  and turbo sound, and the widgets beside the gauge.
   - Its PlayStation pad reader (`src/plugin/sony_hid.hpp`) is adapted from **@nickolasdeluca**'s.
   - Its button pictures (`src/plugin/button_icons.hpp`) are **Kenney** Input Prompts (CC0) and by **@thyaguster** (MIT).
+- **Kerosene** by **ACDevkit**: https://github.com/ACDevkit/Kerosene (MIT). Through NativeTransmission: the
+  drivetrain, the lookups in the game's data (`src/plugin/vehicle_ecs.cpp`), the hooks inside the game's functions
+  (`src/plugin/mid_hooks.cpp`), launch control, burble, exhaust flames and smoke, boost and engine readings, and the
+  truck ideas. It credits **VIper Manual Transmission** (GPL-3.0-or-later) for drivetrain research.
+- **SafetyHook** by **cursey**: https://github.com/cursey/safetyhook (BSL-1.0), with **Zydis** and **Zycore** by
+  the **Zyantific** authors: https://github.com/zyantific/zydis (MIT). The hooks inside the game's functions.
+  Pinned to `v0.6.9`. The release zip includes their licenses.
 - **MinHook** by **Tsuda Kageyu**: https://github.com/TsudaKageyu/minhook (BSD-2-Clause). Inline hooks on the
   runner's SDL3.dll ([D3](docs/decisions/0003-input-path.md) path B). Pinned to `v1.3.4`
   (`c3fcafdc10146beb5919319d0683e44e3c30d537`). BSD-2 asks for its copyright notice and license to ship with

@@ -58,7 +58,7 @@ ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const S
     }
 
     // In manual, in a car, the clutch button is the clutch's alone, held or not.
-    const bool ours = keys_.clutch != 0 && ctx.manual && ctx.in_car && !hands_off && !in_menu;
+    const bool ours = keys_.clutch != 0 && ctx.manual && ctx.clutch && ctx.in_car && !hands_off && !in_menu;
     out.clutch = ours && (buttons & keys_.clutch) != 0;
     if (ours) out.buttons &= ~keys_.clutch;
 

@@ -692,8 +692,7 @@ void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
                 } else if (m->just_pressed && on_back) {
                     g_state.apply(PauseAction{PauseActionKind::Back, false});
                 } else if (const int tab = m->just_pressed ? settings_tab_at(mx, my) : -1; tab >= 0) {
-                    if (static_cast<std::size_t>(tab) != pause_tab_of(g_state.selected))
-                        g_state.apply(PauseAction{PauseActionKind::TabRight, false});
+                    g_state.select_tab(static_cast<std::size_t>(tab));
                 } else if ((m->moved || m->just_pressed) && mx >= look::kListX && mx <= look::kListX + look::kListW) {
                     float y = look::kListTop;
                     const std::size_t end = look::end_shown(items, g_first);

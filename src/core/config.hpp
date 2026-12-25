@@ -2,6 +2,7 @@
 // environment variables (D6: docs/decisions/0006-settings-ini.md).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -20,6 +21,21 @@ inline float speed_in(SpeedUnit u, float metres_per_second) {
     return metres_per_second * (u == SpeedUnit::Mph ? 2.2369363f : 3.6f);
 }
 inline std::string_view speed_unit_name(SpeedUnit u) { return u == SpeedUnit::Mph ? "mph" : "km/h"; }
+
+// The choices of the optional features (core/extras.hpp), from NativeTransmission by 0xAuro.
+enum class RevLimiterMode : std::uint8_t { Stock, Soft, Hard };
+enum class EngineBrakeMode : std::uint8_t { Off, Normal, Strong };
+enum class LaunchMode : std::uint8_t { Off, Classic, Sport, Aggressive };
+enum class BurnoutMode : std::uint8_t { Off, TwoPedal, LineLock };
+enum class ExhaustFlameMode : std::uint8_t { Off, Quickshift, Backfire };
+enum class ExhaustSmokeMode : std::uint8_t { Off, FreeRev, UnderLoad };
+enum class AssistLevel : std::uint8_t { Off, Sport, Full };
+enum class TruckMode : std::uint8_t { Off, Auto, Always };
+enum class TempUnit : std::uint8_t { Celsius, Fahrenheit };
+
+// What can be shown beside the gauge, each with a place of its own.
+enum class Widget : std::uint8_t { ShiftLight, Pedals, Boost, Fuel, Preview, Sensors, Drift, GForce, Drag };
+inline constexpr std::size_t kWidgetCount = 9;
 
 struct Config {
     bool enabled = true;                    // VICTORY_MANUAL=0 → enabled = false
@@ -59,6 +75,64 @@ struct Config {
     bool check_updates = true;              // asks GitHub for a newer release when the game starts
     bool warn_outdated_vise = true;         // and for a newer VISE
     bool log = false;                       // VICTORY_MANUAL_LOG=1
+
+    // The optional features, all off as they come. What each does: core/extras.cpp.
+    bool real_auto_mode = false;
+    bool auto_fast_shifts = false;
+    bool auto_temp_manual = false;
+    bool auto_hold_gear = false;
+    bool auto_brake_lights = false;
+    bool auto_downshift_first = false;
+    float clutch_bite = 0.0f;               // 0 = off, else 0.10 to 0.90
+    bool rev_retention = false;
+    EngineBrakeMode engine_braking = EngineBrakeMode::Off;
+    RevLimiterMode rev_limiter = RevLimiterMode::Stock;
+    bool auto_clutch_when_armed = false;
+    bool skip_scooters = false;
+    LaunchMode launch_control = LaunchMode::Off;
+    float launch_rpm_pct = 0.55f;
+    bool launch_turbo_spool = true;
+    bool line_lock = false;
+    AssistLevel tcs_mode = AssistLevel::Off;
+    AssistLevel esc_mode = AssistLevel::Off;
+    bool power_slide_protection = false;
+    TruckMode truck_range_splitter = TruckMode::Off;
+    bool jake_brake = false;
+    bool free_rev_audio = false;
+    bool exhaust_pops = false;
+    float exhaust_pop_min = 1.0f, exhaust_pop_max = 2.0f;
+    float exhaust_pop_interval_ms = 110.0f;
+    float exhaust_pop_min_rpm_pct = 0.62f;
+    float exhaust_pop_chance = 0.80f;
+    bool overrun_burble = false;
+    float burble_max_pops = 6.0f;
+    float burble_intensity = 0.65f;
+    float burble_duration_ms = 1200.0f;
+    float burble_min_rpm_pct = 0.45f;
+    float burble_min_speed_mph = 15.0f;
+    ExhaustFlameMode exhaust_flames = ExhaustFlameMode::Off;
+    float exhaust_flame_scale = 1.0f;
+    float exhaust_flame_interval_ms = 320.0f;
+    ExhaustSmokeMode exhaust_smoke = ExhaustSmokeMode::Off;
+    bool hud_gear_only = false;
+    bool hud_speedometer = true;
+    bool hud_passenger_mode = false;
+    float hud_widget_scale = 1.0f;
+    bool hud_shift_light = false;
+    bool hud_pedal_bars = false;
+    bool hud_boost_gauge = false;
+    bool hud_fuel_gauge = false;
+    float hud_fuel_warn_pct = 15.0f;
+    bool hud_shift_preview = false;
+    bool hud_engine_sensors = false;
+    TempUnit temp_unit = TempUnit::Celsius;
+    bool hud_drift_telemetry = false;
+    bool hud_gforce_globe = false;
+    bool hud_drag_timers = false;
+    // Where each is, its top left in % of the screen; -1 = beside the gauge by itself.
+    std::array<float, kWidgetCount> widget_x{-1, -1, -1, -1, -1, -1, -1, -1, -1};
+    std::array<float, kWidgetCount> widget_y{-1, -1, -1, -1, -1, -1, -1, -1, -1};
+    Widget widget_moved = Widget::ShiftLight;  // the one the settings page moves; not in the ini
 };
 
 // Whether the clutch has to be worked by the driver: on, with a button or key that is in use.

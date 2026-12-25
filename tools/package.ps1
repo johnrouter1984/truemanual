@@ -22,6 +22,13 @@ Copy-Item (Join-Path $ProjectRoot 'README.md') $docs
 $minhookLicense = Join-Path $ProjectRoot 'build\msvc\_deps\minhook-src\LICENSE.txt'
 if (-not (Test-Path $minhookLicense)) { throw "MinHook's LICENSE.txt not found at $minhookLicense" }
 Copy-Item $minhookLicense (Join-Path $docs 'MinHook-LICENSE.txt')
+# So are SafetyHook (BSL-1.0) and Zydis with Zycore (MIT).
+foreach ($lib in 'safetyhook', 'zydis') {
+    $license = Join-Path $ProjectRoot "build\msvc\_deps\$lib-src\LICENSE"
+    if (-not (Test-Path $license)) { throw "$lib's LICENSE not found at $license" }
+    Copy-Item $license (Join-Path $docs "$lib-LICENSE.txt")
+}
+Copy-Item (Join-Path $ProjectRoot 'build\msvc\_deps\zydis-src\dependencies\zycore\LICENSE') (Join-Path $docs 'zycore-LICENSE.txt')
 
 $zip = Join-Path $dist "$PluginName-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip }

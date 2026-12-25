@@ -31,6 +31,13 @@ std::atomic_flag g_busy = ATOMIC_FLAG_INIT;
 
 }  // namespace
 
+ShiftContext shift_context(bool driving, std::uint64_t now) {
+    const SharedState& s = shared();
+    const bool shifts = s.lever() || (config().auto_temp_manual && !s.manual.load(kRelaxed));
+    return {driving, s.in_car(now), shifts, s.gauge_ready.load(kRelaxed), s.buttons_taken(now),
+            s.by_hand() && !s.armed.load(kRelaxed)};
+}
+
 PadSource& pad_source() { return g_source; }
 std::uint32_t pad_watched() { return g_watched.load(kRelaxed); }
 std::uint32_t pad_listened() { return g_listened.load(kRelaxed); }
@@ -69,8 +76,7 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
     const bool driving = s.driving(now);
     s.phone_keys.store(g_phone_keys.update(raw, driving, now), kRelaxed);
     s.phone_opened_ms.store(g_phone_keys.opened(), kRelaxed);
-    const ShiftContext ctx{driving, s.in_car(now), s.manual.load(kRelaxed),
-                           s.gauge_ready.load(kRelaxed), s.buttons_taken(now)};
+    const ShiftContext ctx = shift_context(driving, now);
     const ShiftOutput o = g_shift.update(raw, now, ctx);
     if (o.toggled) s.toggle();
     if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(kRelaxed), kRelaxed);
@@ -87,10 +93,11 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
     const Config& c = config();
     TriggersOut o{lt, rt};
     float creep = 0.0f, nudge = 0.0f;
-    if (s.manual.load(kRelaxed)) {
+    if (s.lever()) {
         const bool at_controls = s.at_controls(now);
         const bool reverse = s.reverse_held.load(kRelaxed);
-        if (c.reverse_gear) {
+        const bool reverse_gear = c.reverse_gear || s.selecting();
+        if (reverse_gear) {
             if (!at_controls) {
                 if (s.getting_in(now)) o.lt = 0.0f;
             } else {
@@ -107,7 +114,7 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
                                    c.stall_engine ? s.idle_speed.load() : 0.0f);
             o = add_creep(o, reverse, creep);
         }
-        if (idles && c.reverse_gear && !s.menu_open(now)) {
+        if (idles && reverse_gear && !s.menu_open(now)) {
             nudge = idle_nudge(reverse, s.clutch.load(kRelaxed), lt, rt, s.stopped(now) || s.brake_hold.load(kRelaxed),
                                s.rolling_now(now), s.on_slope.load(kRelaxed));
             if (nudge > creep) o = add_creep(o, reverse, nudge);

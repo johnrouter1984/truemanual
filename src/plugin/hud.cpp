@@ -16,6 +16,7 @@
 #include "plugin/gauge_draw.hpp"
 #include "plugin/gauge_fonts.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/hud_widgets.hpp"
 #include "plugin/pad_reader.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_ui_bridge.hpp"
@@ -63,7 +64,7 @@ template <std::size_t N>
 std::string_view bytes_of(const unsigned char (&a)[N]) {
     return {reinterpret_cast<const char*>(a), N};
 }
-FontFile g_gear_font{"ManualTransmission/gauge-gear.ttf", bytes_of(kGearFont)};
+FontFile g_gear_font{"ManualTransmission/gauge-gear2.ttf", bytes_of(kGearFont)};
 FontFile g_speed_font{"ManualTransmission/gauge-speed.ttf", bytes_of(kSpeedFont)};
 FontFile g_unit_font{"ManualTransmission/gauge-unit.ttf", bytes_of(kUnitFont)};
 constexpr std::array<FontFile*, 3> kFonts = {&g_gear_font, &g_speed_font, &g_unit_font};
@@ -96,7 +97,10 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     // Only while driving: the player's gearbox stops updating when the game
     // pauses (menus), so this also hides the gauge there.
-    if (!gauge_shown(config().hud && s.driving(now_ms()), hidden, s.gauge_on.load(kRelaxed))) {
+    const Config& c = config();
+    const bool mine = s.driving(now_ms());
+    const bool riding = !mine && c.hud_passenger_mode && s.vehicle() == InVehicle::No && recent(s.ride_seen_ms.load(kRelaxed), now_ms(), 500);
+    if (!gauge_shown(c.hud && (mine || riding), hidden, s.gauge_on.load(kRelaxed))) {
         g_rpm_shown = g_speed_shown = std::numeric_limits<float>::quiet_NaN();
         g_motion = {};
         return;
@@ -104,13 +108,13 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     const float top_rpm = s.top_rpm.load();
     const DialScale dial = dial_scale(top_rpm);
-    g_rpm_shown = ease_toward(g_rpm_shown, s.engine_off.load(kRelaxed) ? 0.0f : s.rpm.load(), dt, 18.0f);
+    g_rpm_shown = ease_toward(g_rpm_shown, mine && s.engine_off.load(kRelaxed) ? 0.0f : s.rpm.load(), dt, 18.0f);
     const SpeedUnit unit_of_speed = g_live.mph.load(kRelaxed) ? SpeedUnit::Mph : SpeedUnit::Kmh;
     float speed = speed_in(unit_of_speed, s.road_speed.load());
     if (!std::isfinite(speed) || speed < 0.0f) speed = 0.0f;
     g_speed_shown = ease_toward(g_speed_shown, speed, dt, 10.0f);
 
-    const bool manual = s.input_ready.load(kRelaxed) && s.manual.load(kRelaxed);
+    const bool manual = mine && s.input_ready.load(kRelaxed) && s.lever();
     const GearColor color = !manual                    ? GearColor::Automatic
                             : recent(s.grind_ms.load(kRelaxed), now_ms(), 550) ? GearColor::Failed
                             : s.clutch.load(kRelaxed) ? GearColor::Clutch
@@ -132,9 +136,11 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
         load(g_unit_font, px.unit);
     }
     const auto font = [](const FontFile& f) { return GaugeFont{f.id, f.metrics ? &*f.metrics : nullptr}; };
-    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color},
+    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color,
+                         !c.hud_gear_only, !c.hud_gear_only && c.hud_speedometer},
                {g_bridge_ready ? &g_bridge : nullptr, font(g_gear_font), font(g_speed_font), font(g_unit_font)}, g_motion,
                dt);
+    draw_widgets(d, box, c, s, mine);
 }
 
 bool ini_written(FILETIME& out) {

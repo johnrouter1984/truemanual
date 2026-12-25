@@ -11,6 +11,7 @@
 #include <vise.h>
 
 #include "core/config.hpp"
+#include "core/extras.hpp"
 #include "core/game_facts.hpp"
 #include "plugin/game_atlas.hpp"
 #include "plugin/game_prompt.hpp"
@@ -104,6 +105,10 @@ void load_config() {
             g_config.idle_creep, static_cast<double>(g_config.creep_strength), g_config.pause_menu, g_config.check_updates);
     MT_INFO("settings: shift_throttle_cut=%d (%.0f ms) warn_outdated_vise=%d", g_config.shift_throttle_cut,
             static_cast<double>(g_config.shift_throttle_cut_ms), g_config.warn_outdated_vise);
+    std::string changed;
+    for (const Extra& e : extras())
+        if (!e.key.empty() && !e.equal(g_config, Config{})) changed.append(changed.empty() ? "" : " ").append(e.key);
+    MT_INFO("settings: extra features changed: %s", changed.empty() ? "none" : changed.c_str());
 }
 
 bool bytes_match(const void* at, const void* expected, std::size_t len) {

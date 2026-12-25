@@ -175,12 +175,34 @@ private:
     std::uint64_t since_ = 0;
 };
 
+// What the widgets beside the gauge show: script tick → overlay thread (each value on its own).
+struct Telemetry {
+    AtomicFloat boost, coolant, oil, outside, volts, load, fuel;  // psi, °C, V, % (NaN: not known)
+    std::atomic<bool> turbo{false}, fuel_known{false}, sensors{false};
+    AtomicFloat drift_deg, drift_s, g_side, g_ahead;
+    std::atomic<bool> drag_armed{false}, drag_running{false};
+    AtomicFloat to_60, to_100, quarter, quarter_speed, brake_m;  // s, m/s, m
+    std::atomic<bool> tcs{false}, esc{false}, line_lock{false}, jake{false};
+};
+
 struct SharedState {
+    Telemetry telemetry;
+
     // Set once an input path hides buttons; without it the plugin never shifts.
     std::atomic<bool> input_ready{false};
 
     // Input thread → physics thread.
     std::atomic<bool> manual{false};
+    std::atomic<bool> selector{false};     // automatic has P, R, N, D (real_auto_mode)
+    std::atomic<bool> scooter{false};      // the player rides one, and those stay automatic (skip_scooters)
+    std::atomic<bool> armed{false};        // a weapon is out, so the clutch button is the game's (auto_clutch_when_armed)
+    // Manual, the selector, and either: the driver picks reverse and LT only brakes.
+    bool by_hand() const { return manual.load(std::memory_order_relaxed) && !scooter.load(std::memory_order_relaxed); }
+    bool selecting() const {
+        return selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed) &&
+               !scooter.load(std::memory_order_relaxed);
+    }
+    bool lever() const { return by_hand() || selecting(); }
     std::atomic<std::int32_t> pending{0};  // shifts asked for and not yet applied: + up, - down
     std::atomic<bool> clutch{false};       // the clutch button or key is held (manual, in a car)
     std::atomic<bool> pad_clutch{false}, key_clutch{false};  // which of the two (hold_clutch)
@@ -215,6 +237,24 @@ struct SharedState {
     std::atomic<bool> reverse_held{false};         // manual holds reverse (reverse_gear): the triggers swap
     std::atomic<bool> adopt_gear{false};           // manual was just switched on: hold the gear the car is in
     std::atomic<bool> neutral_held{false};         // manual holds neutral (neutral_gear): the drive is cut
+
+    // Physics thread → everyone, for the optional features.
+    std::atomic<bool> parked{false};               // the selector is in P (neutral_held too)
+    std::atomic<bool> launch_staged{false};        // launch control holds the revs, and the car
+    std::atomic<bool> launch_ready{false};         // and they are up
+    std::atomic<std::uint32_t> limiter_pops{0};    // times the hard limiter gave the power back
+    std::atomic<std::int32_t> brief_gear{0};       // the gear picked in automatic (auto_temp_manual), 0 = none
+    AtomicFloat free_rev;                          // the engine's revs from idle (0) to the limiter (1), for its sound
+    AtomicFloat next_rpm;                          // what the next gear up would turn, 0 = none
+    std::atomic<std::uint32_t> shift_ms{0};        // how long the last shift took
+    std::atomic<std::uint64_t> ride_seen_ms{0};    // when the gearbox of the car ridden in was last updated
+    // Script tick → physics thread.
+    std::atomic<std::uint64_t> ride_gearbox{0};    // that of a car someone else drives, 0 = none (hud_passenger_mode)
+    std::atomic<std::uint64_t> assist_ms{0};       // when these were last set
+    AtomicFloat gas_cap;                           // the most throttle the assists allow
+    std::atomic<bool> yield_gear{false};           // a big slide: the gearbox may pick its gear
+    std::atomic<bool> heavy_truck{false};
+    std::atomic<bool> truck_low{false}, truck_split{false};
 
     // Input thread → input thread and the log (reverse_gear's trigger mapping).
     AtomicFloat pad_lt;                    // the pad's LT 0..1, also for keeping the player's car while braking
@@ -323,18 +363,22 @@ struct SharedState {
         const auto fresh = [&](const std::atomic<std::uint64_t>& at) {
             return recent(at.load(std::memory_order_relaxed), now_ms, 500);
         };
-        return manual.load(std::memory_order_relaxed) && at_controls(now_ms) && (fresh(pad_lt_ms) || key_brake.load() > 0.0f) &&
+        // In P it stands by itself, and launch control holds it with the throttle pressed.
+        const float brake = std::max(fresh(pad_lt_ms) ? pad_lt.load() : 0.0f, key_brake.load());
+        if (at_controls(now_ms) && fresh(road_speed_ms) && road_speed.load() < 2.0f * kStoppedSpeed &&
+            ((parked.load(std::memory_order_relaxed) && selecting()) ||
+             (launch_staged.load(std::memory_order_relaxed) && brake > kBrakePressed)))
+            return true;
+        return lever() && at_controls(now_ms) && (fresh(pad_lt_ms) || key_brake.load() > 0.0f) &&
                fresh(road_speed_ms) &&
-               hold_brake(brake_hold.load(std::memory_order_relaxed),
-                          std::max(fresh(pad_lt_ms) ? pad_lt.load() : 0.0f, key_brake.load()), throttle(), road_speed.load(),
-                          no_drive());
+               hold_brake(brake_hold.load(std::memory_order_relaxed), brake, throttle(), road_speed.load(), no_drive());
     }
 
     // The driving keys as the driver holds them → as the game gets them: as the triggers (map_triggers).
     // A menu gets them as they are while the car stands, paused or not; so does a shop, where
     // the plugin holds the car, but reverse still works there, to back out of a garage.
     DriveKeys map_drive_keys(DriveKeys held, std::uint64_t now_ms) const {
-        if (!manual.load(std::memory_order_relaxed) || paused(now_ms)) return held;
+        if (!lever() || paused(now_ms)) return held;
         if (!at_controls(now_ms)) return {held.throttle, held.brake && !getting_in(now_ms)};
         const bool reverse = reverse_held.load(std::memory_order_relaxed);
         const bool still = stopped(now_ms) || brake_hold.load(std::memory_order_relaxed);
@@ -406,9 +450,20 @@ struct SharedState {
     // The switch was pressed: flip manual and start from the gear in.
     void toggle() {
         manual.store(!manual.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        start_over();
+    }
+
+    // The selector turned on or off in the settings.
+    void set_selector(bool on) {
+        if (selector.exchange(on, std::memory_order_relaxed) != on && !manual.load(std::memory_order_relaxed)) start_over();
+    }
+
+    void start_over() {
         held.store(-1, std::memory_order_relaxed);
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
+        parked.store(false, std::memory_order_relaxed);
+        launch_staged.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         adopt_gear.store(true, std::memory_order_relaxed);
         toggles.fetch_add(1, std::memory_order_relaxed);
@@ -420,6 +475,8 @@ struct SharedState {
         held.store(-1, std::memory_order_relaxed);
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
+        parked.store(false, std::memory_order_relaxed);
+        launch_staged.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         adopt_gear.store(false, std::memory_order_relaxed);
         players_found.fetch_add(1, std::memory_order_relaxed);

@@ -66,7 +66,10 @@ PromptRow prompt_row(float vw, float vh, float x_pct, float y_pct);
 // per second (larp-gauge: 18 for the needle, 10 for the speed).
 float ease_toward(float shown, float target, float dt_seconds, float rate);
 
-// The label for a driver gear (-1 reverse, 0 neutral, 1.. forward): "R", "N",
+// The driver gear shown in P (real_auto_mode).
+inline constexpr std::int32_t kShownPark = -2;
+
+// The label for a driver gear (-2 park "P", -1 reverse, 0 neutral, 1.. forward): "R", "N",
 // "1".."20"; "?" for anything else.
 std::string_view gear_label(std::int32_t driver_gear);
 

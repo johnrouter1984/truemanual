@@ -249,7 +249,7 @@ void slanted_tab(Painter& p, float x, float w, Color c) {
     }
 }
 
-constexpr std::string_view kTabs[kPauseTabCount] = {"SETTINGS", "CONTROLS"};
+constexpr std::string_view kTabs[kPauseTabCount] = {"SETTINGS", "CONTROLS", "DRIVING", "EXHAUST", "WIDGETS"};
 std::array<std::pair<float, float>, kPauseTabCount> g_tabs{};  // left and right, as last drawn
 
 void tabs(Painter& p, std::size_t selected, const Buttons& b) {
@@ -404,6 +404,7 @@ std::span<const Item> settings_items(std::size_t tab) {
         std::array<std::vector<Item>, kPauseTabCount> out;
         for (std::size_t i = 0; i < kPauseRowCount; ++i) {
             auto& list = out[pause_tab_of(i)];
+            if (const Extra* e = extra_of(i); e != nullptr && !e->section.empty()) list.push_back({e->section});
             switch (static_cast<PauseRow>(i)) {
                 case PauseRow::StartManual: list.push_back({"GEARBOX"}); break;
                 case PauseRow::IdleCreep: list.push_back({"REALISM"}); break;
@@ -483,9 +484,9 @@ void draw_settings_page(const vise_draw_api_v1* d, const PauseMenuState& st, std
     if (!st.notice.empty()) body(p, st.notice, y2 + kBodyPitch * 1.5f, b, kPink);
 
     float x = hint(p, p.width() - kHintRight, "BACK", b.back);
-    if (meta.is_slider || meta.is_selector) hint(p, x, "ADJUST", b.adjust);
+    if (meta.is_slider || meta.is_selector) x = hint(p, x, "ADJUST", b.adjust);
     else x = hint(p, x, meta.is_bind() ? "CHANGE" : "SELECT", b.accept);
-    if (st.can_clear(st.selected)) hint(p, x, "CLEAR", b.clear);
+    if (st.can_clear(st.selected)) hint(p, x, meta.is_bind() ? "CLEAR" : "DEFAULT", b.clear);
 }
 
 }  // namespace mt::plugin

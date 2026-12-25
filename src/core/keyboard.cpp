@@ -86,7 +86,7 @@ ShiftOutput KeyboardInput::update(const KeysDown& keys, const ShiftContext& ctx)
         if (down) out.shift -= 1;
     }
     out.toggled = ctx.driving && toggle && !ctx.menu;
-    out.clutch = keys.clutch && ctx.manual && ctx.in_car;
+    out.clutch = keys.clutch && ctx.manual && ctx.clutch && ctx.in_car;
     return out;
 }
 

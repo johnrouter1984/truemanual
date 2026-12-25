@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "core/config.hpp"
+#include "core/extras.hpp"
 
 namespace mt {
 
@@ -46,17 +47,34 @@ enum class PauseRow : std::size_t {
     KeyClutch,
     KeyThrottle,
     KeyBrake,
+    KeyRange,
+    KeySplit,
+    // From here on the optional features, row by row as in extras(): the other tabs.
+    FirstExtra,
 };
 
-inline constexpr std::size_t kPauseRowCount = static_cast<std::size_t>(PauseRow::KeyBrake) + 1;
-inline constexpr std::size_t kPauseTabCount = 2;
+inline constexpr std::size_t kFirstExtraRow = static_cast<std::size_t>(PauseRow::FirstExtra);
+inline constexpr std::size_t kPauseRowCount = kFirstExtraRow + kExtraCount;
+inline constexpr std::size_t kPauseTabCount = 5;
+
+// The optional feature a row is, or null.
+const Extra* extra_of(std::size_t row);
 
 // A tab's rows: the first, and one past the last.
 constexpr std::pair<std::size_t, std::size_t> pause_tab_rows(std::size_t tab) {
-    constexpr auto kSplit = static_cast<std::size_t>(PauseRow::Input);
-    return tab == 0 ? std::pair{std::size_t{0}, kSplit} : std::pair{kSplit, kPauseRowCount};
+    constexpr std::size_t kEdges[kPauseTabCount + 1] = {0,
+                                                        static_cast<std::size_t>(PauseRow::Input),
+                                                        kFirstExtraRow,
+                                                        kFirstExtraRow + kDrivingRows,
+                                                        kFirstExtraRow + kDrivingRows + kExhaustRows,
+                                                        kPauseRowCount};
+    return {kEdges[tab], kEdges[tab + 1]};
 }
-constexpr std::size_t pause_tab_of(std::size_t row) { return row < pause_tab_rows(0).second ? 0 : 1; }
+constexpr std::size_t pause_tab_of(std::size_t row) {
+    std::size_t tab = 0;
+    while (tab + 1 < kPauseTabCount && row >= pause_tab_rows(tab).second) ++tab;
+    return tab;
+}
 
 enum class PauseActionKind : std::uint8_t { Up, Down, Left, Right, Accept, Back, Clear, TabLeft, TabRight };
 
@@ -98,6 +116,7 @@ struct PauseMenuState {
     void close();
     void apply(PauseAction action);
     void select(std::size_t row);
+    void select_tab(std::size_t tab);  // its first row; nothing if it is the one shown
     // The new button or key for the selected row. One in use elsewhere swaps places with it; one
     // that can't be is refused. Either way the waiting is over.
     void bind_pad(std::uint32_t button);
@@ -105,7 +124,7 @@ struct PauseMenuState {
     void cancel_capture();
     std::uint32_t pad_bind(std::size_t row_idx) const;  // 0 = none
     std::uint8_t key_bind(std::size_t row_idx) const;
-    bool can_clear(std::size_t row_idx) const;
+    bool can_clear(std::size_t row_idx) const;  // Clear does something: a bind goes, a setting is as it came
     bool in_use(std::size_t row_idx) const;  // false: the settings make it do nothing now
     void set_slider_fraction(std::size_t row_idx, float frac);
     float slider_fraction(std::size_t row_idx) const;

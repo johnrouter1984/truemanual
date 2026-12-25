@@ -41,6 +41,9 @@ inline constexpr std::uint32_t kLimiterTop = 0xe0;    // i32
 inline constexpr std::uint32_t kReverse = 0xe4;       // i32, -1 = none
 inline constexpr std::uint32_t kFirst = 0xe8;         // i32
 
+// From NativeTransmission by 0xAuro (GPL-3.0-or-later).
+inline constexpr std::uint32_t kFinalDrive = 0x78;  // f32
+
 inline constexpr std::int32_t kDriveStateNone = 3;    // no torque to the wheels (the clutch)
 }  // namespace gearbox
 
@@ -59,8 +62,46 @@ inline constexpr std::uint32_t kDrivetrainPart = 0x10;            // CVehicleECS
 inline constexpr std::uint32_t kPartGearbox = 0x10;               // ptr in it
 }  // namespace vehicle
 
+// ---- ECS component accessors & mid-function hook RVAs ----
+// From NativeTransmission by 0xAuro (GPL-3.0-or-later), which has them from Kerosene by ACDevkit (MIT).
+namespace ecs {
+inline constexpr std::uint64_t kElectricCheckRva = 0x00575280;   // electric powertrain check
+inline constexpr std::uint64_t kTransCompRva = 0x05056860;       // trans component (+0x10 = gearbox)
+inline constexpr std::uint64_t kEngineCompRva = 0x050572A0;      // engine component (+0xf0 = engine array)
+inline constexpr std::uint64_t kControlCompRva = 0x04EC2D10;     // vehicle control component
+inline constexpr std::uint64_t kPedalWriteRva = 0x05299A50;      // (ctrl, action, float[2], count, duration_ms)
+inline constexpr std::uint64_t kAudioCompRva = 0x0506C3D0;       // audio owner component
+inline constexpr std::uint64_t kAudioVoiceFindRva = 0x04DD9C70;  // find audio voice by joaat
+inline constexpr std::uint64_t kExhaustEventRva = 0x008407B0;    // trigger native exhaust audio event
+inline constexpr std::uint64_t kOutsideTempRva = 0x0AB46358;     // f32 ambient temperature (C)
+inline constexpr std::uint64_t kVoltageRunRva = 0x06178C1C;      // f32 alternator voltage
+inline constexpr std::uint64_t kVoltageOffRva = 0x06178C0C;      // f32 battery voltage
+
+// Mid-function hook sites (verified against byte signatures before patching).
+inline constexpr std::uint64_t kAudioRpmMidRva = 0x0083EA47;        // free-rev neutral audio RPM pitch
+inline constexpr std::uint64_t kAudioMixMidRva = 0x0500604C;        // vehicle audio mix / turbo / lift
+inline constexpr std::uint64_t kWheelReadMidRva = 0x05198ABF;       // per-wheel speed telemetry
+inline constexpr std::uint64_t kWheelBrakeMidRva = 0x051911F8;      // per-wheel brake / line-lock / ESC
+inline constexpr std::uint64_t kDashboardMidRva = 0x03D3D80E;       // 51-float dashboard publish
+
+
+inline constexpr std::uint64_t kPedalBrakeAction = 0x0E83633C00000000ull;
+inline constexpr std::uint32_t kExhaustPopHash = 0x5F6B9093u;
+inline constexpr std::uint32_t kExhaustLiftHash = 0xD09AE492u;
+inline constexpr std::uint32_t kTurboVoiceHash = 0x63CB9F3Eu;  // joaat("turbo")
+}  // namespace ecs
+
 // ---- Natives (called by hash through VISE) -----------------------------------
 namespace native {
+// From NativeTransmission by 0xAuro.
+inline constexpr std::uint64_t kIsPedArmed = 0xF5C1568E3496F097ull;                   // (ped, i32 kinds) -> bool
+inline constexpr std::uint64_t kGetVehicleClass = 0xB9A1D69F41F0839Eull;              // (vehicle) -> i32
+inline constexpr std::uint64_t kGetVehiclePetrolCapAndLevel = 0x9D3825FF88C2ACF0ull;  // (vehicle, f32*, f32*)
+inline constexpr std::uint64_t kGetOffsetFromEntityGivenWorld = 0xD3651963B68394E5ull;
+inline constexpr std::uint64_t kHasNamedPtfxAssetLoaded = 0x6EC70A299A448D0Dull;
+inline constexpr std::uint64_t kRequestNamedPtfxAsset = 0x43F2B1700D4DCAC4ull;
+inline constexpr std::uint64_t kUseParticleFxAsset = 0x3DCB22ED5EF24F80ull;
+inline constexpr std::uint64_t kStartPtfxNonLoopedOnEntity = 0xECCBF9DEA3198DF7ull;
 inline constexpr std::uint64_t kPlayerPedId = 0x6471F11FF69D8A77ull;  // () -> ped (2 cells)
 inline constexpr std::uint64_t kIsPedSittingInAnyVehicle = 0x124601077D955A79ull;
 inline constexpr std::uint64_t kIsPedRunningMobilePhoneTask = 0x7D0DA88AD501AD08ull;  // (ped, bool) -> bool

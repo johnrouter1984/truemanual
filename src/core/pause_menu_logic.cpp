@@ -101,6 +101,8 @@ std::uint8_t KeyBindings::* key_of(PauseRow row) {
         case PauseRow::KeyClutch: return &KeyBindings::clutch;
         case PauseRow::KeyThrottle: return &KeyBindings::throttle;
         case PauseRow::KeyBrake: return &KeyBindings::brake;
+        case PauseRow::KeyRange: return &KeyBindings::range;
+        case PauseRow::KeySplit: return &KeyBindings::split;
         default: return nullptr;
     }
 }
@@ -108,7 +110,8 @@ std::uint8_t KeyBindings::* key_of(PauseRow row) {
 constexpr PauseRow kPadRows[] = {PauseRow::PadUp, PauseRow::PadDown, PauseRow::PadGauge, PauseRow::PadHandsOff,
                                  PauseRow::PadClutch};
 constexpr PauseRow kKeyRows[] = {PauseRow::KeyUp, PauseRow::KeyDown, PauseRow::KeyToggle, PauseRow::KeyGauge,
-                                 PauseRow::KeyClutch, PauseRow::KeyThrottle, PauseRow::KeyBrake};
+                                 PauseRow::KeyClutch, PauseRow::KeyThrottle, PauseRow::KeyBrake,
+                                 PauseRow::KeyRange, PauseRow::KeySplit};
 
 bool is_shift(PauseRow r) {
     return r == PauseRow::PadUp || r == PauseRow::PadDown || r == PauseRow::KeyUp || r == PauseRow::KeyDown;
@@ -150,9 +153,56 @@ constexpr std::string_view kSwapped = "It was in use, so the two have swapped pl
 constexpr std::string_view kKeyClutchOnly = "Now only the clutch key works the clutch. To shift without one, turn Clutch off above.";
 constexpr std::string_view kRefused = "That one is needed by another control. Change that one first.";
 
+std::string upper(std::string_view s) {
+    std::string out(s);
+    for (char& c : out)
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    return out;
+}
+
+// Puts a setting's row back to how it came. False: the row is no setting, or it is so already.
+bool reset_row(Config& c, std::size_t i, bool try_only) {
+    static const Config kFresh;
+    const auto row = static_cast<PauseRow>(i);
+    Config next = c;
+    bool changed = false;
+    if (const Extra* e = extra_of(i)) {
+        changed = !e->equal(c, kFresh);
+        e->copy(kFresh, next);
+        if (e->key.empty() && e->kind == Extra::Kind::Number) {  // the place of the widget picked
+            changed = e->slot(c) != 0;
+            e->number(next) = e->off;
+        }
+    } else if (const Slider* s = slider_of(row)) {
+        changed = std::fabs(c.*(s->field) - kFresh.*(s->field)) > 0.001f;
+        next.*(s->field) = kFresh.*(s->field);
+    } else if (const auto t = toggle_of(row)) {
+        changed = c.*t != kFresh.*t;
+        next.*t = kFresh.*t;
+    } else if (row == PauseRow::Input) {
+        changed = c.input != kFresh.input;
+        next.input = kFresh.input;
+    }
+    if (changed && !try_only) c = next;
+    return changed;
+}
+
 }  // namespace
 
+const Extra* extra_of(std::size_t row) {
+    return row >= kFirstExtraRow && row < kPauseRowCount ? &extras()[row - kFirstExtraRow] : nullptr;
+}
+
 PauseRowMeta pause_row_meta(PauseRow row) {
+    if (const Extra* e = extra_of(static_cast<std::size_t>(row))) {
+        static const auto kTitles = [] {
+            std::vector<std::string> out;
+            for (const Extra& x : extras()) out.push_back(upper(x.label));
+            return out;
+        }();
+        return {e->label, kTitles[static_cast<std::size_t>(row) - kFirstExtraRow], e->desc1, e->desc2,
+                e->kind == Extra::Kind::Number, e->kind == Extra::Kind::Flag, e->kind == Extra::Kind::Choice, false, false};
+    }
     const bool slider = slider_of(row) != nullptr, toggle = toggle_of(row) != nullptr;
     const auto meta = [&](std::string_view label, std::string_view title, std::string_view a, std::string_view b) {
         return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit || row == PauseRow::Input,
@@ -239,6 +289,11 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::KeyBrake:
             return meta("Brake", "BRAKE KEY", "The key you brake with. In manual it only ever brakes.",
                         "Set it to the key the game uses. This doesn't change the game's own key.");
+        case PauseRow::KeyRange:
+            return meta("Truck Range", "TRUCK RANGE", "Switches a heavy truck between low and high range.", "Needs Range and Splitter, under DRIVING.");
+        case PauseRow::KeySplit:
+            return meta("Truck Splitter", "TRUCK SPLITTER", "Switches a heavy truck's half gear.", "Needs Range and Splitter, under DRIVING.");
+        case PauseRow::FirstExtra: break;
     }
     return {};
 }
@@ -255,6 +310,7 @@ void PauseMenuState::apply_to(Config& c) const {
     }
     c.speed_unit = values.speed_unit;
     c.input = values.input;
+    copy_extras(values, c);
 }
 
 void PauseMenuState::open_with(const Config& c) {
@@ -285,11 +341,15 @@ void PauseMenuState::apply(PauseAction action) {
             return;
         }
         case PauseActionKind::TabLeft:
-        case PauseActionKind::TabRight:  // two tabs: either way it is the other
-            select(pause_tab_rows(1 - pause_tab_of(selected)).first);
+        case PauseActionKind::TabRight:
+            select_tab((pause_tab_of(selected) + (action.kind == PauseActionKind::TabRight ? 1 : kPauseTabCount - 1)) % kPauseTabCount);
             return;
         case PauseActionKind::Clear:
             if (!can_clear(selected)) return;
+            if (reset_row(values, selected, false)) {
+                dirty = true;
+                return;
+            }
             if (const auto b = pad_of(row)) values.*b = 0;
             if (const auto k = key_of(row)) values.keys.*k = 0;
             notice = row == PauseRow::PadClutch && values.use_clutch && uses_keys(values.input) && values.keys.clutch != 0
@@ -299,7 +359,19 @@ void PauseMenuState::apply(PauseAction action) {
             return;
         case PauseActionKind::Back: close_requested = true; return;
         case PauseActionKind::Accept:
-            if (row == PauseRow::ResetDefaults) {
+            if (const Extra* e = extra_of(selected); e != nullptr && e->kind == Extra::Kind::Reset) {
+                const Config fresh;
+                const bool places = e->label == "Reset Places";
+                for (const Extra& x : extras())
+                    if (!places && x.tab == e->tab && !x.key.empty()) x.copy(fresh, values);
+                if (e->tab == Extra::Tab::Widgets) {
+                    values.widget_x = fresh.widget_x;
+                    values.widget_y = fresh.widget_y;
+                }
+                dirty = true;
+            } else if (e != nullptr) {
+                if (e->kind != Extra::Kind::Number) apply({PauseActionKind::Right, false});
+            } else if (row == PauseRow::ResetDefaults) {
                 Config fresh;
                 fresh.start_manual = values.start_manual;
                 fresh.speed_unit = values.speed_unit;
@@ -307,6 +379,7 @@ void PauseMenuState::apply(PauseAction action) {
                 fresh.keys = values.keys;
                 fresh.input = values.input;
                 fresh.use_clutch = values.use_clutch;
+                copy_extras(values, fresh);  // their tabs have resets of their own
                 PauseMenuState d;
                 d.values = fresh;
                 d.apply_to(values);
@@ -329,7 +402,21 @@ void PauseMenuState::apply(PauseAction action) {
         case PauseActionKind::Right: break;
     }
     const int dir = action.kind == PauseActionKind::Right ? 1 : -1;
-    if (const Slider* s = slider_of(row)) {
+    if (const Extra* e = extra_of(selected)) {
+        if (e->kind == Extra::Kind::Flag) {
+            e->flag(values) = !e->flag(values);
+        } else if (e->kind == Extra::Kind::Choice) {
+            const int n = static_cast<int>(e->names.size());
+            e->set(values, (e->get(values) + dir + n) % n);
+        } else if (e->kind == Extra::Kind::Number) {
+            const int now = e->slot(values);
+            const int next = std::clamp(now + dir * (action.fast ? std::max(2, e->slots / 8) : 1), 0, e->slots);
+            if (next == now) return;
+            e->number(values) = e->value(next);
+        } else {
+            return;
+        }
+    } else if (const Slider* s = slider_of(row)) {
         const int now = s->slot(values);
         const int next = std::clamp(now + dir * (action.fast ? s->fast : 1), 0, s->slots);
         if (next == now) return;
@@ -350,6 +437,10 @@ void PauseMenuState::apply(PauseAction action) {
 void PauseMenuState::select(std::size_t row) {
     if (row != selected) notice = {};
     selected = row;
+}
+
+void PauseMenuState::select_tab(std::size_t tab) {
+    if (tab < kPauseTabCount && tab != pause_tab_of(selected)) select(pause_tab_rows(tab).first);
 }
 
 void PauseMenuState::cancel_capture() {
@@ -409,11 +500,14 @@ std::uint8_t PauseMenuState::key_bind(std::size_t i) const {
 }
 
 bool PauseMenuState::can_clear(std::size_t i) const {
+    if (Config c = values; reset_row(c, i, true)) return true;
     return !is_shift(static_cast<PauseRow>(i)) && (pad_bind(i) != 0 || key_bind(i) != 0);
 }
 
 bool PauseMenuState::in_use(std::size_t i) const {
     const auto row = static_cast<PauseRow>(i);
+    if (const Extra* e = extra_of(i)) return e->used == nullptr || e->used(values);
+    if (row == PauseRow::KeyRange || row == PauseRow::KeySplit) return values.truck_range_splitter != TruckMode::Off;
     if ((row == PauseRow::PadClutch || row == PauseRow::KeyClutch) && !values.use_clutch) return false;
     if (row == PauseRow::KeyThrottle || row == PauseRow::KeyBrake) return true;  // driven with, whatever shifts
     if (row == PauseRow::PadHandsOff) return true;  // the game's own view with the gauge's hint
@@ -421,11 +515,23 @@ bool PauseMenuState::in_use(std::size_t i) const {
 }
 
 float PauseMenuState::slider_fraction(std::size_t i) const {
+    if (const Extra* e = extra_of(i)) {
+        if (e->kind != Extra::Kind::Number) return 0.0f;
+        return static_cast<float>(e->slot(values)) / static_cast<float>(e->slots);
+    }
     const Slider* s = slider_of(static_cast<PauseRow>(i));
     return s == nullptr ? 0.0f : static_cast<float>(s->slot(values)) / static_cast<float>(s->slots);
 }
 
 void PauseMenuState::set_slider_fraction(std::size_t i, float f) {
+    if (const Extra* e = extra_of(i)) {
+        if (e->kind != Extra::Kind::Number) return;
+        const int to = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(e->slots)));
+        if (to == e->slot(values)) return;
+        e->number(values) = e->value(to);
+        dirty = true;
+        return;
+    }
     const Slider* s = slider_of(static_cast<PauseRow>(i));
     if (s == nullptr) return;
     const int next = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(s->slots)));
@@ -435,11 +541,19 @@ void PauseMenuState::set_slider_fraction(std::size_t i, float f) {
 }
 
 bool PauseMenuState::toggle_value(std::size_t i) const {
+    if (const Extra* e = extra_of(i)) {
+        Config c = values;
+        return e->kind == Extra::Kind::Flag && e->flag(c);
+    }
     const auto t = toggle_of(static_cast<PauseRow>(i));
     return t != nullptr && values.*t;
 }
 
 std::pair<std::size_t, std::size_t> PauseMenuState::selector_position(std::size_t i) const {
+    if (const Extra* e = extra_of(i)) {
+        if (e->kind != Extra::Kind::Choice) return {1u, 1u};
+        return {static_cast<std::size_t>(e->get(values)) + 1u, e->names.size()};
+    }
     if (static_cast<PauseRow>(i) == PauseRow::Input) {
         const auto at = std::find(std::begin(kInputs), std::end(kInputs), values.input);
         return {static_cast<std::size_t>(at - std::begin(kInputs)) + 1u, std::size(kInputs)};
@@ -450,6 +564,10 @@ std::pair<std::size_t, std::size_t> PauseMenuState::selector_position(std::size_
 
 std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
     const auto row = static_cast<PauseRow>(i);
+    if (const Extra* e = extra_of(i)) {
+        if (e->kind == Extra::Kind::Flag) return toggle_value(i) ? "On" : "Off";
+        return e->kind == Extra::Kind::Reset ? (is_gamepad ? "Press A" : "Enter / Click") : e->shown_value(values);
+    }
     if (toggle_of(row) != nullptr) return toggle_value(i) ? "On" : "Off";
     switch (row) {
         case PauseRow::OverRevLimit: return values.over_rev_limit <= 0.0f ? "Off" : fixed(values.over_rev_limit, 2) + "x";
@@ -468,7 +586,7 @@ namespace {
 // `every_bind`: write all the buttons and keys, changed or not.
 std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool every_bind) {
     struct Entry {
-        std::string_view key;
+        std::string key;
         std::string value;
         bool seen = false;
     };
@@ -478,10 +596,10 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
     const Config& old = parsed.config;
     std::vector<Entry> entries;
     const auto flag = [&](std::string_view key, bool Config::* f) {
-        if (c.*f != old.*f) entries.push_back({key, c.*f ? "true" : "false"});
+        if (c.*f != old.*f) entries.push_back({std::string(key), c.*f ? "true" : "false"});
     };
     const auto num = [&](std::string_view key, float Config::* f, int digits) {
-        if (std::fabs(c.*f - old.*f) > 0.001f) entries.push_back({key, fixed(c.*f, digits)});
+        if (std::fabs(c.*f - old.*f) > 0.001f) entries.push_back({std::string(key), fixed(c.*f, digits)});
     };
     flag("start_manual", &Config::start_manual);
     flag("neutral_gear", &Config::neutral_gear);
@@ -502,21 +620,31 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
     flag("use_clutch", &Config::use_clutch);
     if (c.input != old.input)
         entries.push_back({"input", c.input == InputMode::Auto ? "auto" : c.input == InputMode::Gamepad ? "gamepad" : "keyboard"});
+    for (const Extra& e : extras())
+        if (!e.key.empty() && !e.equal(c, old)) entries.push_back({std::string(e.key), e.ini_value(c)});
+    for (std::size_t i = 0; i < kWidgetCount; ++i) {
+        const std::string key = "hud_" + std::string(widget_key(static_cast<Widget>(i)));
+        const auto put = [&](const char* axis, float now, float before) {
+            if (std::fabs(now - before) > 0.001f) entries.push_back({key + axis, now < 0.0f ? "-1" : fixed(now, 1)});
+        };
+        put("_x", c.widget_x[i], old.widget_x[i]);
+        put("_y", c.widget_y[i], old.widget_y[i]);
+    }
     // Buttons that clash in the file are read as others: once one changes, write them all.
     constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch"};
     constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch",
-                                           "key_throttle", "key_brake"};
+                                           "key_throttle", "key_brake", "key_truck_range", "key_truck_split"};
     bool pads = every_bind, keys = every_bind;
     for (const PauseRow r : kPadRows) pads = pads || c.*pad_of(r) != old.*pad_of(r);
     for (const PauseRow r : kKeyRows) keys = keys || c.keys.*key_of(r) != old.keys.*key_of(r);
     const bool all = every_bind || !parsed.warnings.empty();
     for (std::size_t i = 0; i < std::size(kPadRows); ++i) {
         const auto b = pad_of(kPadRows[i]);
-        if (pads && (all || c.*b != old.*b)) entries.push_back({kPadKeys[i], c.*b == 0 ? "off" : std::string(button_name(c.*b))});
+        if (pads && (all || c.*b != old.*b)) entries.push_back({std::string(kPadKeys[i]), c.*b == 0 ? "off" : std::string(button_name(c.*b))});
     }
     for (std::size_t i = 0; i < std::size(kKeyRows); ++i) {
         const auto k = key_of(kKeyRows[i]);
-        if (keys && (all || c.keys.*k != old.keys.*k)) entries.push_back({kKeyKeys[i], c.keys.*k == 0 ? "off" : key_name(c.keys.*k)});
+        if (keys && (all || c.keys.*k != old.keys.*k)) entries.push_back({std::string(kKeyKeys[i]), c.keys.*k == 0 ? "off" : key_name(c.keys.*k)});
     }
 
     const std::string_view eol = ini.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
