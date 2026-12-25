@@ -85,9 +85,6 @@ traction control, stability control, engine braking and the rev limiter work by 
    [latest release](https://github.com/johnrouter1984/truemanual/releases/latest).
 2. Drag both files into VISE's `plugins\` folder, next to your runner
 
-## Updating
-
-You only need to replace the .asi file, if i make big changes to the .ini i will specify in the release notes. your old .ini will still work, any new settings missing from it just stay on their defaults
 
 ## License and credits
 
