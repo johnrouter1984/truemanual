@@ -414,6 +414,19 @@ struct SharedState {
                hold_brake(brake_hold.load(std::memory_order_relaxed), brake, throttle(), road_speed.load(), no_drive());
     }
 
+    // Whether the car's handbrake is to be on, as in NativeTransmission by 0xAuro (GPL-3.0-or-later): in P, and
+    // while launch control waits. Never while driving, so a slide or a turn with the handbrake stays the driver's.
+    bool wants_handbrake(std::uint64_t now_ms) const {
+        return at_controls(now_ms) && ((parked.load(std::memory_order_relaxed) && selecting()) ||
+                                       launch_staged.load(std::memory_order_relaxed));
+    }
+
+    // Whether the driver brakes, by the pad or the keys.
+    bool braking(std::uint64_t now_ms) const {
+        return std::max(recent(pad_lt_ms.load(std::memory_order_relaxed), now_ms, 500) ? pad_lt.load() : 0.0f, key_brake.load()) >
+               kBrakePressed;
+    }
+
     // The driving keys as the driver holds them → as the game gets them: as the triggers (map_triggers).
     // A menu gets them as they are while the car stands, paused or not; so does a shop, where
     // the plugin holds the car, but reverse still works there, to back out of a garage.

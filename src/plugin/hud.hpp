@@ -11,6 +11,7 @@
 #include <vise.h>
 
 #include "core/config.hpp"
+#include "core/native_page.hpp"
 
 namespace mt::plugin {
 
@@ -20,6 +21,9 @@ namespace mt::plugin {
 void hud_install(const vise_host_api_v1* host, bool overlay_draw, const std::wstring& ini_path);
 // The gauge's part of new settings. Any thread.
 void hud_apply(const Config& c);
+// The gauge and the widgets as they will look, with made-up readings, while a setting for them is looked at
+// in the menu. The overlay thread.
+void hud_draw_preview(const vise_draw_api_v1* d, const Config& c, NativePreview what);
 void hud_shutdown(const vise_host_api_v1* host);
 
 // For the gauge button's prompt (game_prompt.*): the screen as the overlay

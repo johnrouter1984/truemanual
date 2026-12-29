@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,6 +27,8 @@ enum class PauseRow : std::size_t {
     StallEngine,
     Gauge,
     HudSize,
+    HudX,
+    HudY,
     SpeedUnit,
     CheckUpdates,
     WarnVise,
@@ -101,6 +104,21 @@ struct PauseRowMeta {
 
 PauseRowMeta pause_row_meta(PauseRow row);
 
+// The heading over a row, empty: the last one goes on.
+std::string_view pause_heading(std::size_t row);
+extern const std::string_view kPauseTabNames[kPauseTabCount];
+
+// A slider's stops: `low` and up in `step`s, `slots` the last one; off_first: slot 0 is off.
+struct SliderScale {
+    float low = 0.0f, step = 0.0f;
+    int slots = 0;
+    bool off_first = false;
+    float shown = 1.0f;  // the page shows the value times this,
+    int digits = 0;      // with so many decimals
+    std::string_view unit{};  // and this after it
+};
+std::optional<SliderScale> pause_slider(std::size_t row);
+
 struct PauseMenuState {
     bool open = false;
     std::size_t selected = 0;
@@ -124,6 +142,7 @@ struct PauseMenuState {
     // that can't be is refused. Either way the waiting is over.
     void bind_pad(std::uint32_t button);
     void bind_key(std::uint8_t vk);
+    void restore(std::size_t row);  // as it came, a button or key too
     void cancel_capture();
     std::uint32_t pad_bind(std::size_t row_idx) const;  // 0 = none
     std::uint8_t key_bind(std::size_t row_idx) const;
@@ -131,6 +150,8 @@ struct PauseMenuState {
     bool in_use(std::size_t row_idx) const;  // false: the settings make it do nothing now
     void set_slider_fraction(std::size_t row_idx, float frac);
     float slider_fraction(std::size_t row_idx) const;
+    int slider_slot(std::size_t row_idx) const;
+    void set_slider_slot(std::size_t row_idx, int slot);
     bool toggle_value(std::size_t row_idx) const;
     std::pair<std::size_t, std::size_t> selector_position(std::size_t row_idx) const;
     std::string value_label(std::size_t row_idx, bool is_gamepad) const;

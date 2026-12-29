@@ -80,21 +80,36 @@ struct Handle {
     std::uint64_t lo = 0, hi = 0;
     bool operator==(const Handle&) const = default;
 } g_held;
+bool g_held_lit = false;
+Handle g_handbrake;            // the car whose handbrake the mod holds
+bool g_handbrake_free = false;  // none is left on from before the mod was loaded again
 
-void set_brake_lights(const Handle& car, bool on) {
+bool set_flag(std::uint64_t hash, const Handle& car, bool on) {
     vise_native_ctx_v1 c{};
     c.arg_count = 3;
     c.args[0] = car.lo;
     c.args[1] = car.hi;
     c.args[2] = on ? 1 : 0;
-    call(native::kSetVehicleBrakeLights, c);
+    return call(hash, c);
+}
+void set_brake_lights(const Handle& car, bool on) { set_flag(native::kSetVehicleBrakeLights, car, on); }
+
+// Holds `car`'s handbrake, or with 0, 0 lets go of the one held.
+void hold_handbrake(const Handle& car) {
+    if (!(g_handbrake == Handle{}) && !(g_handbrake == car)) {
+        set_flag(native::kSetVehicleHandbrake, g_handbrake, false);
+        g_handbrake = {};
+    }
+    // Every time: the game may let go of it by itself.
+    if (!(car == Handle{}) && set_flag(native::kSetVehicleHandbrake, car, true)) g_handbrake = car;
 }
 
 void let_go() {
     shared().brake_hold.store(false, std::memory_order_relaxed);
     if (g_held == Handle{}) return;
-    set_brake_lights(g_held, false);
+    if (g_held_lit) set_brake_lights(g_held, false);
     g_held = {};
+    g_held_lit = false;
 }
 
 bool set_forward_speed(const Handle& car, float speed) {
@@ -108,13 +123,16 @@ bool set_forward_speed(const Handle& car, float speed) {
 }
 
 // The brake alone with the car nearly stopped: bring it to a stop and hold it there
-// (core/triggers.hpp). The lights too: the game sees no brake then.
+// (core/triggers.hpp). The lights too: the game sees no brake then. In P they are for the brake only.
 void hold_still(const Handle& car, float forward, float dt) {
     if (!set_forward_speed(car, hold_speed(forward, dt))) return let_go();
     if (!(g_held == car)) {
         let_go();
         g_held = car;
-        set_brake_lights(car, true);
+    }
+    if (const bool lit = !shared().parked.load(std::memory_order_relaxed) || shared().braking(now_ms()); lit != g_held_lit) {
+        g_held_lit = lit;
+        set_brake_lights(car, lit);
     }
     shared().brake_hold.store(true, std::memory_order_relaxed);
 }
@@ -288,7 +306,7 @@ void light_up(const Handle& car, bool held) {
                       !(s.throttle() > kThrottlePressed);
     if (g_lit == (want ? car : Handle{})) return;
     // Held now: the lights are the hold's.
-    if (!(g_lit == Handle{}) && !(held && g_lit == g_held)) set_brake_lights(g_lit, false);
+    if (!(g_lit == Handle{}) && !(held && g_held_lit && g_lit == g_held)) set_brake_lights(g_lit, false);
     g_lit = want ? car : Handle{};
     if (want) set_brake_lights(car, true);
 }
@@ -681,6 +699,10 @@ InVehicle probe(float dt, bool& held) {
         wear_engine(car, live, dt);
         stall_engine(car, manual, live, dt);
         light_up(car, held);
+        const bool handbrake = !g_covered && s.wants_handbrake(now_ms());  // a cutscene may drive the car
+        if (!handbrake && !g_handbrake_free) set_flag(native::kSetVehicleHandbrake, car, false);
+        g_handbrake_free = true;
+        hold_handbrake(handbrake ? car : Handle{});
         extras_drive({car.lo, car.hi, lo, hi}, dt);
         g_drove = true;
     }
@@ -712,6 +734,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
     shared().in_plane.store(g_flew, std::memory_order_relaxed);
     if (!held) let_go();
+    if (!g_drove) hold_handbrake({});
     if (!g_drove && now != InVehicle::Yes) {
         light_up({}, held);
         extras_idle();
@@ -762,6 +785,9 @@ void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_ba
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     stop_grind();
+    // Where no native can be called any more, the next load does it (g_handbrake_free).
+    hold_handbrake({});
+    let_go();
     extras_shutdown();
     shared().ride_gearbox.store(0, std::memory_order_relaxed);
     shared().in_plane.store(false, std::memory_order_relaxed);
@@ -774,6 +800,8 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     g_tick = {};
     g_host = nullptr;
     g_held = {};
+    g_handbrake = {};
+    g_held_lit = g_handbrake_free = false;
     g_base = 0;
     shared().own_gearbox_ms.store(0, std::memory_order_relaxed);
     shared().script_ms.store(0, std::memory_order_relaxed);

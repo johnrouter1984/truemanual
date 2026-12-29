@@ -370,3 +370,26 @@ TEST_CASE("the driving keys work as the triggers: forwards, in reverse, and wher
     f.getting_in_ms = 1000;
     CHECK(f.map_drive_keys(both, 1000) == w);
 }
+
+TEST_CASE("the handbrake is the mod's only in P and while launch control waits") {
+    SharedState s;
+    s.at_wheel_ms = s.road_speed_ms = 1000;
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::Yes);
+    s.manual = true;
+    CHECK_FALSE(s.wants_handbrake(1000));
+    s.neutral_held = true;
+    s.pad_lt.store(1.0f);
+    s.pad_lt_ms = 1000;
+    CHECK_FALSE(s.wants_handbrake(1000));  // the brake holds by itself
+    CHECK(s.braking(1000));
+    s.launch_staged = true;
+    CHECK(s.wants_handbrake(1000));
+    s.launch_staged = false;
+    s.parked = true;
+    CHECK_FALSE(s.wants_handbrake(1000));  // there is no P in manual
+    s.manual = false;
+    s.selector = true;
+    CHECK(s.wants_handbrake(1000));
+    s.in_vehicle = static_cast<std::int8_t>(InVehicle::No);
+    CHECK_FALSE(s.wants_handbrake(1000));
+}

@@ -344,10 +344,11 @@ void extras_drive(const ExtrasCar& car, float dt) {
     t.esc.store(a.esc_active, kRelaxed);
     t.line_lock.store(brake.line_lock, kRelaxed);
 
-    // Engine braking.
+    // Engine braking. Not while it rolls backwards: there the game drives on the brake.
     const EngineBrakeOutput eb =
         ecs.valid && engine && driving
-            ? evaluate_engine_braking(c.engine_braking, c.jake_brake, g_car.truck, s.lever(), clutch, false, neutral, reverse, rt, lt, road, s.rpm.load(),
+            ? evaluate_engine_braking(c.engine_braking, c.jake_brake, g_car.truck, s.lever(), clutch, false, neutral, reverse || s.rolling_now(now) < 0, rt, lt, road,
+                                      s.rpm.load(),
                                       s.top_rpm.load(), now)
             : EngineBrakeOutput{};
     if (eb.brake_force > 0.01f) ecs_write_pedal(ecs.control, game::ecs::kPedalBrakeAction, eb.brake_force, 45);

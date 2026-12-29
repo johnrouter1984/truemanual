@@ -99,6 +99,7 @@ add_library(mt_core STATIC
     src/core/gear_logic.cpp
     src/core/hud.cpp
     src/core/keyboard.cpp
+    src/core/native_page.cpp
     src/core/pad.cpp
     src/core/pause_menu_logic.cpp
     src/core/player_detect.cpp
@@ -132,6 +133,7 @@ if(WIN32)
         src/plugin/memory.cpp
         src/plugin/menu_watch.cpp
         src/plugin/mid_hooks.cpp
+        src/plugin/native_settings.cpp
         src/plugin/pad_reader.cpp
         src/plugin/pause_menu.cpp
         src/plugin/plugin_state.cpp
@@ -196,6 +198,7 @@ if(MT_BUILD_TESTS)
         tests/test_gear_memory.cpp
         tests/test_hud.cpp
         tests/test_keyboard.cpp
+        tests/test_native_page.cpp
         tests/test_pad.cpp
         tests/test_pause_menu.cpp
         tests/test_phone_use.cpp

@@ -21,7 +21,7 @@ off by default, turn them on in the settings menu or in the .ini:
 - exhaust pops, burble, flames and smoke, and they can echo in tunnels
 - goes into automatic while you have a gun out, then back to manual
 - soft throttle for keyboard, and throttle hold for planes
-- widgets next to the gauge: shift light, pedals, boost, fuel, next gear revs, engine temps, drift, g-force and drag timers
+- widgets next to the gauge: shift light, pedals, boost, fuel, next gear revs, engine temps, drift, g-force and drag timers. on the newest VISE you can see where they go while you move them in the settings menu
 
 ## Controls
 
@@ -55,6 +55,7 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 
 **launch control**
 - while stopped in 1st, hold the brake (or the clutch) and floor it. the revs will hold by themselves
+- the handbrake holds the car while the revs are held
 - let go of the brake or clutch while staying on the gas to launch
 - if you want to do burnouts from a stop turn this off, it uses the same buttons. or set Launch With to Handbrake, then you hold your handbrake and the gas to launch and the brake still does burnouts
 
@@ -64,6 +65,7 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 **P R N D**
 - this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
 - you have to be almost stopped to go into R or P
+- P holds the car with the handbrake
 - the P key goes straight into P, press it again for D
 
 **shift yourself for a moment**
@@ -88,7 +90,7 @@ traction control, stability control, engine braking and the rev limiter work by 
 
 - A runner VISE supports
   ([VISE's list](https://github.com/letilav0/VISE#install-30-seconds)).
-- **[VISE](https://github.com/letilav0/VISE/releases/latest)**, 0.9.8 or newer, installed beside the runner exe.
+- **[VISE](https://github.com/letilav0/VISE/releases/latest)**, installed beside the runner exe. use the newest one, with 1.2.0 or newer the settings are a real page in the games own menu. 0.9.8 or newer still works but uses the mods own menu
 - Game build 1.0.2.1.
 - For the gauge: `enable_overlay = true` in `vise.ini`. Without it the gearbox works, but there is no gauge or settings page.
 

@@ -14,6 +14,11 @@ constexpr std::array<Size, kWidgetCount + 1> kSizes = {{
 constexpr float kGap = 6.0f;
 }  // namespace
 
+WidgetsShown widgets_on(const Config& c) {
+    return {c.hud_shift_light, c.hud_pedal_bars, c.hud_boost_gauge, c.hud_fuel_gauge, c.hud_shift_preview,
+            c.hud_engine_sensors, c.hud_drift_telemetry, c.hud_gforce_globe, c.hud_drag_timers, false};
+}
+
 float widget_px(float vh, float size) { return vh / 1080.0f * std::clamp(size, 0.35f, 5.0f); }
 
 float widget_size(const Config& c, std::size_t i) {

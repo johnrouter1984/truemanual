@@ -21,6 +21,7 @@ namespace {
 
 std::uintptr_t g_base = 0;
 std::atomic<bool> g_stopping{false};
+std::uint32_t g_tried = 0;  // hooks asked for so far, placed or not
 
 SafetyHookMid g_wheel_hook;
 SafetyHookMid g_brake_hook;
@@ -403,10 +404,9 @@ void mid_hooks_init(std::uintptr_t image_base) {
 }
 
 void mid_hooks_want(std::uint32_t hooks) {
-    static std::uint32_t tried = 0;
-    const std::uint32_t todo = hooks & ~tried;
+    const std::uint32_t todo = hooks & ~g_tried;
     if (g_base == 0 || todo == 0) return;
-    tried |= todo;
+    g_tried |= todo;
     const auto put = [&](std::uint32_t which, const char* name, bool known, std::uint64_t rva, SafetyHookMid& hook,
                          safetyhook::MidHookFn fn) {
         if ((todo & which) == 0) return false;
@@ -440,6 +440,7 @@ void mid_hooks_remove() {
     g_dash_hook.reset();
     g_mix_hook.reset();
     g_echo_hook.reset();
+    g_tried = 0;
 }
 
 void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, std::uintptr_t audio_owner,

@@ -250,7 +250,7 @@ void slanted_tab(Painter& p, float x, float w, Color c) {
     }
 }
 
-constexpr std::string_view kTabs[kPauseTabCount] = {"SETTINGS", "CONTROLS", "DRIVING", "EXHAUST", "WIDGETS"};
+constexpr const std::string_view (&kTabs)[kPauseTabCount] = kPauseTabNames;
 std::array<std::pair<float, float>, kPauseTabCount> g_tabs{};  // left and right, as last drawn
 
 void tabs(Painter& p, std::size_t selected, const Buttons& b) {
@@ -405,17 +405,7 @@ std::span<const Item> settings_items(std::size_t tab) {
         std::array<std::vector<Item>, kPauseTabCount> out;
         for (std::size_t i = 0; i < kPauseRowCount; ++i) {
             auto& list = out[pause_tab_of(i)];
-            if (const Extra* e = extra_of(i); e != nullptr && !e->section.empty()) list.push_back({e->section});
-            switch (static_cast<PauseRow>(i)) {
-                case PauseRow::StartManual: list.push_back({"GEARBOX"}); break;
-                case PauseRow::IdleCreep: list.push_back({"REALISM"}); break;
-                case PauseRow::Gauge: list.push_back({"GAUGE"}); break;
-                case PauseRow::CheckUpdates: list.push_back({"MOD"}); break;
-                case PauseRow::Input: list.push_back({"GENERAL"}); break;
-                case PauseRow::PadUp: list.push_back({"CONTROLLER"}); break;
-                case PauseRow::KeyUp: list.push_back({"KEYBOARD"}); break;
-                default: break;
-            }
+            if (const auto heading = pause_heading(i); !heading.empty()) list.push_back({heading});
             list.push_back({{}, i});
         }
         return out;

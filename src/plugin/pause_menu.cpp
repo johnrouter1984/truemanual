@@ -22,6 +22,7 @@
 #include "core/pause_menu_logic.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/hud.hpp"
+#include "plugin/native_settings.hpp"
 #include "plugin/pad_reader.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/settings_page.hpp"
@@ -548,7 +549,8 @@ void write_ini(const std::string& text) {
     MT_WARN("pause menu: couldn't save the settings to the ini; they last until the game is closed");
 }
 
-void flush_state_to_live_and_ini(PauseMenuState& st) {
+// `later`: what changed is used at once, but saved another time.
+void flush_state_to_live_and_ini(PauseMenuState& st, bool later = false) {
     // A slider being dragged is applied as it moves and saved when let go.
     if (st.dirty) {
         st.dirty = false;
@@ -559,7 +561,7 @@ void flush_state_to_live_and_ini(PauseMenuState& st) {
         pad_reader_setup();
         hud_apply(updated);
     }
-    if (!g_unsaved || g_mouse.dragging_row >= 0) return;
+    if (!g_unsaved || later || g_mouse.dragging_row >= 0) return;
     g_unsaved = false;
     if (g_ini_path.empty()) return;
     const auto existing = read_text_file(g_ini_path);
@@ -601,13 +603,44 @@ float ease_out_cubic(float t) {
     return 1.0f - u * u * u;
 }
 
+// ---- The page of the game's own settings (VISE 1.2.0 and newer) ---------------
+
+NativeScreen g_screen;           // as last drawn on, under g_mu
+std::uint64_t g_native_dirty = 0;  // when something was last changed there, under g_mu
+
+// Under g_mu.
+NativeFrame take_native(bool leave) {
+    const NativeFrame f = native_settings_step(g_state, g_screen, leave);
+    const std::uint64_t now = monotonic_ms();
+    if (g_state.dirty) g_native_dirty = now;
+    // A slider goes through many values: the ini gets the one it stops at.
+    flush_state_to_live_and_ini(g_state, !f.closed && now - g_native_dirty < 700);
+    if (f.closed) g_state.close();
+    return f;
+}
+
+void step_native(const vise_draw_api_v1* d) {
+    NativePreview preview = NativePreview::None;
+    Config shown;
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (!native_settings_active()) return;
+        const NativeFrame f = take_native(false);
+        preview = f.preview;
+        shown = g_state.values;
+    }
+    if (d != nullptr && preview != NativePreview::None) hud_draw_preview(d, shown, preview);
+}
+
 // ---- VISE callbacks ----------------------------------------------------------
 
 int32_t VISE_CALL on_pause_select(void* /*user*/, vise_handle_t entry) {
     if (!is_gameplay_paused()) return 0;
     {
         std::lock_guard<std::mutex> lock(g_mu);
+        if (native_settings_active()) take_native(true);
         g_state.open_with(config());
+        if (native_settings_open(g_state, g_screen)) return 1;
         g_pad_poller.reset_on_open();
         g_key_poller.reset_on_open();
         g_mouse.reset_on_open();
@@ -648,6 +681,12 @@ void VISE_CALL on_key(void* /*user*/, uint32_t vk_code, int32_t down, uint32_t m
 }
 
 void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
+    if (d != nullptr && d->viewport_width >= 640.0f && d->viewport_height >= 360.0f && std::isfinite(d->viewport_width) &&
+        std::isfinite(d->viewport_height)) {
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_screen = {d->viewport_width, d->viewport_height};
+    }
+    if (native_settings_active()) step_native(d);
     if (!g_visible.load(std::memory_order_acquire)) return;
     constexpr std::size_t kNeeded = offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*);
     if (!d || d->size < kNeeded || !d->draw_rect || !d->draw_rect_gradient || !d->draw_text_px || !d->measure_text_px) return;
@@ -827,6 +866,10 @@ void VISE_CALL sync_tick(void* /*user*/, double /*dt*/) {
     if (g_visible.load(std::memory_order_acquire)) {
         close_pause_page_now();
     }
+    if (native_settings_active()) {
+        std::lock_guard<std::mutex> lock(g_mu);
+        take_native(false);
+    }
     sync_pause_entry();
 }
 
@@ -859,6 +902,12 @@ void pause_menu_shutdown(const vise_host_api_v1* host) {
     g_open.store(false, std::memory_order_release);
     g_visible.store(false, std::memory_order_release);
     sony_hid::stop();
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (native_settings_active()) take_native(true);
+        flush_state_to_live_and_ini(g_state);
+        native_settings_shutdown();
+    }
     if (host) {
         if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
         if (vise_handle_valid(g_key) && host->unregister_key) host->unregister_key(host->ctx, g_key);

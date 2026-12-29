@@ -55,7 +55,11 @@ const Slider* slider_of(PauseRow row) {
     static constexpr Slider kCreep{&Config::creep_strength, 0.2f, 0.1f, 18, 5, false};       // 0.2 .. 2.0
     static constexpr Slider kWear{&Config::engine_damage_scale, 0.1f, 0.1f, 49, 5, false};   // 0.1 .. 5.0
     static constexpr Slider kSize{&Config::hud_size, 75.0f, 5.0f, 65, 5, false};             // 75 .. 400
+    static constexpr Slider kLeft{&Config::hud_x, 0.0f, 0.5f, 200, 10, false};               // % of the screen
+    static constexpr Slider kBottom{&Config::hud_y, 0.0f, 0.5f, 200, 10, false};
     switch (row) {
+        case PauseRow::HudX: return &kLeft;
+        case PauseRow::HudY: return &kBottom;
         case PauseRow::OverRevLimit: return &kOverRev;
         case PauseRow::CreepStrength: return &kCreep;
         case PauseRow::EngineDamageScale: return &kWear;
@@ -247,6 +251,12 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::HudSize:
             return meta("Gauge Size", "GAUGE SIZE", "The gauge's size in pixels on a 1080p screen.",
                         "Default 150. Adjust with {dpad_lr}.");
+        case PauseRow::HudX:
+            return meta("Gauge Across", "GAUGE ACROSS", "Where the gauge's left edge is, in % of the screen.",
+                        "Default 18.5%, beside the minimap. Adjust with {dpad_lr}.");
+        case PauseRow::HudY:
+            return meta("Gauge Down", "GAUGE DOWN", "Where the gauge's bottom edge is, in % of the screen from the top.",
+                        "Default 96.5%. Adjust with {dpad_lr}.");
         case PauseRow::SpeedUnit:
             return meta("Speed Unit", "SPEED UNIT", "Show the speed in MPH or KM/H.", "Choose with {dpad_lr}.");
         case PauseRow::CheckUpdates:
@@ -307,6 +317,35 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::FirstExtra: break;
     }
     return {};
+}
+
+const std::string_view kPauseTabNames[kPauseTabCount] = {"SETTINGS", "CONTROLS", "DRIVING", "EXHAUST", "WIDGETS"};
+
+std::string_view pause_heading(std::size_t i) {
+    if (const Extra* e = extra_of(i)) return e->section;
+    switch (static_cast<PauseRow>(i)) {
+        case PauseRow::StartManual: return "GEARBOX";
+        case PauseRow::IdleCreep: return "REALISM";
+        case PauseRow::Gauge: return "GAUGE";
+        case PauseRow::CheckUpdates: return "MOD";
+        case PauseRow::Input: return "GENERAL";
+        case PauseRow::PadUp: return "CONTROLLER";
+        case PauseRow::KeyUp: return "KEYBOARD";
+        default: return {};
+    }
+}
+
+std::optional<SliderScale> pause_slider(std::size_t i) {
+    if (const Extra* e = extra_of(i)) {
+        if (e->kind != Extra::Kind::Number) return std::nullopt;
+        return SliderScale{e->low, e->step, e->slots, e->off_first, e->shown, e->digits, e->unit};
+    }
+    const auto row = static_cast<PauseRow>(i);
+    const Slider* s = slider_of(row);
+    if (s == nullptr) return std::nullopt;
+    const bool place = row == PauseRow::HudX || row == PauseRow::HudY;
+    const int digits = row == PauseRow::OverRevLimit ? 2 : row == PauseRow::HudSize ? 0 : 1;
+    return SliderScale{s->low, s->step, s->slots, s->off_first, 1.0f, digits, place ? "%" : row == PauseRow::HudSize ? "" : "x"};
 }
 
 void PauseMenuState::load_from(const Config& c) { values = c; }
@@ -501,6 +540,16 @@ void PauseMenuState::bind_key(std::uint8_t to) {
     dirty = true;
 }
 
+void PauseMenuState::restore(std::size_t i) {
+    static const Config kFresh;
+    const auto row = static_cast<PauseRow>(i);
+    if (const auto b = pad_of(row)) values.*b = kFresh.*b;
+    else if (const auto k = key_of(row)) values.keys.*k = kFresh.keys.*k;
+    else if (row == PauseRow::SpeedUnit) values.speed_unit = kFresh.speed_unit;
+    else reset_row(values, i, false);
+    dirty = true;
+}
+
 std::uint32_t PauseMenuState::pad_bind(std::size_t i) const {
     const auto b = pad_of(static_cast<PauseRow>(i));
     return b == nullptr ? 0 : values.*b;
@@ -529,30 +578,34 @@ bool PauseMenuState::in_use(std::size_t i) const {
     return pad_of(row) != nullptr ? uses_pad(values.input) : key_of(row) == nullptr || uses_keys(values.input);
 }
 
-float PauseMenuState::slider_fraction(std::size_t i) const {
-    if (const Extra* e = extra_of(i)) {
-        if (e->kind != Extra::Kind::Number) return 0.0f;
-        return static_cast<float>(e->slot(values)) / static_cast<float>(e->slots);
-    }
+int PauseMenuState::slider_slot(std::size_t i) const {
+    if (const Extra* e = extra_of(i)) return e->kind == Extra::Kind::Number ? e->slot(values) : 0;
     const Slider* s = slider_of(static_cast<PauseRow>(i));
-    return s == nullptr ? 0.0f : static_cast<float>(s->slot(values)) / static_cast<float>(s->slots);
+    return s == nullptr ? 0 : s->slot(values);
+}
+
+void PauseMenuState::set_slider_slot(std::size_t i, int slot) {
+    const auto scale = pause_slider(i);
+    if (!scale) return;
+    slot = std::clamp(slot, 0, scale->slots);
+    if (slot == slider_slot(i)) return;
+    if (const Extra* e = extra_of(i)) {
+        e->number(values) = e->value(slot);
+    } else {
+        const Slider* s = slider_of(static_cast<PauseRow>(i));
+        values.*(s->field) = s->value(slot);
+    }
+    dirty = true;
+}
+
+float PauseMenuState::slider_fraction(std::size_t i) const {
+    const auto s = pause_slider(i);
+    return s ? static_cast<float>(slider_slot(i)) / static_cast<float>(s->slots) : 0.0f;
 }
 
 void PauseMenuState::set_slider_fraction(std::size_t i, float f) {
-    if (const Extra* e = extra_of(i)) {
-        if (e->kind != Extra::Kind::Number) return;
-        const int to = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(e->slots)));
-        if (to == e->slot(values)) return;
-        e->number(values) = e->value(to);
-        dirty = true;
-        return;
-    }
-    const Slider* s = slider_of(static_cast<PauseRow>(i));
-    if (s == nullptr) return;
-    const int next = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(s->slots)));
-    if (next == s->slot(values)) return;
-    values.*(s->field) = s->value(next);
-    dirty = true;
+    if (const auto s = pause_slider(i))
+        set_slider_slot(i, static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(s->slots))));
 }
 
 bool PauseMenuState::toggle_value(std::size_t i) const {
@@ -589,6 +642,8 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
         case PauseRow::CreepStrength: return fixed(values.creep_strength, 1) + "x";
         case PauseRow::EngineDamageScale: return fixed(values.engine_damage_scale, 1) + "x";
         case PauseRow::HudSize: return fixed(values.hud_size, 0);
+        case PauseRow::HudX: return fixed(values.hud_x, 1) + "%";
+        case PauseRow::HudY: return fixed(values.hud_y, 1) + "%";
         case PauseRow::SpeedUnit: return values.speed_unit == SpeedUnit::Mph ? "MPH" : "KM/H";
         case PauseRow::Input:
             return values.input == InputMode::Auto ? "Both" : values.input == InputMode::Gamepad ? "Controller" : "Keyboard";
@@ -628,6 +683,8 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
     flag("stall_engine", &Config::stall_engine);
     flag("hud", &Config::hud);
     num("hud_size", &Config::hud_size, 0);
+    num("hud_x", &Config::hud_x, 1);
+    num("hud_y", &Config::hud_y, 1);
     if (c.speed_unit != old.speed_unit) entries.push_back({"speed_unit", c.speed_unit == SpeedUnit::Mph ? "mph" : "kmh"});
     flag("check_updates", &Config::check_updates);
     flag("warn_outdated_vise", &Config::warn_outdated_vise);

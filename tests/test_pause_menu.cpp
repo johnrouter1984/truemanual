@@ -50,7 +50,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     c.stall_engine = false;
     c.shift_up = button::kB;
     c.shift_down = button::kX;
-    c.hud_x = 40.0f;
+    c.prompt_x = 40.0f;
     PauseMenuState st;
     st.open_with(c);
     at(st, PauseRow::ResetDefaults);
@@ -61,7 +61,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     CHECK(out.speed_unit == SpeedUnit::Mph);
     CHECK(out.stall_engine);
     CHECK(out.shift_up == button::kB);
-    CHECK(out.hud_x == doctest::Approx(40.0f));
+    CHECK(out.prompt_x == doctest::Approx(40.0f));
 }
 
 TEST_CASE("pause menu: the ini keeps its comments and only what changed is written") {

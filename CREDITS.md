@@ -16,7 +16,9 @@
   clutch bite, rev limiters, engine and Jake braking, truck ranges, exhaust pops, burble, flames and smoke, free rev
   and turbo sound, and the widgets beside the gauge.
   From its v0.8.0 and after (`36e9640`): launch control and the limiter on the engine itself, the exhaust's echo,
-  the soft throttle key, the plane's throttle hold, automatic while armed and finding GameInput in a cut import table.
+  the soft throttle key, the plane's throttle hold, automatic while armed and finding GameInput in a cut import table,
+  the settings as a page of the game's own menu with the gauge and widgets shown as they are placed, and the handbrake
+  held in P and for launch control.
   - Its PlayStation pad reader (`src/plugin/sony_hid.hpp`) is adapted from **@nickolasdeluca**'s.
   - Its button pictures (`src/plugin/button_icons.hpp`) are **Kenney** Input Prompts (CC0) and by **@thyaguster** (MIT).
 - **Kerosene** by **ACDevkit**: https://github.com/ACDevkit/Kerosene (MIT). Through NativeTransmission: the

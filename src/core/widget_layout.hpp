@@ -18,6 +18,9 @@ inline constexpr std::size_t kBadges = kWidgetCount;
 using WidgetsShown = std::array<bool, kWidgetCount + 1>;
 using WidgetLayout = std::array<WidgetBox, kWidgetCount + 1>;
 
+// Those turned on in the settings; the badges not.
+WidgetsShown widgets_on(const Config& c);
+
 // One 1080p pixel of a widget on this screen, px.
 float widget_px(float vh, float size);
 // How big widget `i` is, the size of all times its own. The badges have none of their own.
