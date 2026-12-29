@@ -316,6 +316,8 @@ void light_up(const Handle& car, bool held) {
 // Whether the car is held.
 bool roll_and_hold(const Handle& car, float dt) {
     SharedState& s = shared();
+    // P doesn't hold it in a cutscene, which may drive the car.
+    const bool wanted = may_hold() && (!g_covered || s.braking(now_ms())) && s.wants_hold(now_ms());
     Vec3 facing, velocity;
     std::optional<float> v;
     if (ask_vector(native::kGetEntityForwardVector, car.lo, car.hi, 2, facing) &&
@@ -323,7 +325,7 @@ bool roll_and_hold(const Handle& car, float dt) {
         v = forward_speed(facing, velocity);
     if (!v) {
         // Unknown which way it moves, but the brake must hold: it is slow enough to just stop.
-        if (!may_hold() || !s.wants_hold(now_ms())) return false;
+        if (!wanted) return false;
         hold_still(car, 0.0f, dt);
         return s.brake_hold.load(std::memory_order_relaxed);
     }
@@ -337,7 +339,7 @@ bool roll_and_hold(const Handle& car, float dt) {
     if (s.stalled.load(std::memory_order_relaxed) && !s.clutch.load(std::memory_order_relaxed) &&
         s.gear.load(std::memory_order_relaxed) != 0 && std::fabs(*v) < 4.0f && s.road_speed.load() < 4.0f)
         set_forward_speed(car, hold_speed(*v, dt));
-    if (!may_hold() || !s.wants_hold(now_ms())) return false;
+    if (!wanted) return false;
     hold_still(car, *v, dt);
     return s.brake_hold.load(std::memory_order_relaxed);
 }

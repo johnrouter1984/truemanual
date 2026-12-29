@@ -58,7 +58,7 @@ Pages g_pages;
 void* g_ctx = nullptr;
 std::uint32_t g_page = 0;
 std::vector<std::uint32_t> g_rows;  // VISE's names for them
-bool g_never = false;               // looked for once: this VISE has none, or it doesn't work
+bool g_never = false;               // it doesn't work here
 std::atomic<bool> g_active{false};
 std::uint64_t g_asked_ms = 0, g_open_ms = 0;  // when it was asked for, and last seen open
 int g_looks = 0;
@@ -163,9 +163,10 @@ bool build(const PauseMenuState& st, NativeScreen screen) {
     if (g_page != 0) return true;
     if (g_never) return false;
     std::uint32_t page = 0;
-    if (!find_pages()) {
-        g_never = true;
-        MT_INFO("settings: this VISE has no pages in the game's own settings (1.2.0 and newer do); drawing one");
+    if (!find_pages()) {  // looked for again next time: it may only not be up yet
+        static bool said = false;
+        if (!said) MT_INFO("settings: this VISE has no pages in the game's own settings (1.2.0 and newer do); drawing one");
+        said = true;
         return false;
     }
     if (const vise_status_t s = g_pages.create(g_ctx, "Manual Transmission", &page); s != VISE_OK || page == 0) {

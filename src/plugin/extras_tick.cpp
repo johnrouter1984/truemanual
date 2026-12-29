@@ -346,7 +346,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
 
     // Engine braking. Not while it rolls backwards: there the game drives on the brake.
     const EngineBrakeOutput eb =
-        ecs.valid && engine && driving
+        g_car.ecs_now && ecs.valid && engine && driving && !s.screen_hidden.load(kRelaxed)
             ? evaluate_engine_braking(c.engine_braking, c.jake_brake, g_car.truck, s.lever(), clutch, false, neutral, reverse || s.rolling_now(now) < 0, rt, lt, road,
                                       s.rpm.load(),
                                       s.top_rpm.load(), now)
