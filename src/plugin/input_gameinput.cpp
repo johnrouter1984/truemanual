@@ -87,10 +87,18 @@ CreateFn create_from_imports() {
     if (nt == nullptr || nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
         return nullptr;
     const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    for (std::size_t d = 0; d < 512; ++d) {
-        const auto* dll = static_cast<const IMAGE_IMPORT_DESCRIPTOR*>(
-            at(dir.VirtualAddress ? dir.VirtualAddress + d * sizeof(IMAGE_IMPORT_DESCRIPTOR) : 0, sizeof(IMAGE_IMPORT_DESCRIPTOR)));
+    constexpr std::uint64_t kOne = sizeof(IMAGE_IMPORT_DESCRIPTOR);
+    const auto entry = [&](std::uint64_t rva) { return static_cast<const IMAGE_IMPORT_DESCRIPTOR*>(at(rva, kOne)); };
+    const auto* first = entry(dir.VirtualAddress);
+    if (first == nullptr) return nullptr;
+    // A runner may point the table at its own empty end, so Windows loads nothing: then it is read backwards
+    // from there (found by 0xAuro, NativeTransmission).
+    const bool back = first->Name == 0;
+    for (std::uint64_t d = back ? 1 : 0; d < 1024; ++d) {
+        if (back && d * kOne >= dir.VirtualAddress) return nullptr;
+        const auto* dll = entry(back ? dir.VirtualAddress - d * kOne : dir.VirtualAddress + d * kOne);
         if (dll == nullptr || dll->Name == 0) return nullptr;
+        if (back && (dll->Name >= g_size || dll->FirstThunk == 0 || dll->FirstThunk >= g_size || dll->OriginalFirstThunk >= g_size)) return nullptr;
         if (!text_is(dll->Name, "gameinput.dll")) continue;
         const std::uint32_t names = dll->OriginalFirstThunk != 0 ? dll->OriginalFirstThunk : dll->FirstThunk;
         for (std::size_t i = 0; i < 64; ++i) {

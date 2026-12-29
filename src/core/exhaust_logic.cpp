@@ -18,9 +18,15 @@ struct PopBurstParams {
     std::uint32_t p_lo = 0;
     std::uint32_t p_hi = 1;
     std::uint32_t burst_gap = 110;
+    std::uint32_t burst_gap_max = 110;
     ExhaustFlameMode flame_mode = ExhaustFlameMode::Off;
     std::uint32_t flame_interval_ms = 320;
 };
+
+std::uint32_t pop_gap(ExhaustController& self, const PopBurstParams& p) {
+    const auto [lo, hi] = std::minmax(p.burst_gap, p.burst_gap_max);
+    return lo + self.rand_below(hi - lo + 1u);
+}
 
 void start_pop_burst(ExhaustController& self, const PopBurstParams& params, std::uint64_t now_ms, ExhaustOutput& out) {
     self.mix_entropy(now_ms);
@@ -41,7 +47,7 @@ void start_pop_burst(ExhaustController& self, const PopBurstParams& params, std:
     out.trigger_pop = true;
     self.pending_shift_pops = (chosen > 1u) ? (chosen - 1u) : 0u;
     if (chosen > 1u) {
-        self.next_shift_pop_ms = now_ms + params.burst_gap;
+        self.next_shift_pop_ms = now_ms + pop_gap(self, params);
     }
     maybe_trigger_flame(self, params.flame_mode, params.flame_interval_ms, now_ms, out);
 }
@@ -105,7 +111,7 @@ ExhaustOutput ExhaustController::step(bool pops_on, bool burble_on, float burble
                                       float top_rpm, float road_speed_ms, bool clutch_or_neutral, std::uint64_t now_ms,
                                       float pop_min_rpm_pct, float pop_chance, std::uint32_t pop_min,
                                       std::uint32_t pop_max, std::uint32_t pop_interval_ms,
-                                      std::uint32_t burble_max_pops) {
+                                      std::uint32_t burble_max_pops, std::uint32_t pop_interval_max_ms) {
     ExhaustOutput out{};
     if (is_electric || !engine_running || top_rpm <= 100.0f) {
         gas_ms = 0;
@@ -130,6 +136,7 @@ ExhaustOutput ExhaustController::step(bool pops_on, bool burble_on, float burble
                                p_lo,
                                std::clamp(std::max(p_lo, pop_max), 1u, 6u),
                                std::clamp(pop_interval_ms, 50u, 300u),
+                               std::clamp(pop_interval_max_ms > 0u ? pop_interval_max_ms : pop_interval_ms, 50u, 300u),
                                flame_mode,
                                flame_interval_ms};
 
@@ -144,7 +151,7 @@ ExhaustOutput ExhaustController::step(bool pops_on, bool burble_on, float burble
     if (pops_on && pending_shift_pops > 0 && now_ms >= next_shift_pop_ms) {
         out.trigger_pop = true;
         --pending_shift_pops;
-        next_shift_pop_ms = now_ms + burst.burst_gap;
+        next_shift_pop_ms = now_ms + pop_gap(*this, burst);
         maybe_trigger_flame(*this, flame_mode, flame_interval_ms, now_ms, out);
     }
 

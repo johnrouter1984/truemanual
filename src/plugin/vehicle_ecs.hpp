@@ -15,6 +15,7 @@ struct EcsVehicleInfo {
     std::uintptr_t gearbox = 0;
     std::uintptr_t engine = 0;
     std::uintptr_t control = 0;
+    std::uintptr_t audio_owner = 0;  // whose its sounds are
     bool is_electric = false;
     bool valid = false;
 };
@@ -41,6 +42,9 @@ EcsVehicleInfo ecs_inspect_vehicle(std::uint64_t veh_lo, std::uint64_t veh_hi);
 
 // Writes a short-lived pedal input override (gas or brake, 0..1) directly to the vehicle controller.
 void ecs_write_pedal(std::uintptr_t control, std::uint64_t action, float value, int duration_ms = 55);
+
+// Sets the speed a combustion engine turns at, in rpm. False when it can't.
+bool ecs_set_engine_rpm(const EcsVehicleInfo& info, float rpm);
 
 // Reads coolant/motor temp, ambient outside temp, battery/alternator voltage, and engine load.
 DirectEngineProbe ecs_probe_engine(const EcsVehicleInfo& info);

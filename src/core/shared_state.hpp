@@ -247,6 +247,36 @@ struct SharedState {
     std::atomic<bool> adopt_gear{false};           // manual was just switched on: hold the gear the car is in
     std::atomic<bool> neutral_held{false};         // manual holds neutral (neutral_gear): the drive is cut
 
+    // Launch control by the player's own handbrake (launch_trigger): the pad's button or the key is held. Only looked at.
+    std::atomic<bool> pad_handbrake{false}, key_handbrake{false};
+    bool handbrake() const { return pad_handbrake.load(std::memory_order_relaxed) || key_handbrake.load(std::memory_order_relaxed); }
+    std::atomic<std::uint32_t> park_presses{0};    // key_park, not yet acted on
+
+    // A plane's throttle hold (PlaneHold). The probe says when the player flies one with it turned on.
+    std::atomic<bool> in_plane{false};
+    std::atomic<std::uint32_t> plane_toggles{0};
+    std::atomic<std::int32_t> plane_steps{0};
+    AtomicFloat plane_gas;                         // the throttle held, 0 = none
+
+    // What the shift controls did, from either device. In a plane they are the throttle hold's.
+    void take(bool toggled, std::int32_t shift) {
+        if (in_plane.load(std::memory_order_relaxed)) {
+            if (toggled) plane_toggles.fetch_add(1, std::memory_order_relaxed);
+            if (shift != 0) plane_steps.fetch_add(shift, std::memory_order_relaxed);
+            return;
+        }
+        if (toggled) toggle();
+        if (shift != 0) pending.fetch_add(shift, std::memory_order_relaxed);
+    }
+
+    // Physics thread → script tick: what the limits on the throttle come to, for the game's own pedal, and the speed
+    // to set the engine to (rpm, 0 = leave it), as of power_ms.
+    AtomicFloat pedal_cap, engine_set;
+    std::atomic<std::uint64_t> power_ms{0};
+    // Script tick → physics thread: when the engine's speed could be set; the most throttle the key gives, 0 = no limit.
+    std::atomic<std::uint64_t> engine_direct_ms{0};
+    AtomicFloat key_cap;
+
     // Physics thread → everyone, for the optional features.
     std::atomic<bool> parked{false};               // the selector is in P (neutral_held too)
     std::atomic<bool> launch_staged{false};        // launch control holds the revs, and the car
@@ -447,12 +477,14 @@ struct SharedState {
     bool drop_quiet_pad(std::uint64_t now_ms) {
         const std::uint64_t read = pad_lt_ms.load(std::memory_order_relaxed);
         if (read == 0 || recent(read, now_ms, 1500)) return false;
-        const bool held = pad_clutch.load(std::memory_order_relaxed) || rt.load() > 0.0f || pad_lt.load() > 0.0f;
+        const bool held = pad_clutch.load(std::memory_order_relaxed) || rt.load() > 0.0f || pad_lt.load() > 0.0f ||
+                          pad_handbrake.load(std::memory_order_relaxed);
         if (!held) return false;
         rt.store(0.0f);
         pad_lt.store(0.0f);
         creep.store(0.0f);
         nudge.store(0.0f);
+        pad_handbrake.store(false, std::memory_order_relaxed);
         hold_clutch(pad_clutch, false);
         return true;
     }

@@ -165,6 +165,61 @@ TEST_CASE("every key with a name reads back as itself") {
         ++named;
         CHECK(parse_key(name) == static_cast<std::uint8_t>(vk));
     }
-    CHECK(named == 26 + 10 + 24 + 10 + 34);
+    CHECK(named == 26 + 10 + 24 + 10 + 37);
     CHECK(parse_key("space") == 0x20);
+}
+
+TEST_CASE("keyboard: the mouse's buttons and other spellings") {
+    CHECK(parse_key("mouse4") == 0x05);
+    CHECK(key_name(0x05) == "MOUSE4");
+    CHECK(parse_key("XButton2") == 0x06);
+    CHECK(parse_key("mb3") == 0x04);
+    CHECK(parse_key("PgUp") == 0x21);
+    CHECK(parse_key("Left") == 0x25);
+    CHECK_FALSE(parse_key("mouse1"));
+    CHECK_FALSE(parse_key("mouse9"));
+}
+
+TEST_CASE("keyboard: the key for P gives way to all others") {
+    CHECK(parse_config("").config.keys.park == 'P');
+    CHECK(parse_config("key_up = P\n").config.keys.park == 0);
+    CHECK(parse_config("key_up = P\n").warnings.empty());
+    CHECK(parse_config("key_park = L\n").config.keys.park == 0);
+    CHECK(parse_config("key_park = off\n").config.keys.park == 0);
+    CHECK(parse_config("key_park = MB5\n").config.keys.park == 0x06);
+}
+
+TEST_CASE("keyboard: the soft throttle") {
+    SoftThrottle t;
+    CHECK(t.step(false, true, 0.45f, 1000) == 1.0f);
+    CHECK(t.step(true, false, 0.45f, 1100) == 1.0f);
+    CHECK(t.step(true, true, 0.45f, 2000) == doctest::Approx(0.45f));
+    CHECK(t.step(true, true, 0.45f, 9000) == doctest::Approx(0.45f));
+    CHECK(t.step(true, false, 0.45f, 9010) == 1.0f);
+    CHECK(t.step(true, true, 0.45f, 9100) == 1.0f);  // right again: all of it
+    CHECK(t.step(true, true, 0.45f, 19000) == 1.0f);
+    (void)t.step(true, false, 0.45f, 19010);
+    CHECK(t.step(true, true, 0.45f, 19100) == doctest::Approx(0.45f));
+    (void)t.step(true, false, 0.45f, 19200);
+    CHECK(t.step(true, true, 0.01f, 25000) == doctest::Approx(0.20f));
+}
+
+TEST_CASE("a plane's throttle hold") {
+    PlaneHold p;
+    const auto step = [&](PlaneHold::In in, std::uint64_t now) { return p.step(in, now); };
+    CHECK(step({}, 1000) == 0.0f);
+    CHECK(step({.toggle = true}, 1010) == doctest::Approx(0.5f));
+    CHECK(step({}, 1020) == doctest::Approx(0.5f));
+    CHECK(step({.steps = 1}, 1030) == doctest::Approx(0.6f));
+    for (int i = 0; i < 9; ++i) (void)step({.steps = 1}, 1040);
+    CHECK(step({}, 1050) == 1.0f);
+    CHECK(step({.brake = true}, 1060) == 0.0f);
+    CHECK(step({.steps = -1}, 1070) == 0.0f);
+    CHECK(step({.steps = 1}, 1080) == doctest::Approx(0.5f));
+    for (int i = 0; i < 3; ++i) CHECK(step({.steps = -1}, 1090) > 0.0f);
+    CHECK(step({.steps = -1}, 1090) == 0.0f);
+    CHECK(step({.toggle = true}, 2000) > 0.0f);
+    CHECK(step({.gas = true}, 3000) > 0.0f);  // once: more throttle for now
+    (void)step({}, 3100);
+    CHECK(step({.gas = true}, 3200) == 0.0f);
 }

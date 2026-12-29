@@ -25,6 +25,7 @@ void choose(Config& c, int v) {
     c.*F = static_cast<T>(v);
 }
 float& moved_x(Config& c) { return c.widget_x[static_cast<std::size_t>(c.widget_moved)]; }
+float& moved_size(Config& c) { return c.widget_scale[static_cast<std::size_t>(c.widget_moved)]; }
 float& moved_y(Config& c) { return c.widget_y[static_cast<std::size_t>(c.widget_moved)]; }
 
 using Used = bool (*)(const Config&);
@@ -93,6 +94,9 @@ constexpr Extra reset(Tab tab, Words a) { return {tab, "RESET", Kind::Reset, {},
 constexpr Words kLimiter[] = {"stock", "soft", "hard"}, kLimiterN[] = {"Stock", "Soft", "Hard Cut"};
 constexpr Words kBrake[] = {"off", "normal", "strong"}, kBrakeN[] = {"Off", "Normal", "Strong"};
 constexpr Words kLaunch[] = {"off", "classic", "sport", "aggressive"}, kLaunchN[] = {"Off", "Classic", "Sport", "Aggressive"};
+constexpr Words kTrigger[] = {"brake_gas", "handbrake_gas"}, kTriggerN[] = {"Brake", "Handbrake"};
+constexpr Words kHold[] = {"off", "no_upshift", "lock_gear"}, kHoldN[] = {"Off", "No Upshift", "Lock Gear"};
+constexpr Words kDynamics[] = {"off", "subtle", "realistic", "loud"}, kDynamicsN[] = {"Off", "Subtle", "Realistic", "Loud"};
 constexpr Words kAssist[] = {"off", "sport", "full"}, kAssistN[] = {"Off", "Sport", "Full"};
 constexpr Words kTruck[] = {"off", "auto", "always"}, kTruckN[] = {"Off", "Heavy Trucks", "Every Car"};
 constexpr Words kFlames[] = {"off", "quickshift", "backfire"}, kFlamesN[] = {"Off", "Small", "Backfire"};
@@ -114,8 +118,8 @@ constexpr auto kExtras = std::to_array<Extra>({
         "In automatic a tap of a shift button holds the gear you pick.",
         "It goes back to automatic after 6 seconds, or when you stop. Not with P / R / N / D.",
         [](const Config& c) { return !c.real_auto_mode; }),
-    flag<&Config::auto_hold_gear>(Tab::Driving, {}, "auto_hold_gear", "Hold Gear off Throttle",
-        "Automatic stays in gear while {throttle} is let go, as into a corner.", kOff),
+    choice<&Config::auto_hold_gear>(Tab::Driving, {}, "auto_hold_gear", "Hold Gear off Throttle",
+        "Automatic doesn't shift up while {throttle} is let go, as into a corner.", "Lock Gear doesn't shift down either, until the revs get low.", kHold, kHoldN),
     flag<&Config::auto_brake_lights>(Tab::Driving, {}, "auto_brake_lights", "Brake Lights at a Stop",
         "In automatic the brake lights stay on while the car stands still.", kOff),
     flag<&Config::auto_downshift_first>(Tab::Driving, "MANUAL", "auto_downshift_first", "Back to 1st at a Stop",
@@ -131,10 +135,15 @@ constexpr auto kExtras = std::to_array<Extra>({
     flag<&Config::auto_clutch_when_armed>(Tab::Driving, {}, "auto_clutch_when_armed", "Clutch Button While Armed",
         "With a weapon out the clutch button is the game's again.", "The car works its own clutch until you put it away.",
         [](const Config& c) { return clutch_in_use(c); }),
+    flag<&Config::auto_switch_weapon_manual>(Tab::Driving, {}, "auto_switch_weapon_manual", "Automatic While Armed",
+        "With a weapon out the car goes into automatic.", "Manual comes back once you put it away."),
     flag<&Config::skip_scooters>(Tab::Driving, {}, "skip_scooters", "Scooters Stay Automatic", "Scooters and mopeds are never in manual.", kOff),
     choice<&Config::launch_control>(Tab::Driving, "LAUNCH AND BURNOUT", "launch_control", "Launch Control",
-        "Standing in 1st, hold {throttle} with the brake or the clutch: the revs hold. Let go to launch.",
+        "Standing in 1st, hold {throttle} with the brake (or handbrake) or the clutch: the revs hold. Let go to launch.",
         "Aggressive gives the power fastest. While it is on, both pedals at a standstill launch: no burnout.", kLaunch, kLaunchN),
+    choice<&Config::launch_trigger>(Tab::Driving, {}, "launch_trigger", "Launch With", "What to hold with {throttle}: the brake, or your own press of the handbrake.",
+        "With Handbrake both pedals still do a burnout. The clutch works with either.", kTrigger, kTriggerN,
+        [](const Config& c) { return c.launch_control != LaunchMode::Off; }),
     number<&Config::launch_rpm_pct>(Tab::Driving, {}, "launch_rpm_pct", "Launch Revs", "Where the revs hold, as a share of the redline.",
         "Default 55%.", percent(0.30f, 0.05f, 12), [](const Config& c) { return c.launch_control != LaunchMode::Off; }),
     flag<&Config::launch_turbo_spool>(Tab::Driving, {}, "launch_turbo_spool", "Turbo Sound at Launch", "The turbo is heard spooling while the revs hold.",
@@ -150,18 +159,39 @@ constexpr auto kExtras = std::to_array<Extra>({
     choice<&Config::truck_range_splitter>(Tab::Driving, "TRUCKS", "truck_range_splitter", "Range and Splitter",
         "Low range and half gears for heavy trucks, on two keys (see CONTROLS).", "Low range pulls harder and goes slower.", kTruck, kTruckN),
     flag<&Config::jake_brake>(Tab::Driving, {}, "jake_brake", "Jake Brake", "Heavy trucks brake hard and loud on the engine with {throttle} let go.", kOff),
+    flag<&Config::hands_off_mode_switch>(Tab::Driving, "CONTROLS", "hands_off_mode_switch", "Switch with Hands-Off and R3",
+        "Hold Hands-Off and press the right stick to switch manual and automatic.", "Both shift buttons together still do it too.",
+        [](const Config& c) { return uses_pad(c.input) && c.hands_off != 0; }),
+    flag<&Config::kb_soft_throttle>(Tab::Driving, {}, "kb_soft_throttle", "Soft Throttle Key", "The throttle key gives only part of the throttle.",
+        "Press it twice quickly for all of it. Not in the game's own automatic.", [](const Config& c) { return c.keys.throttle != 0; }),
+    number<&Config::kb_soft_throttle_cap>(Tab::Driving, {}, "kb_soft_throttle_cap", "Soft Throttle", "How much throttle the key gives.", "Default 45%.",
+        percent(0.20f, 0.05f, 13), [](const Config& c) { return c.kb_soft_throttle; }),
+    flag<&Config::plane_throttle_hold>(Tab::Driving, {}, "plane_throttle_hold", "Plane Throttle Hold",
+        "In a plane, press what switches manual and automatic to hold the throttle.", "The shift buttons change it by 10%. The brake ends it."),
+    number<&Config::plane_throttle_preset>(Tab::Driving, {}, "plane_throttle_preset", "Plane Throttle", "The throttle it starts from.", "Default 50%.",
+        percent(0.20f, 0.05f, 14), [](const Config& c) { return c.plane_throttle_hold; }),
     reset(Tab::Driving, "Puts everything on this page back to how it came."),
 
     // ---- EXHAUST ----
     flag<&Config::free_rev_audio>(Tab::Exhaust, "SOUND", "free_rev_audio", "Free Rev Sound",
         "In neutral or with the clutch held, the engine is heard at the revs it has.", kOff),
+    choice<&Config::exhaust_dynamics>(Tab::Exhaust, {}, "exhaust_dynamics", "Tunnel Echo",
+        "Your exhaust's bangs echo in tunnels, garages and between walls.", kOff, kDynamics, kDynamicsN),
+    flag<&Config::exhaust_on_stock>(Tab::Exhaust, {}, "exhaust_on_stock", "On Stock Cars", "Pops, burble and flames on every car.",
+        "Off: only on cars with an engine upgrade."),
     flag<&Config::exhaust_pops>(Tab::Exhaust, "POPS", "exhaust_pops", "Pops and Bangs", "The exhaust bangs on shifts at high revs and off the limiter.", kOff),
     number<&Config::exhaust_pop_min>(Tab::Exhaust, {}, "exhaust_pop_min", "Fewest Pops", "The least number of pops per shift.", "Default 1.",
         {0.0f, 1.0f, 6}, [](const Config& c) { return c.exhaust_pops; }),
     number<&Config::exhaust_pop_max>(Tab::Exhaust, {}, "exhaust_pop_max", "Most Pops", "The most pops per shift.", "Default 2.",
         {1.0f, 1.0f, 5}, [](const Config& c) { return c.exhaust_pops; }),
     number<&Config::exhaust_pop_interval_ms>(Tab::Exhaust, {}, "exhaust_pop_interval_ms", "Time Between Pops", "How fast they follow each other.",
-        "Default 0.11 s.", {50.0f, 10.0f, 25, 0.001f, 2, " s"}, [](const Config& c) { return c.exhaust_pops; }),
+        "Default 0.11 s.", {50.0f, 10.0f, 25, 0.001f, 2, " s"}, [](const Config& c) { return c.exhaust_pops && !c.exhaust_pop_interval_random; }),
+    flag<&Config::exhaust_pop_interval_random>(Tab::Exhaust, {}, "exhaust_pop_interval_random", "Uneven Pops",
+        "The time between pops is random, between the two below.", kOff, [](const Config& c) { return c.exhaust_pops; }),
+    number<&Config::exhaust_pop_interval_min_ms>(Tab::Exhaust, {}, "exhaust_pop_interval_min_ms", "Shortest Time", "The least time between two pops.",
+        "Default 0.06 s.", {50.0f, 10.0f, 25, 0.001f, 2, " s"}, [](const Config& c) { return c.exhaust_pops && c.exhaust_pop_interval_random; }),
+    number<&Config::exhaust_pop_interval_max_ms>(Tab::Exhaust, {}, "exhaust_pop_interval_max_ms", "Longest Time", "The most time between two pops.",
+        "Default 0.16 s.", {50.0f, 10.0f, 25, 0.001f, 2, " s"}, [](const Config& c) { return c.exhaust_pops && c.exhaust_pop_interval_random; }),
     number<&Config::exhaust_pop_min_rpm_pct>(Tab::Exhaust, {}, "exhaust_pop_min_rpm_pct", "Pops from Revs", "No pops below this share of the redline.",
         "Default 62%.", percent(0.30f, 0.01f, 65), [](const Config& c) { return c.exhaust_pops; }),
     number<&Config::exhaust_pop_chance>(Tab::Exhaust, {}, "exhaust_pop_chance", "Pop Chance", "How often a shift pops.", "Default 80%.",
@@ -209,7 +239,9 @@ constexpr auto kExtras = std::to_array<Extra>({
         "Stop to start over."),
     number<&Config::hud_widget_scale>(Tab::Widgets, "SIZE AND PLACE", "hud_widget_scale", "Widget Size", "How big the widgets are beside the gauge.",
         "Default 1.00x.", {0.75f, 0.05f, 25, 1.0f, 2, "x"}),
-    choice<&Config::widget_moved>(Tab::Widgets, {}, {}, "Widget to Move", "Pick one, then place it with the two rows below.", {}, kWidgetKeys, kWidgetN),
+    choice<&Config::widget_moved>(Tab::Widgets, {}, {}, "Widget to Move", "Pick one, then size and place it with the rows below.", {}, kWidgetKeys, kWidgetN),
+    []{ Extra e{Tab::Widgets, {}, Kind::Number, {}, "Its Size", "How big this one is, on top of Widget Size.", "Default 1.00x."};
+        e.number = &moved_size; e.low = 0.5f; e.step = 0.05f; e.slots = 40; e.digits = 2; e.unit = "x"; e.off = 1.0f; return e; }(),
     place("Across", "Its left edge, in % of the screen.", &moved_x),
     place("Down", "Its top edge, in % of the screen.", &moved_y),
     []{ Extra e = reset(Tab::Widgets, "Puts every widget back beside the gauge."); e.section = {}; e.label = "Reset Places"; return e; }(),
@@ -302,9 +334,23 @@ std::optional<bool> read_extra(Config& c, std::string_view key, std::string_view
             return true;
         }
     }
+    if (key.starts_with("hud_") && key.ends_with("_scale")) {
+        const auto name = key.substr(4, key.size() - 10);
+        for (std::size_t i = 0; i < kWidgetCount; ++i) {
+            if (name != kWidgetKeys[i]) continue;
+            const auto f = parse(value);
+            if (!f || *f < 0.5f || *f > 2.5f) return false;
+            c.widget_scale[i] = *f;
+            return true;
+        }
+    }
     const auto e = std::ranges::find_if(kExtras, [&](const Extra& x) { return !x.key.empty() && x.key == key; });
     if (e == kExtras.end()) return std::nullopt;
-    const std::string v = lower(value);
+    std::string v = lower(value);
+    if (key == "auto_hold_gear") {  // was on or off once
+        if (v == "true" || v == "1" || v == "on" || v == "yes") v = "lock_gear";
+        else if (v == "false" || v == "0" || v == "no") v = "off";
+    }
     switch (e->kind) {
         case Kind::Flag:
             if (v == "1" || v == "true" || v == "on" || v == "yes") e->flag(c) = true;
@@ -338,6 +384,7 @@ void copy_extras(const Config& from, Config& to) {
         if (!e.key.empty()) e.copy(from, to);
     to.widget_x = from.widget_x;
     to.widget_y = from.widget_y;
+    to.widget_scale = from.widget_scale;
     to.widget_moved = from.widget_moved;
 }
 

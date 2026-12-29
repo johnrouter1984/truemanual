@@ -28,6 +28,7 @@ SafetyHookMid g_rpm_hook;
 SafetyHookMid g_turbo_hook;
 SafetyHookMid g_dash_hook;
 SafetyHookMid g_mix_hook;
+SafetyHookMid g_echo_hook;
 
 // Clean exhaust-only voice router state (0x500604c)
 std::atomic<DWORD> g_mix_thread{0};
@@ -67,6 +68,7 @@ constexpr std::uint64_t voice_id(std::uint32_t id) {
 std::atomic<std::uint32_t> g_target_ecs{0};
 std::atomic<std::uintptr_t> g_target_box{0};
 std::atomic<std::uintptr_t> g_target_engine{0};
+std::atomic<std::uintptr_t> g_target_audio{0};
 std::atomic<std::uint64_t> g_heartbeat_ms{0};
 
 // Free-rev audio pitch packed as (ecs_id << 32) | pitch_u16
@@ -245,7 +247,9 @@ void on_turbo_spool(SafetyHookContext& ctx) {
         !heartbeat_fresh()) {
         return;
     }
-    if (!ptr_ok(ctx.rsi)) return;
+    if (!there(ctx.rsi, 0x48)) return;
+    // The player's car alone, where that is known.
+    if (const auto own = g_target_audio.load(std::memory_order_relaxed); own != 0 && rd<std::uintptr_t>(ctx.rsi, 0x40) != own) return;
     ctx.xmm1.f32[0] = 1.0f;
     ctx.xmm10.f32[0] = 1.0f;
 }
@@ -301,6 +305,96 @@ void on_audio_mix(SafetyHookContext& ctx) {
     }
 }
 
+// ---- 7. The Exhaust's Echo (0x8409e6) ---------------------------------------
+std::atomic<float> g_enclosure{0.0f}, g_echo_scale{0.0f};
+
+bool echo_layout_ok() {
+    return matches(g_base + game::ecs::kExhaustReverbMidRva - 22, "\xc4\xc1\x7a\x11\x84\x24\x8c\x03\x00\x00", 10) &&
+           matches(g_base + game::ecs::kExhaustReverbMidRva, "\xe8\xd5\x68\xc6\xff\x48\x89\xf9", 8) &&
+           matches(g_base + game::ecs::kAudioInitAddEnvIdRva, "\x48\x63\x81\x6c\x03\x00\x00", 7);
+}
+
+bool readable_at(std::uintptr_t p, std::size_t len) { return ptr_ok(p) && readable(reinterpret_cast<const void*>(p), len); }
+
+// How much of the echo a bang gets by how hard it is: the soft ones stay as they are.
+float echo_weight(float intensity, bool lift) {
+    if (!std::isfinite(intensity) || intensity < 0.0f) return 1.0f;
+    const float lo = lift ? 0.44f : 0.24f, knee = lift ? 0.48f : 0.35f, hi = lift ? 0.72f : 0.52f;
+    if (intensity <= lo) return 0.0f;
+    if (intensity < knee) {
+        const float u = (intensity - lo) / (knee - lo);
+        return 0.15f * u * u * u;
+    }
+    const float left = 1.0f - std::clamp((intensity - knee) / (hi - knee), 0.0f, 1.0f);
+    return 0.15f + 0.85f * (1.0f - left * left);
+}
+
+// An exhaust bang's sound is about to be made. The player's car only, and nothing in the open.
+void on_exhaust_event(SafetyHookContext& ctx) {
+    if (g_stopping.load(std::memory_order_relaxed) || !heartbeat_fresh()) return;
+    const float scale = g_echo_scale.load(std::memory_order_relaxed), closed = g_enclosure.load(std::memory_order_relaxed);
+    const std::uintptr_t own = g_target_audio.load(std::memory_order_relaxed);
+    if (!(scale > 0.0f) || !(closed >= 0.05f) || own == 0) return;
+    const std::uintptr_t engine = ctx.rsi, init = ctx.r9;
+    if (!readable_at(engine, 0x120) || !readable_at(init, 0x3a0)) return;
+    const auto audio = rd<std::uintptr_t>(engine, 0x10);
+    if (!readable_at(audio, 0x48) || rd<std::uintptr_t>(audio, 0x40) != own) return;
+
+    // Through the same effects as the exhaust itself.
+    const auto combined = rd<std::uintptr_t>(engine, 0x118);
+    const auto wrap = combined != 0 ? combined : rd<std::uintptr_t>(engine, 0xe8);
+    if (readable_at(wrap, 8)) {
+        const auto submix = rd<std::uintptr_t>(wrap, 0);
+        if (readable_at(submix, 0x7d6)) {
+            if (const auto index = rd<std::uint16_t>(submix, 0x7d4); index != 0xffffu) {
+                *reinterpret_cast<std::uint16_t*>(init + 0x382) = index;
+                *reinterpret_cast<std::uint64_t*>(init + 0x370) = combined != 0 ? 2 : 0;
+                *reinterpret_cast<std::uint8_t*>(init + 0x392) = 0xff;
+                *reinterpret_cast<std::uint8_t*>(init + 0x393) = 0xff;
+                *reinterpret_cast<std::uint8_t*>(init + 0x397) &= static_cast<std::uint8_t>(~0x10u);
+            }
+        }
+    }
+
+    const bool lift = static_cast<std::uint32_t>(ctx.rbx) == game::ecs::kExhaustLiftHash;
+    const bool burble = g_mix_lift.load(std::memory_order_relaxed) && g_mix_thread.load(std::memory_order_acquire) == GetCurrentThreadId();
+    float weight = 0.0f;
+    if (!burble) {
+        float intensity = -1.0f;
+        const std::uint32_t params = std::min(rd<std::uint32_t>(init, 0x44), 32u);
+        for (std::uint32_t i = 0; i < params; ++i) {
+            if (rd<std::uint32_t>(init, 0x48u + i * 8u) != 0xefcd993du) continue;
+            intensity = rd<float>(init, 0x4cu + i * 8u);
+            break;
+        }
+        weight = echo_weight(intensity, lift);
+    }
+    if (weight > 0.01f) {
+        const float gain = lift ? 0.68f : 1.0f, punch = closed * scale * weight * gain;
+        const auto louder = [init](std::size_t at, float by) {
+            auto* const v = reinterpret_cast<float*>(init + at);
+            *v = std::min((std::isfinite(*v) ? *v : 0.0f) + by, 24.0f);
+        };
+        louder(0x14c, punch * 4.0f);
+        louder(0x150, (4.0f + closed * 14.0f) * scale * weight * gain);
+        const float wet = std::min(1.0f + closed * scale * std::sqrt(weight) * 7.0f, 12.0f);
+        for (std::size_t i = 0; i < 4; ++i) *reinterpret_cast<float*>(init + 0x260 + 4 * i) = wet;
+        if (!lift) {
+            auto* const pitch = reinterpret_cast<std::int16_t*>(init + 0x270);
+            *pitch = static_cast<std::int16_t>(std::clamp(*pitch - std::min(static_cast<int>(punch * 300.0f), 380), -2400, 2400));
+        }
+    }
+
+    // And in the space the car is in.
+    const auto table = rd<std::uintptr_t>(own, 0);
+    if (!readable_at(table, 0x1f0)) return;
+    const auto getter = rd<std::uintptr_t>(table, 0x1e8);
+    if (getter < g_base + 0x1000 || getter >= g_base + 0x5f41000 || !executable(reinterpret_cast<const void*>(getter))) return;
+    const std::uintptr_t space = reinterpret_cast<std::uintptr_t (*)(std::uintptr_t)>(getter)(own);
+    if (readable_at(space, 16))
+        reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(g_base + game::ecs::kAudioInitAddEnvIdRva)(init, rd<std::uint32_t>(space, 8));
+}
+
 }  // namespace
 
 void mid_hooks_init(std::uintptr_t image_base) {
@@ -327,6 +421,7 @@ void mid_hooks_want(std::uint32_t hooks) {
     put(kHookFreeRev, "free rev sound", rpm_layout_ok(), game::ecs::kAudioRpmMidRva, g_rpm_hook, on_audio_rpm);
     put(kHookTurbo, "turbo sound", turbo_layout_ok(), kTurboSiteRva, g_turbo_hook, on_turbo_spool);
     put(kHookDash, "dashboard", dash_layout_ok(), game::ecs::kDashboardMidRva, g_dash_hook, on_dashboard);
+    put(kHookEcho, "exhaust echo", echo_layout_ok(), game::ecs::kExhaustReverbMidRva, g_echo_hook, on_exhaust_event);
     if (put(kHookExhaust, "exhaust sound", mix_layout_ok(), game::ecs::kAudioMixMidRva, g_mix_hook, on_audio_mix))
         g_mix_ready.store(true, std::memory_order_release);
 }
@@ -344,13 +439,16 @@ void mid_hooks_remove() {
     g_turbo_hook.reset();
     g_dash_hook.reset();
     g_mix_hook.reset();
+    g_echo_hook.reset();
 }
 
-void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, bool free_rev_active,
+void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, std::uintptr_t audio_owner,
+                          bool free_rev_active,
                           float free_rev_pitch, bool launch_spool_active, std::uint64_t /*now_ms*/) {
     g_target_ecs.store(ecs_id, std::memory_order_relaxed);
     g_target_box.store(gearbox, std::memory_order_relaxed);
     g_target_engine.store(engine, std::memory_order_relaxed);
+    g_target_audio.store(audio_owner, std::memory_order_relaxed);
     g_heartbeat_ms.store(now_ms(), std::memory_order_relaxed);
     g_launch_spool.store(launch_spool_active && ecs_id != 0, std::memory_order_relaxed);
     if (free_rev_active && ecs_id != 0 && std::isfinite(free_rev_pitch)) {
@@ -361,6 +459,12 @@ void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uin
     } else {
         g_free_rev_packed.store(0, std::memory_order_relaxed);
     }
+}
+
+void mid_hooks_set_echo(ExhaustDynamics mode, float enclosure) {
+    constexpr float kScale[] = {0.0f, 0.55f, 1.0f, 1.35f};
+    g_echo_scale.store(kScale[static_cast<std::size_t>(mode) % 4], std::memory_order_relaxed);
+    g_enclosure.store(std::isfinite(enclosure) ? std::clamp(enclosure, 0.0f, 1.0f) : 0.0f, std::memory_order_relaxed);
 }
 
 void mid_hooks_set_wheel_brake(const WheelBrakeCmd& cmd) {

@@ -51,6 +51,7 @@ enum class PauseRow : std::size_t {
     KeyBrake,
     KeyRange,
     KeySplit,
+    KeyPark,
     // From here on the optional features, row by row as in extras(): the other tabs.
     FirstExtra,
 };

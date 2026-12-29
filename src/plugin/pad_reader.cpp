@@ -1,5 +1,6 @@
 #include "plugin/pad_reader.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <thread>
 
@@ -15,6 +16,7 @@ namespace {
 constexpr auto kRelaxed = std::memory_order_relaxed;
 
 PadSource g_source;
+constexpr std::uint32_t kHandbrake = button::kA;  // in the game's own controls
 
 // Set by pad_reader_setup.
 std::atomic<std::uint32_t> g_watched{0};  // shift up | shift down | clutch | hands-off | gauge toggle | menus
@@ -33,6 +35,7 @@ std::atomic_flag g_busy = ATOMIC_FLAG_INIT;
 
 ShiftContext shift_context(bool driving, std::uint64_t now) {
     const SharedState& s = shared();
+    if (s.in_plane.load(kRelaxed)) return {true, false, true, false, s.buttons_taken(now), false, false};
     const bool shifts = s.lever() || (config().auto_temp_manual && !s.manual.load(kRelaxed));
     return {driving, s.in_car(now), shifts, s.gauge_ready.load(kRelaxed), s.buttons_taken(now),
             s.by_hand() && !s.armed.load(kRelaxed), s.by_hand() && s.has_truck_range(config())};
@@ -56,17 +59,18 @@ void pad_reader_setup() {
     const bool trucks = clutch != 0 && c.truck_range_splitter != TruckMode::Off;
     // The game's in-car wheels and menus: open while LB or DPAD LEFT is held.
     const std::uint32_t menus = pad ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
+    const std::uint32_t mode = pad && c.hands_off_mode_switch && c.hands_off != 0 ? button::kRS & ~(c.hands_off | gauge) : 0;
     const ShiftKeys keys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus,
-                         {trucks ? c.truck_range : 0, trucks ? c.truck_split : 0}};
+                         {trucks ? c.truck_range : 0, trucks ? c.truck_split : 0}, mode};
     // Held for moments only, by a reading of the pad.
     while (g_busy.test_and_set(std::memory_order_acquire)) std::this_thread::yield();
     if (!(keys == g_shift_keys)) {
         g_shift_keys = keys;
         g_shift = ShiftInput(keys);
     }
-    const std::uint32_t watched = up | down | clutch | c.hands_off | gauge | menus | keys.trucks[0] | keys.trucks[1];
+    const std::uint32_t watched = up | down | clutch | c.hands_off | gauge | menus | keys.trucks[0] | keys.trucks[1] | mode;
     g_watched.store(watched, kRelaxed);
-    g_listened.store(PhoneKeys::kButtons & ~watched, kRelaxed);
+    g_listened.store((PhoneKeys::kButtons | kHandbrake) & ~watched, kRelaxed);
     g_pad_shifts.store(pad, kRelaxed);
     if (!pad) shared().hold_clutch(shared().pad_clutch, false);
     g_busy.clear(std::memory_order_release);
@@ -76,6 +80,7 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
     if (g_busy.test_and_set(std::memory_order_acquire)) return g_out.load(kRelaxed);
     SharedState& s = shared();
     const bool driving = s.driving(now);
+    s.pad_handbrake.store((raw & kHandbrake) != 0, kRelaxed);
     // First of all: D-pad up with the clutch held doesn't open the phone.
     const TruckButtons trucks = g_shift.take_trucks(raw, shift_context(driving, now));
     raw &= ~trucks.taken;
@@ -85,10 +90,9 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
     s.phone_opened_ms.store(g_phone_keys.opened(), kRelaxed);
     const ShiftContext ctx = shift_context(driving, now);
     const ShiftOutput o = g_shift.update(raw, now, ctx);
-    if (o.toggled) s.toggle();
+    s.take(o.toggled, o.shift);
     if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(kRelaxed), kRelaxed);
     s.gauge_prompt.store(o.gauge_prompt, kRelaxed);
-    if (o.shift != 0) s.pending.fetch_add(o.shift, kRelaxed);
     if (g_pad_shifts.load(kRelaxed)) s.hold_clutch(s.pad_clutch, o.clutch);
     g_out.store(o.buttons, kRelaxed);
     g_busy.clear(std::memory_order_release);
@@ -130,6 +134,7 @@ TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
     }
     s.creep.store(creep);
     s.nudge.store(nudge);
+    if (s.in_plane.load(kRelaxed)) o.rt = std::max(o.rt, s.plane_gas.load());
     s.game_lt.store(o.lt);
     s.game_rt.store(o.rt);
     return o;

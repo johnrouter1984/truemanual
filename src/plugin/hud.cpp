@@ -103,6 +103,8 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     if (!gauge_shown(c.hud && (mine || riding), hidden, s.gauge_on.load(kRelaxed))) {
         g_rpm_shown = g_speed_shown = std::numeric_limits<float>::quiet_NaN();
         g_motion = {};
+        if (const float hold = s.plane_gas.load(); hold > 0.0f && !hidden && s.in_plane.load(kRelaxed) && c.hud)
+            draw_plane_hold(d, gauge_box(vw, vh, g_live.size.load(), g_live.x.load(), g_live.y.load()), hold);
         return;
     }
 

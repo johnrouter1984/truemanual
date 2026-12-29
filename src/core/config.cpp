@@ -97,6 +97,7 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "key_brake") set_key(r.config.keys.brake, true);
         else if (key == "key_truck_range") set_key(r.config.keys.range, true);
         else if (key == "key_truck_split") set_key(r.config.keys.split, true);
+        else if (key == "key_park") set_key(r.config.keys.park, true);
         else if (key == "start_manual") set_bool(r.config.start_manual);
         else if (key == "shift_up") set_button(r.config.shift_up, false);
         else if (key == "shift_down") set_button(r.config.shift_down, false);
@@ -190,6 +191,7 @@ ConfigResult parse_config(std::string_view text) {
             fresh.brake = k.brake;
             fresh.range = k.range;
             fresh.split = k.split;
+            fresh.park = k.park;
             r.config.keys = fresh;
         }
     }
@@ -211,10 +213,11 @@ ConfigResult parse_config(std::string_view text) {
             r.warnings.push_back("key_brake is also a key of the mod's; it is off");
             k.brake = 0;
         }
-        // The trucks' keys give way to all others, without a word: they came later than most inis.
+        // The trucks' keys and the one for P give way to all others, without a word: they came later than most inis.
         const auto used = [&](std::uint8_t v) { return taken(v) || v == k.throttle || v == k.brake; };
         if (used(k.range)) k.range = 0;
         if (used(k.split) || k.split == k.range) k.split = 0;
+        if (used(k.park) || k.park == k.range || k.park == k.split) k.park = 0;
     }
     const auto& c = r.config;
     if (c.hands_off != 0 && (c.hands_off == c.shift_up || c.hands_off == c.shift_down || c.hands_off == c.clutch)) {

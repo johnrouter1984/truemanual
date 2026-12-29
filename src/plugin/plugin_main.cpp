@@ -4,7 +4,9 @@
 // mismatch: one log line, and the game is left alone.
 #include <windows.h>
 
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -221,6 +223,14 @@ void VISE_CALL startup_tick(void* /*user*/, double /*dt*/) {
 }
 
 }  // namespace
+
+// For other mods, as NativeTransmission by 0xAuro has it: GetProcAddress on this .asi. The gear the player's
+// car is in (-1 R, 0 N or P, 1 and up); INT32_MIN while they don't drive one.
+extern "C" __declspec(dllexport) std::int32_t VISE_CALL ManualTransmission_GetDriverGear() {
+    const mt::SharedState& s = mt::plugin::shared();
+    if (!s.driving(mt::plugin::now_ms())) return std::numeric_limits<std::int32_t>::min();
+    return s.gear.load(std::memory_order_relaxed);
+}
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     static constexpr std::string_view kName = "ManualTransmission";

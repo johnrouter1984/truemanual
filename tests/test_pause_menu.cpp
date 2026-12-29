@@ -110,7 +110,7 @@ TEST_CASE("pause menu: the tabs, each with its own rows") {
     st.apply({PauseActionKind::TabRight});
     CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
     st.apply({PauseActionKind::Up});
-    CHECK(st.selected == static_cast<std::size_t>(PauseRow::KeySplit));
+    CHECK(st.selected == static_cast<std::size_t>(PauseRow::KeyPark));
     st.apply({PauseActionKind::Down});
     CHECK(st.selected == static_cast<std::size_t>(PauseRow::Input));
     st.apply({PauseActionKind::TabLeft});

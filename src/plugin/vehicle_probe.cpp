@@ -122,6 +122,7 @@ void hold_still(const Handle& car, float forward, float dt) {
 // What the vehicle is. Other: a boat, an aircraft, a train or a bicycle, where LT and the clutch button
 // mean something else. Unknown: a call failed, or none of them.
 enum class Kind { Unknown, Car, Other };
+bool g_plane_model = false;  // the last one kind_of looked at
 Kind kind_of(const Handle& car) {
     static std::uint64_t model = 0;
     static Kind answer = Kind::Unknown;
@@ -151,6 +152,7 @@ Kind kind_of(const Handle& car) {
                                     native::kIsThisModelAPlane, native::kIsThisModelATrain, native::kIsThisModelABicycle});
             other && *other)
             kind = Kind::Other;
+    g_plane_model = kind == Kind::Other && any({native::kIsThisModelAPlane}).value_or(false);
     model = asked;
     answer = kind;
     if (config().log)
@@ -599,6 +601,21 @@ bool screen_hidden() {
 }
 
 bool g_drove = false;  // the player was at a car's wheel in this tick
+bool g_flew = false;   // or at a plane's controls, with plane_throttle_hold on
+
+// The throttle held in a plane, for the game: the trigger alone does it only while the pad is read.
+void hold_plane(const Handle& plane) {
+    const SharedState& s = shared();
+    const float hold = s.plane_gas.load();
+    if (!(hold > 0.0f) || s.rt.load() >= hold) return;
+    vise_native_ctx_v1 c{};
+    c.arg_count = 5;
+    c.args[0] = plane.lo;
+    c.args[1] = plane.hi;
+    c.args[2] = ecs::kPedalGasAction;
+    c.args[3] = std::bit_cast<std::uint32_t>(hold);
+    call(native::kSetVehicleControlInputFloat, c);
+}
 
 InVehicle probe(float dt, bool& held) {
     vise_native_ctx_v1 c{};
@@ -648,6 +665,10 @@ InVehicle probe(float dt, bool& held) {
         find_gearbox(car);
         read_engine(car);
     }
+    if (driver == Driver::Player && config().plane_throttle_hold && kind_of(car) == Kind::Other && g_plane_model) {
+        g_flew = true;
+        hold_plane(car);
+    }
     if (driver == Driver::Player && has_pedals(car)) read_keys();
     held = roll_and_hold(car, dt);
     if (driver == Driver::Player && has_pedals(car)) {
@@ -687,8 +708,9 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         g_last_hidden = hidden;
     }
     bool held = false;
-    g_drove = false;
+    g_drove = g_flew = false;
     const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
+    shared().in_plane.store(g_flew, std::memory_order_relaxed);
     if (!held) let_go();
     if (!g_drove && now != InVehicle::Yes) {
         light_up({}, held);
@@ -742,6 +764,7 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     stop_grind();
     extras_shutdown();
     shared().ride_gearbox.store(0, std::memory_order_relaxed);
+    shared().in_plane.store(false, std::memory_order_relaxed);
     g_stall.reset();
     g_dead_car = {};
     g_cold.away();

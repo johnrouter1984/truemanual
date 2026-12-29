@@ -218,6 +218,7 @@ Button key_picture(std::uint8_t vk) {
         if (k == vk) return {nullptr, IconId::Count, name};
     std::string name = key_name(vk);
     if (name.starts_with("NUM")) name.insert(3, " ");
+    if (name.starts_with("MOUSE")) name.insert(5, " ");
     return {nullptr, IconId::Count, name};
 }
 

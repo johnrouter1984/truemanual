@@ -26,6 +26,9 @@ inline std::string_view speed_unit_name(SpeedUnit u) { return u == SpeedUnit::Mp
 enum class RevLimiterMode : std::uint8_t { Stock, Soft, Hard };
 enum class EngineBrakeMode : std::uint8_t { Off, Normal, Strong };
 enum class LaunchMode : std::uint8_t { Off, Classic, Sport, Aggressive };
+enum class LaunchTrigger : std::uint8_t { BrakeGas, HandbrakeGas };
+enum class HoldGear : std::uint8_t { Off, NoUpshift, LockGear };
+enum class ExhaustDynamics : std::uint8_t { Off, Subtle, Realistic, Loud };
 enum class BurnoutMode : std::uint8_t { Off, TwoPedal, LineLock };
 enum class ExhaustFlameMode : std::uint8_t { Off, Quickshift, Backfire };
 enum class ExhaustSmokeMode : std::uint8_t { Off, FreeRev, UnderLoad };
@@ -83,7 +86,7 @@ struct Config {
     bool real_auto_mode = false;
     bool auto_fast_shifts = false;
     bool auto_temp_manual = false;
-    bool auto_hold_gear = false;
+    HoldGear auto_hold_gear = HoldGear::Off;
     bool auto_brake_lights = false;
     bool auto_downshift_first = false;
     float clutch_bite = 0.0f;               // 0 = off, else 0.10 to 0.90
@@ -91,8 +94,10 @@ struct Config {
     EngineBrakeMode engine_braking = EngineBrakeMode::Off;
     RevLimiterMode rev_limiter = RevLimiterMode::Stock;
     bool auto_clutch_when_armed = false;
+    bool auto_switch_weapon_manual = false;
     bool skip_scooters = false;
     LaunchMode launch_control = LaunchMode::Off;
+    LaunchTrigger launch_trigger = LaunchTrigger::BrakeGas;
     float launch_rpm_pct = 0.55f;
     bool launch_turbo_spool = true;
     bool line_lock = false;
@@ -101,10 +106,19 @@ struct Config {
     bool power_slide_protection = false;
     TruckMode truck_range_splitter = TruckMode::Off;
     bool jake_brake = false;
+    bool hands_off_mode_switch = false;
+    bool kb_soft_throttle = false;
+    float kb_soft_throttle_cap = 0.45f;
+    bool plane_throttle_hold = false;
+    float plane_throttle_preset = 0.50f;
     bool free_rev_audio = false;
+    ExhaustDynamics exhaust_dynamics = ExhaustDynamics::Off;
+    bool exhaust_on_stock = true;           // false: pops, burble and flames only in cars with an engine upgrade
     bool exhaust_pops = false;
     float exhaust_pop_min = 1.0f, exhaust_pop_max = 2.0f;
     float exhaust_pop_interval_ms = 110.0f;
+    bool exhaust_pop_interval_random = false;
+    float exhaust_pop_interval_min_ms = 60.0f, exhaust_pop_interval_max_ms = 160.0f;
     float exhaust_pop_min_rpm_pct = 0.62f;
     float exhaust_pop_chance = 0.80f;
     bool overrun_burble = false;
@@ -121,6 +135,7 @@ struct Config {
     bool hud_speedometer = true;
     bool hud_passenger_mode = false;
     float hud_widget_scale = 1.0f;
+    std::array<float, kWidgetCount> widget_scale{1, 1, 1, 1, 1, 1, 1, 1, 1};  // each one's own, on top of that
     bool hud_shift_light = false;
     bool hud_pedal_bars = false;
     bool hud_boost_gauge = false;

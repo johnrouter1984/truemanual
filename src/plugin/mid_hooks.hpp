@@ -5,6 +5,7 @@
 //   - Per-wheel angular velocity / drive-impulse intervention (0x51911f8) for Line-Lock & ESC
 //   - Free-rev neutral audio RPM pitch (0x83ea47)
 //   - Turbo spool audio on Launch Control (0xa9f4a5)
+//   - Exhaust pops through the car's own exhaust and surroundings (0x8409e6)
 //   - Dashboard 51-float packet capture (0x3d3d80e) for oil temp & battery voltage
 // Every hook validates its exact byte signature before installing, and none goes in until a setting needs it.
 #pragma once
@@ -40,6 +41,7 @@ enum MidHook : std::uint32_t {
     kHookTurbo = 8,     // the turbo at a launch
     kHookDash = 16,     // oil temperature, battery
     kHookExhaust = 32,  // pops, burble, Jake brake
+    kHookEcho = 64,     // their echo (exhaust_dynamics)
 };
 
 void mid_hooks_init(std::uintptr_t image_base);
@@ -48,8 +50,12 @@ void mid_hooks_want(std::uint32_t hooks);
 void mid_hooks_remove();
 
 // Sets the active player vehicle target for telemetry & audio hooks.
-void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, bool free_rev_active,
+void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, std::uintptr_t audio_owner,
+                          bool free_rev_active,
                           float free_rev_pitch, bool launch_spool_active, std::uint64_t now_ms);
+
+// How closed in the player's car stands, 0 (open air) to 1 (a tunnel), and how strong the echo is.
+void mid_hooks_set_echo(ExhaustDynamics mode, float enclosure);
 
 // Submits a per-wheel brake/line-lock command (pass wheel_mask=0 to cancel).
 void mid_hooks_set_wheel_brake(const WheelBrakeCmd& cmd);

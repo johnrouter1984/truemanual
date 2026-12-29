@@ -105,6 +105,7 @@ std::uint8_t KeyBindings::* key_of(PauseRow row) {
         case PauseRow::KeyBrake: return &KeyBindings::brake;
         case PauseRow::KeyRange: return &KeyBindings::range;
         case PauseRow::KeySplit: return &KeyBindings::split;
+        case PauseRow::KeyPark: return &KeyBindings::park;
         default: return nullptr;
     }
 }
@@ -113,7 +114,7 @@ constexpr PauseRow kPadRows[] = {PauseRow::PadUp, PauseRow::PadDown, PauseRow::P
                                  PauseRow::PadClutch, PauseRow::PadRange, PauseRow::PadSplit};
 constexpr PauseRow kKeyRows[] = {PauseRow::KeyUp, PauseRow::KeyDown, PauseRow::KeyToggle, PauseRow::KeyGauge,
                                  PauseRow::KeyClutch, PauseRow::KeyThrottle, PauseRow::KeyBrake,
-                                 PauseRow::KeyRange, PauseRow::KeySplit};
+                                 PauseRow::KeyRange, PauseRow::KeySplit, PauseRow::KeyPark};
 
 bool is_shift(PauseRow r) {
     return r == PauseRow::PadUp || r == PauseRow::PadDown || r == PauseRow::KeyUp || r == PauseRow::KeyDown;
@@ -171,8 +172,8 @@ bool reset_row(Config& c, std::size_t i, bool try_only) {
     if (const Extra* e = extra_of(i)) {
         changed = !e->equal(c, kFresh);
         e->copy(kFresh, next);
-        if (e->key.empty() && e->kind == Extra::Kind::Number) {  // the place of the widget picked
-            changed = e->slot(c) != 0;
+        if (e->key.empty() && e->kind == Extra::Kind::Number) {  // the place or size of the widget picked
+            changed = std::fabs(e->number(next) - e->off) > 0.001f;
             e->number(next) = e->off;
         }
     } else if (const Slider* s = slider_of(row)) {
@@ -301,6 +302,8 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Truck Range", "TRUCK RANGE", "Switches a heavy truck between low and high range.", "Needs Range and Splitter, under DRIVING.");
         case PauseRow::KeySplit:
             return meta("Truck Splitter", "TRUCK SPLITTER", "Switches a heavy truck's half gear.", "Needs Range and Splitter, under DRIVING.");
+        case PauseRow::KeyPark:
+            return meta("Park", "PARK", "Puts the selector in P, or from P in D.", "Needs P / R / N / D, under DRIVING.");
         case PauseRow::FirstExtra: break;
     }
     return {};
@@ -375,6 +378,7 @@ void PauseMenuState::apply(PauseAction action) {
                 if (e->tab == Extra::Tab::Widgets) {
                     values.widget_x = fresh.widget_x;
                     values.widget_y = fresh.widget_y;
+                    if (!places) values.widget_scale = fresh.widget_scale;
                 }
                 dirty = true;
             } else if (e != nullptr) {
@@ -516,6 +520,7 @@ bool PauseMenuState::in_use(std::size_t i) const {
     const auto row = static_cast<PauseRow>(i);
     if (const Extra* e = extra_of(i)) return e->used == nullptr || e->used(values);
     if (row == PauseRow::KeyRange || row == PauseRow::KeySplit) return values.truck_range_splitter != TruckMode::Off;
+    if (row == PauseRow::KeyPark) return values.real_auto_mode;
     if (row == PauseRow::PadRange || row == PauseRow::PadSplit)
         return values.truck_range_splitter != TruckMode::Off && uses_pad(values.input) && values.use_clutch && values.clutch != 0;
     if ((row == PauseRow::PadClutch || row == PauseRow::KeyClutch) && !values.use_clutch) return false;
@@ -639,12 +644,13 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
         };
         put("_x", c.widget_x[i], old.widget_x[i]);
         put("_y", c.widget_y[i], old.widget_y[i]);
+        if (std::fabs(c.widget_scale[i] - old.widget_scale[i]) > 0.001f) entries.push_back({key + "_scale", fixed(c.widget_scale[i], 2)});
     }
     // Buttons that clash in the file are read as others: once one changes, write them all.
     constexpr std::string_view kPadKeys[] = {"shift_up", "shift_down", "gauge_toggle", "hands_off", "clutch",
                                            "pad_truck_range", "pad_truck_split"};
     constexpr std::string_view kKeyKeys[] = {"key_up", "key_down", "key_toggle", "key_gauge", "key_clutch",
-                                           "key_throttle", "key_brake", "key_truck_range", "key_truck_split"};
+                                           "key_throttle", "key_brake", "key_truck_range", "key_truck_split", "key_park"};
     bool pads = every_bind, keys = every_bind;
     for (const PauseRow r : kPadRows) pads = pads || c.*pad_of(r) != old.*pad_of(r);
     for (const PauseRow r : kKeyRows) keys = keys || c.keys.*key_of(r) != old.keys.*key_of(r);

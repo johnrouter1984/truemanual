@@ -7,7 +7,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
+#include "core/config.hpp"
 #include "core/gear_logic.hpp"
 
 namespace mt {
@@ -43,9 +45,20 @@ inline GearChoice select_prnd(const GearboxView& b, std::int32_t held, std::int3
 // The limits that leave the gearbox its choice among the forward gears.
 inline GearLimits forward_limits(const GearboxView& b) { return {std::max(b.highest, b.first), b.first}; }
 
-// auto_hold_gear: whether to stay in the gear that is in. `revs`: a share of the limiter.
-inline bool holds_gear(const GearboxView& b, float throttle, float speed, float revs) {
-    return throttle < 0.05f && speed > 4.0f && revs > 0.3f && b.engaged == b.wanted && b.engaged > b.first && b.engaged <= b.top();
+// key_park: into P, or out of it into D. Into P only when `slow`.
+inline GearChoice toggle_park(const GearboxView& b, std::int32_t held, bool slow) {
+    if (held == kPark) return {b.first};
+    if (slow) return {kPark};
+    GearChoice c{held};
+    c.refused = 1;
+    return c;
+}
+
+// auto_hold_gear: the limits with the throttle let go. No gear up; with LockGear none down either while
+// the revs (a share of the limiter) are well above idle. nullopt: the gearbox is free.
+inline std::optional<GearLimits> coasting_limits(HoldGear mode, const GearboxView& b, float throttle, float speed, float revs) {
+    if (mode == HoldGear::Off || throttle >= 0.05f || !(speed > 4.0f) || b.engaged < b.first || b.engaged > b.top()) return std::nullopt;
+    return GearLimits{b.engaged, mode == HoldGear::LockGear && revs >= 0.28f ? b.engaged : std::min(b.lowest, b.engaged)};
 }
 
 // auto_fast_shifts: the gear to put in at once, or -1: one step towards the one wanted, and

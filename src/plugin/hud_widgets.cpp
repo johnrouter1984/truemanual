@@ -102,10 +102,11 @@ void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config
     if (std::ranges::none_of(shown, [](bool on) { return on; })) return;
 
     const WidgetLayout at = lay_widgets(d->viewport_width, d->viewport_height, gauge, c, shown);
-    const Pen p{d, widget_px(d->viewport_height, c.hud_widget_scale)};
+    Pen p{d, 1.0f};
     const auto box = [&](Widget w) -> const WidgetBox* {
         const auto i = static_cast<std::size_t>(w);
         if (!shown[i]) return nullptr;
+        p.px = widget_px(d->viewport_height, widget_size(c, i));
         if (w != Widget::GForce) p.panel(at[i]);
         return &at[i];
     };
@@ -193,6 +194,7 @@ void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config
     if (shown[kBadges]) {
         // As wide as its words, away from the gauge.
         WidgetBox b = at[kBadges];
+        p.px = widget_px(d->viewport_height, widget_size(c, kBadges));
         float w = 0.0f, h = 0.0f;
         d->measure_text_px(d->ctx, sv(badge), 12.0f * p.px, VISE_TEXT_WEIGHT_SEMIBOLD, &w, &h);
         const float wide = std::max(b.w, w + 16.0f * p.px);
@@ -202,6 +204,14 @@ void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config
         p.panel(b);
         p.text(badge, b.x + b.w * 0.5f, b.y + b.h * 0.5f, 12.0f, kPink, VISE_TEXT_ALIGN_CENTER);
     }
+}
+
+void draw_plane_hold(const vise_draw_api_v1* d, const GaugeBox& gauge, float share) {
+    if (d->draw_text_px == nullptr || d->measure_text_px == nullptr) return;
+    const Pen p{d, widget_px(d->viewport_height, 1.0f)};
+    const WidgetBox b{gauge.left, gauge.top + 0.5f * gauge.unit, 170.0f * p.px, 34.0f * p.px};
+    p.panel(b);
+    p.pair(b, b.y + b.h * 0.5f, "THROTTLE HOLD", say("%.0f%%", num(share * 100.0f)));
 }
 
 }  // namespace mt::plugin

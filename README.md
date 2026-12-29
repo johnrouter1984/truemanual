@@ -18,7 +18,9 @@ off by default, turn them on in the settings menu or in the .ini:
 - launch control, line lock, traction control and stability control
 - clutch bite point, slower falling revs, soft or hard rev limiter, stronger engine braking
 - low range and split gears for trucks, and jake brake
-- exhaust pops, burble, flames and smoke
+- exhaust pops, burble, flames and smoke, and they can echo in tunnels
+- goes into automatic while you have a gun out, then back to manual
+- soft throttle for keyboard, and throttle hold for planes
 - widgets next to the gauge: shift light, pedals, boost, fuel, next gear revs, engine temps, drift, g-force and drag timers
 
 ## Controls
@@ -32,6 +34,7 @@ off by default, turn them on in the settings menu or in the .ini:
 | show / hide gauge | hold down on the d-pad and press B | 0 |
 | truck low / high range | hold the clutch and press d-pad up | L |
 | truck splitter | hold the clutch and press d-pad right | K |
+| park (P R N D only) | shift down past R | P |
 
 it starts in automatic, so switch to manual first. in reverse RT or W drives and LT or S brakes. to start a stalled car hold the clutch and the gas. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
 
@@ -53,7 +56,7 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 **launch control**
 - while stopped in 1st, hold the brake (or the clutch) and floor it. the revs will hold by themselves
 - let go of the brake or clutch while staying on the gas to launch
-- if you want to do burnouts from a stop turn this off, it uses the same buttons
+- if you want to do burnouts from a stop turn this off, it uses the same buttons. or set Launch With to Handbrake, then you hold your handbrake and the gas to launch and the brake still does burnouts
 
 **line lock**
 - hold the brake and the gas while stopped or going slow. the front wheels lock and the back ones spin
@@ -61,12 +64,23 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 **P R N D**
 - this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
 - you have to be almost stopped to go into R or P
+- the P key goes straight into P, press it again for D
 
 **shift yourself for a moment**
 - also for automatic. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
 
 **clutch bite**
 - let the clutch out and it grips slowly instead of all at once. higher % is a longer slip
+
+**switch with hands-off and R3**
+- hold down on the d-pad and click the right stick to go between manual and automatic
+
+**soft throttle key**
+- W only gives part of the gas so you dont spin as easy. double tap it for full gas. you can change how much it gives
+
+**plane throttle hold**
+- in a plane press both shift buttons together (or =) and the throttle stays where it is. shift up and down changes it by 10%
+- brake or double tap the gas to turn it off
 
 traction control, stability control, engine braking and the rev limiter work by themselves once they are on. same for everything in the EXHAUST and WIDGETS tabs
 

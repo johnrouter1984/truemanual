@@ -56,10 +56,14 @@ TEST_CASE("P R N D: taken over from the gear in; a car without reverse has no R"
 }
 
 TEST_CASE("automatic: a gear held off the throttle, and hurried shifts") {
-    CHECK(holds_gear(box(4), 0.0f, 20.0f, 0.6f));
-    CHECK_FALSE(holds_gear(box(4), 0.5f, 20.0f, 0.6f));
-    CHECK_FALSE(holds_gear(box(4), 0.0f, 20.0f, 0.2f));  // slow enough for a lower one
-    CHECK_FALSE(holds_gear(box(1), 0.0f, 20.0f, 0.6f));
+    CHECK(coasting_limits(HoldGear::LockGear, box(4), 0.0f, 20.0f, 0.6f) == GearLimits{4, 4});
+    CHECK_FALSE(coasting_limits(HoldGear::Off, box(4), 0.0f, 20.0f, 0.6f));
+    CHECK_FALSE(coasting_limits(HoldGear::LockGear, box(4), 0.5f, 20.0f, 0.6f));
+    CHECK_FALSE(coasting_limits(HoldGear::LockGear, box(4), 0.0f, 2.0f, 0.6f));
+    CHECK(coasting_limits(HoldGear::LockGear, box(4), 0.0f, 20.0f, 0.2f)->lowest < 4);  // slow enough for a lower one
+    CHECK(coasting_limits(HoldGear::NoUpshift, box(4), 0.0f, 20.0f, 0.6f)->lowest < 4);
+    CHECK(coasting_limits(HoldGear::NoUpshift, box(4), 0.0f, 20.0f, 0.6f)->highest == 4);
+    CHECK_FALSE(coasting_limits(HoldGear::LockGear, box(0), 0.0f, 20.0f, 0.6f));  // reverse
 
     FastShift f;
     GearboxView b = box(2);
@@ -154,4 +158,13 @@ TEST_CASE("widgets: beside the gauge, on the screen, never over it or each other
             CHECK(own[0].y + own[0].h == doctest::Approx(vh));
         }
     }
+}
+
+TEST_CASE("P R N D: the key for P goes to P and from there to D") {
+    CHECK(toggle_park(box(3), 1, true).gear == kPark);
+    CHECK(toggle_park(box(3), kPark, true).gear == box(3).first);
+    CHECK(toggle_park(box(3), kPark, false).gear == box(3).first);
+    const auto fast = toggle_park(box(3), 1, false);
+    CHECK(fast.gear == 1);
+    CHECK(fast.refused == 1);
 }

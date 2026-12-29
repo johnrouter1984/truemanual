@@ -83,8 +83,10 @@ inline constexpr std::uint64_t kAudioMixMidRva = 0x0500604C;        // vehicle a
 inline constexpr std::uint64_t kWheelReadMidRva = 0x05198ABF;       // per-wheel speed telemetry
 inline constexpr std::uint64_t kWheelBrakeMidRva = 0x051911F8;      // per-wheel brake / line-lock / ESC
 inline constexpr std::uint64_t kDashboardMidRva = 0x03D3D80E;       // 51-float dashboard publish
+inline constexpr std::uint64_t kExhaustReverbMidRva = 0x008409E6;   // where an exhaust event's sound is made
+inline constexpr std::uint64_t kAudioInitAddEnvIdRva = 0x052B3020;  // (sound init, u32 id)
 
-
+inline constexpr std::uint64_t kPedalGasAction = 0xEA0151DC00000000ull;
 inline constexpr std::uint64_t kPedalBrakeAction = 0x0E83633C00000000ull;
 inline constexpr std::uint32_t kExhaustPopHash = 0x5F6B9093u;
 inline constexpr std::uint32_t kExhaustLiftHash = 0xD09AE492u;
@@ -98,6 +100,12 @@ inline constexpr std::uint64_t kIsPedArmed = 0xF5C1568E3496F097ull;             
 inline constexpr std::uint64_t kGetVehicleClass = 0xB9A1D69F41F0839Eull;              // (vehicle) -> i32
 inline constexpr std::uint64_t kGetVehiclePetrolCapAndLevel = 0x9D3825FF88C2ACF0ull;  // (vehicle, f32*, f32*)
 inline constexpr std::uint64_t kGetOffsetFromEntityGivenWorld = 0xD3651963B68394E5ull;
+inline constexpr std::uint64_t kGetOffsetFromEntityInWorld = 0x4F1ED7B7E7660CD7ull;       // (entity, vector) -> vector
+inline constexpr std::uint64_t kStartSyncLosProbe = 0x5CE1AA79C886F927ull;                // (from, to, flags, not, options) -> i32
+inline constexpr std::uint64_t kGetShapeTestResult = 0xAEF704E212175383ull;               // (i32, hit*, end*, normal*, entity*, 0) -> 2 = done
+inline constexpr std::uint64_t kSetVehicleControlInputFloat = 0x67ECBD982B3D09A5ull;      // (vehicle, u64 action, f32, 0)
+inline constexpr std::uint64_t kGetCurrentModItemInSlotOnVehicle = 0x5F92584040AFFA8Bull;  // (vehicle, u32 slot) -> u32, 0 = stock
+inline constexpr std::uint32_t kEngineSlot = 0x1324C9DAu, kInductionSlot = 0xDA2AA669u;
 inline constexpr std::uint64_t kHasNamedPtfxAssetLoaded = 0x6EC70A299A448D0Dull;
 inline constexpr std::uint64_t kRequestNamedPtfxAsset = 0x43F2B1700D4DCAC4ull;
 inline constexpr std::uint64_t kUseParticleFxAsset = 0x3DCB22ED5EF24F80ull;

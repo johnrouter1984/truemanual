@@ -129,6 +129,10 @@ EcsVehicleInfo ecs_inspect_vehicle(std::uint64_t veh_lo, std::uint64_t veh_hi) {
     if (ptr_ok(trans)) out.gearbox = trans + 0x10;
     if (ptr_ok(eng)) out.engine = read_mem<std::uintptr_t>(eng, 0xf0);
     if (ptr_ok(ctrl)) out.control = ctrl;
+    if (matches(g_base + game::ecs::kAudioCompRva, "\xe9\x4b\x6d\xd6\xff", 5)) {
+        const std::uintptr_t owner = call_comp(game::ecs::kAudioCompRva, ecs);
+        if (ptr_ok(owner)) out.audio_owner = owner;
+    }
     out.valid = ptr_ok(out.gearbox) && ptr_ok(out.engine) && ptr_ok(out.control);
     return out;
 }
@@ -138,6 +142,13 @@ void ecs_write_pedal(std::uintptr_t control, std::uint64_t action, float value, 
     float pair[2] = {std::clamp(value, 0.0f, 1.0f), 0.0f};
     using WriteFn = std::int64_t(*)(std::uintptr_t, std::uint64_t, const float*, int, int);
     reinterpret_cast<WriteFn>(g_base + game::ecs::kPedalWriteRva)(control, action, pair, 1, duration_ms);
+}
+
+bool ecs_set_engine_rpm(const EcsVehicleInfo& info, float rpm) {
+    if (!g_layout_ok || !info.valid || info.is_electric || !ptr_ok(info.engine)) return false;
+    if (!std::isfinite(rpm) || rpm < 0.0f || rpm > 25000.0f) return false;
+    *reinterpret_cast<float*>(info.engine + 0x34) = rpm / 9.5492966f;
+    return true;
 }
 
 DirectEngineProbe ecs_probe_engine(const EcsVehicleInfo& info) {
@@ -188,7 +199,7 @@ TurboProbe ecs_probe_turbo(const EcsVehicleInfo& info) {
     // Verify genuine turbo voice vtable (1.0.2.1); rejects placeholder induction slots on NA cars.
     if (read_mem<std::uintptr_t>(mod, 0x00) != g_base + 0x662ef90) return out;
     const float sig = read_mem<float>(mod, 0x68);
-    if (std::isfinite(sig) && sig >= 0.0f && sig <= 4.0f) {
+    if (std::isfinite(sig) && sig >= -1.0f && sig <= 4.0f) {
         out.fitted = true;
         out.signal = std::clamp(sig, 0.0f, 1.2f);
     }

@@ -3,59 +3,89 @@
 
 namespace mt {
 
+namespace {
+
+struct LaunchProfile {
+    std::uint64_t ramp_ms;
+    float throttle_floor;
+    // How long the revs are kept up after the start, and until what speed (m/s).
+    float hold_ms, fade_ms, speed_ms, peak;
+};
+LaunchProfile launch_profile(LaunchMode mode) {
+    if (mode == LaunchMode::Sport) return {500, 0.88f, 280.0f, 380.0f, 13.0f, 0.94f};
+    if (mode == LaunchMode::Aggressive) return {200, 1.00f, 440.0f, 460.0f, 16.0f, 1.00f};
+    return {900, 0.70f, 150.0f, 300.0f, 10.0f, 0.85f};
+}
+
+// The revs while held: up to the target, then a bounce just below it.
+float staged_rpm(float seed, float idle, float target, float top, std::uint64_t elapsed) {
+    const float first = std::clamp(seed, idle, target);
+    const auto rise = static_cast<std::uint64_t>(std::ceil((target - first) / 8.0f));
+    if (elapsed < rise) return first + 8.0f * static_cast<float>(elapsed);
+    const float at = static_cast<float>((elapsed - rise) % 65) / 65.0f;
+    const float wave = at < 0.30f ? at / 0.30f : (1.0f - at) / 0.70f;
+    return target - std::min(top * 0.03f, target - idle) * wave;
+}
+
+// The least revs after the start, 0 = over.
+float release_floor(const LaunchProfile& p, float target, float idle, float top, float speed, std::uint64_t elapsed) {
+    const float t = std::max((static_cast<float>(elapsed) - p.hold_ms) / p.fade_ms, (speed - 0.65f * p.speed_ms) / (0.35f * p.speed_ms));
+    if (t >= 1.0f) return 0.0f;
+    const float u = std::max(0.0f, t), peak = std::min(target * p.peak, top * 0.96f);
+    return std::max(idle, peak - (peak - idle) * u * u * (3.0f - 2.0f * u));
+}
+
+}  // namespace
+
 LaunchOutput LaunchController::step(LaunchMode mode, float rpm_pct, bool turbo_spool, bool in_first_or_auto,
                                     bool parked, bool neutral, float road_speed_ms, float raw_rt, float raw_lt,
-                                    bool clutch_held, float rpm, float top_rpm, std::uint64_t now_ms) {
+                                    bool clutch_held, float rpm, float top_rpm, std::uint64_t now_ms,
+                                    LaunchTrigger trigger, bool handbrake_held) {
     LaunchOutput out{};
     if (mode == LaunchMode::Off || parked || neutral || !in_first_or_auto || top_rpm <= 100.0f) {
-        staged = false;
+        reset();
         return out;
     }
 
-    const float pct = std::clamp(rpm_pct, 0.30f, 0.90f);
-    const float target = top_rpm * pct;
-    const bool stopped = road_speed_ms <= 1.2f;
-    const bool holding_stage = stopped && raw_rt >= 0.60f && (raw_lt >= 0.50f || clutch_held);
-
-    if (holding_stage) {
+    const float idle = std::min(850.0f, top_rpm * 0.15f);
+    const float target = std::clamp(top_rpm * std::clamp(rpm_pct, 0.30f, 0.90f), idle, top_rpm);
+    const bool held = clutch_held || (trigger == LaunchTrigger::HandbrakeGas ? handbrake_held : raw_lt >= 0.40f);
+    if (held && raw_rt >= 0.45f && road_speed_ms <= (staged ? 3.5f : 2.5f)) {
         if (!staged) {
+            reset();
             staged = true;
             launch_started_ms = now_ms;
+            seed_rpm = std::isfinite(rpm) ? rpm : idle;
         }
         out.staged = true;
         out.target_rpm = target;
+        out.engine_rpm = staged_rpm(seed_rpm, idle, target, top_rpm, now_ms >= launch_started_ms ? now_ms - launch_started_ms : 0);
         out.ready = rpm >= target * 0.88f;
         out.spool_audio = turbo_spool && out.ready;
-        // Oscillate throttle around target staging RPM (2-step style)
-        if (rpm > target * 1.03f) {
-            out.throttle_cap = 0.05f;
-        } else if (rpm > target * 0.97f) {
-            out.throttle_cap = 0.35f;
-        } else {
-            out.throttle_cap = 0.85f;
-        }
+        out.throttle_cap = rpm >= target * 1.01f ? 0.0f : rpm >= target * 0.96f ? 0.15f : rpm >= target * 0.88f ? 0.45f : 1.0f;
         return out;
     }
 
-    if (staged && raw_rt >= 0.35f) {
-        // Released brake/clutch while on gas -> enter controlled launch ramp
+    const LaunchProfile p = launch_profile(mode);
+    if (staged) {
         staged = false;
-        std::uint64_t ramp_ms = 1100;
-        if (mode == LaunchMode::Sport)
-            ramp_ms = 750;
-        else if (mode == LaunchMode::Aggressive)
-            ramp_ms = 400;
-        ramp_until_ms = now_ms + ramp_ms;
-    } else if (staged) {
-        staged = false;
+        if (raw_rt >= 0.35f) {
+            releasing = true;
+            released_ms = now_ms;
+            release_rpm = target;
+            ramp_until_ms = now_ms + p.ramp_ms;
+        }
     }
-
+    if (releasing) {
+        const float floor = raw_rt < 0.35f || raw_lt >= 0.15f || now_ms < released_ms
+                                ? 0.0f
+                                : release_floor(p, release_rpm, idle, top_rpm, road_speed_ms, now_ms - released_ms);
+        releasing = floor > 0.0f;
+        if (releasing && rpm < floor && !clutch_held) out.engine_rpm = floor;
+    }
     if (now_ms < ramp_until_ms && raw_rt >= 0.25f) {
-        const auto rem = static_cast<float>(ramp_until_ms - now_ms);
-        const float total = mode == LaunchMode::Classic ? 1100.0f : (mode == LaunchMode::Sport ? 750.0f : 400.0f);
-        const float progress = 1.0f - std::clamp(rem / total, 0.0f, 1.0f);
-        const float floor_cap = mode == LaunchMode::Classic ? 0.55f : (mode == LaunchMode::Sport ? 0.72f : 0.88f);
-        out.throttle_cap = floor_cap + (1.0f - floor_cap) * progress;
+        const float left = std::clamp(static_cast<float>(ramp_until_ms - now_ms) / static_cast<float>(p.ramp_ms), 0.0f, 1.0f);
+        out.throttle_cap = 1.0f - (1.0f - p.throttle_floor) * left;
     }
     return out;
 }
@@ -75,7 +105,8 @@ BurnoutOutput evaluate_burnout(BurnoutMode mode, bool parked, bool neutral, bool
     return out;
 }
 
-RevLimiterOutput RevLimiter::step(RevLimiterMode mode, float rpm, float top_rpm, float raw_rt, std::uint64_t now_ms) {
+RevLimiterOutput RevLimiter::step(RevLimiterMode mode, float rpm, float top_rpm, float raw_rt, std::uint64_t now_ms,
+                                  bool direct) {
     RevLimiterOutput out{};
     if (mode == RevLimiterMode::Stock || top_rpm <= 100.0f || raw_rt < 0.15f) {
         cut_phase = false;
@@ -90,6 +121,20 @@ RevLimiterOutput RevLimiter::step(RevLimiterMode mode, float rpm, float top_rpm,
             const float over = std::clamp((share - 0.91f) / 0.03f, 0.0f, 1.0f);
             out.throttle_mult = 1.0f - 0.92f * over;
         }
+        if (direct && rpm > top_rpm) out.engine_rpm = top_rpm;
+        return out;
+    }
+    // The engine itself bounces between 100% and 93%, with the throttle left alone.
+    if (direct) {
+        if (share < 0.92f) cut_phase = false;
+        if (share < 0.99f && !(cut_phase && now_ms < next_bounce_ms)) return out;
+        if (now_ms >= next_bounce_ms) {
+            cut_phase = !cut_phase;
+            next_bounce_ms = now_ms + (cut_phase ? 55u : 45u);
+            if (!cut_phase) out.pop_trigger = true;
+        }
+        out.cutting = true;
+        out.engine_rpm = cut_phase ? top_rpm * 0.93f : top_rpm;
         return out;
     }
     // Hard cut: crisp rhythmic fuel/ignition bounce at >= 95.5% redline (75 ms cut / 65 ms power).

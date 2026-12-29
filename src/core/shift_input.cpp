@@ -95,6 +95,16 @@ ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const S
     }
     gauge_was_down_ = gauge_down;
     if (gauge_ours_) out.buttons &= ~keys_.gauge;
+
+    const bool mode_down = keys_.mode != 0 && (buttons & keys_.mode) != 0;
+    if (mode_ours_) {
+        mode_ours_ = mode_down;
+    } else if (mode_down && !mode_was_down_ && hands_off && ctx.driving && ctx.in_car && !ctx.menu) {
+        mode_ours_ = true;
+        out.toggled = true;
+    }
+    mode_was_down_ = mode_down;
+    if (mode_ours_) out.buttons &= ~keys_.mode;
     return out;
 }
 

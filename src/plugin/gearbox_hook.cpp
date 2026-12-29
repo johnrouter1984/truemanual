@@ -391,6 +391,7 @@ PowerOut power(std::uintptr_t key, const EngineReading& e, const PowerIn& in, st
     PowerOut out{in.gas, 1.0f};
     if (s.engine_off.load(kRelaxed) || g_extras_busy.test_and_set(std::memory_order_acquire)) {
         s.launch_staged.store(false, kRelaxed);
+        s.power_ms.store(0, kRelaxed);
         return out;
     }
     Extras& x = g_extras;
@@ -407,10 +408,12 @@ PowerOut power(std::uintptr_t key, const EngineReading& e, const PowerIn& in, st
     const bool hand = s.by_hand(), clutch = s.clutch.load(kRelaxed);
 
     const LaunchOutput l = x.launch.step(c.launch_control, c.launch_rpm_pct, c.launch_turbo_spool, in.first, in.parked, in.neutral,
-                                         road, rt, lt, clutch, rpm, top, now);
+                                         road, rt, lt, clutch, rpm, top, now, c.launch_trigger, s.handbrake());
     s.launch_staged.store(l.staged, kRelaxed);
     s.launch_ready.store(l.staged && l.ready, kRelaxed);
-    out.gas = std::min(out.gas, l.throttle_cap);
+    float cap = 1.0f, set = l.engine_rpm;
+    // The throttle key's part of the throttle; a burnout or a launch needs all of it.
+    if (const float key = s.key_cap.load(); key > 0.0f && !l.staged && lt <= kBrakePressed && s.lever()) cap = std::min(cap, key);
 
     const bool bites = hand && clutch_in_use(c) && c.clutch_bite > 0.0f;
     x.bite.step(clutch || l.staged, in.neutral, bites ? c.clutch_bite : 0.1f, c.rev_retention, rt, rpm, top, dt);
@@ -421,11 +424,16 @@ PowerOut power(std::uintptr_t key, const EngineReading& e, const PowerIn& in, st
         out.gas = std::max(out.gas, x.bite.rev_retention_throttle_floor(c.rev_retention, clutch, lt > kBrakePressed, road, rpm, top, now));
 
     if (in.limiter && !l.staged) {
-        const RevLimiterOutput r = x.limiter.step(c.rev_limiter, rpm, top, rt, now);
-        out.gas *= r.throttle_mult;
+        const RevLimiterOutput r = x.limiter.step(c.rev_limiter, rpm, top, rt, now, recent(s.engine_direct_ms.load(kRelaxed), now, 300));
+        cap = std::min(cap, r.throttle_mult);
+        if (r.engine_rpm > 0.0f) set = r.engine_rpm;
         if (r.pop_trigger) s.limiter_pops.fetch_add(1, kRelaxed);
     }
-    if (recent(s.assist_ms.load(kRelaxed), now, 300)) out.gas = std::min(out.gas, s.gas_cap.load());
+    if (recent(s.assist_ms.load(kRelaxed), now, 300)) cap = std::min(cap, s.gas_cap.load());
+    out.gas = std::min({out.gas, cap, l.throttle_cap});
+    s.pedal_cap.store(cap);
+    s.engine_set.store(set);
+    s.power_ms.store(now, kRelaxed);
 
     if (in.shifting && x.shift_from == 0) x.shift_from = now;
     if (!in.shifting && x.shift_from != 0) {
@@ -438,7 +446,7 @@ PowerOut power(std::uintptr_t key, const EngineReading& e, const PowerIn& in, st
 
 // Whether a setting has something to do in the game's own automatic.
 bool automatic_extras(const Config& c) {
-    return c.auto_fast_shifts || c.auto_temp_manual || c.auto_hold_gear || c.rev_limiter != RevLimiterMode::Stock ||
+    return c.auto_fast_shifts || c.auto_temp_manual || c.auto_hold_gear != HoldGear::Off || c.rev_limiter != RevLimiterMode::Stock ||
            c.launch_control != LaunchMode::Off || c.tcs_mode != AssistLevel::Off || c.esc_mode != AssistLevel::Off ||
            c.power_slide_protection || c.free_rev_audio || c.hud_shift_preview;
 }
@@ -460,7 +468,8 @@ void automatic(void* gearbox, std::uintptr_t key, GearboxView b, std::span<const
             held = b.first;
             if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in)) held = left_in.value_or(b.first);
         }
-        const GearChoice g = select_prnd(b, held, pending, road < game::kReverseMaxSpeed);
+        GearChoice g = select_prnd(b, held, pending, road < game::kReverseMaxSpeed);
+        if (s.park_presses.exchange(0, kRelaxed) % 2 != 0) g = toggle_park(b, g.gear, road < game::kReverseMaxSpeed);
         if (g.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(g.refused), kRelaxed);
         s.held.store(g.gear, kRelaxed);
         remember_gear(gearbox, key, g.gear);
@@ -495,8 +504,16 @@ void automatic(void* gearbox, std::uintptr_t key, GearboxView b, std::span<const
         if (brief > 0) {
             limits = limits_for(b, b.first + brief - 1);
             fixed = true;
-        } else if (c.auto_hold_gear && holds_gear(b, rt, road, e.top > 0.0f ? e.speed / e.top : 0.0f)) {
-            limits = {b.engaged, b.engaged};
+        } else if (const auto held = coasting_limits(c.auto_hold_gear, b, rt, road, e.top > 0.0f ? e.speed / e.top : 0.0f)) {
+            limits.highest = std::min(limits.highest, held->highest);
+            if (held->lowest == b.engaged) limits.lowest = b.engaged;
+            // The shift it was about to make, too, so fast shifts don't hurry it in.
+            if (const std::int32_t to = std::clamp(b.wanted, held->lowest, held->highest); to != b.wanted) {
+                set_field<std::int32_t>(gearbox, gb::kWanted, to);
+                if (const auto d = field<std::int32_t>(gearbox, gb::kDriveState); to == b.engaged && (d == kNoDrive || d == kDriveFading))
+                    full_drive(gearbox);
+                b = view_of(gearbox);
+            }
         }
         if (const std::int32_t next = c.auto_fast_shifts && road > 2.0f ? g_extras.fast.next(b, now) : -1; next >= 0) {
             set_field<std::int32_t>(gearbox, gb::kEngaged, next);

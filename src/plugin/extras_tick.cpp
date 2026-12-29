@@ -31,8 +31,11 @@ struct Car {
     std::uint64_t lo = 0, hi = 0;
     bool turbo = false, truck = false, scooter = false;
     EcsVehicleInfo ecs;
-    std::uint64_t ecs_ms = 0, fuel_ms = 0, sensors_ms = 0, armed_ms = 0;
-    bool turbo_heard = false, jake_pulse = false;
+    bool ecs_now = false;  // `ecs` is from the last look, not an older one
+    std::uint64_t ecs_ms = 0, fuel_ms = 0, fuel_read_ms = 0, sensors_ms = 0, armed_ms = 0, mods_ms = 0, echo_ms = 0;
+    bool turbo_heard = false, jake_pulse = false, armed = false;
+    bool engine_mod = false, turbo_mod = false;
+    float closed_in = 0.0f;
     std::uint32_t limiter_pops = 0;
     KinematicsTracker motion;
     BoostTracker boost;
@@ -40,6 +43,7 @@ struct Car {
     ExhaustController exhaust;
 } g_car;
 bool g_idle = true;
+WeaponSwitch g_weapon;  // stays over a change of cars
 
 bool ask(std::uint64_t hash, vise_native_ctx_v1& c, std::uint32_t returns) {
     return call_native(g_host, hash, c) && c.return_count >= returns;
@@ -97,8 +101,83 @@ void read_fuel(const ExtrasCar& car, Telemetry& t) {
     c.args[3] = reinterpret_cast<std::uint64_t>(level);
     const bool ok = ask(native::kGetVehiclePetrolCapAndLevel, c, 0) && std::isfinite(tank[0]) && std::isfinite(level[0]) &&
                     tank[0] > 0.0f && level[0] >= 0.0f;
-    if (ok) t.fuel.store(std::min(1.0f, level[0] / tank[0]) * 100.0f);
-    t.fuel_known.store(ok, kRelaxed);
+    // One that fails now and then keeps the last, so the widget doesn't flicker.
+    const std::uint64_t now = now_ms();
+    if (ok) {
+        g_car.fuel_read_ms = now;
+        t.fuel.store(std::min(1.0f, level[0] / tank[0]) * 100.0f);
+    }
+    t.fuel_known.store(recent(g_car.fuel_read_ms, now, 3000), kRelaxed);
+}
+
+bool upgraded(const ExtrasCar& car, std::uint32_t slot, bool before) {
+    auto c = about(car.lo, car.hi, 3);
+    c.args[2] = slot;
+    if (!ask(native::kGetCurrentModItemInSlotOnVehicle, c, 1)) return before;
+    const auto item = static_cast<std::uint32_t>(c.returns[0]);
+    return item != 0 && item != 0xFFFFFFFFu;
+}
+
+struct At {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+std::uint64_t two(float a, float b) {
+    return std::bit_cast<std::uint32_t>(a) | static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(b)) << 32;
+}
+
+bool beside(const ExtrasCar& car, const At& offset, At& out) {
+    auto c = about(car.lo, car.hi, 4);
+    c.args[2] = two(offset.x, offset.y);
+    c.args[3] = std::bit_cast<std::uint32_t>(offset.z);
+    if (!ask(native::kGetOffsetFromEntityInWorld, c, 2)) return false;
+    const auto f = [](std::uint64_t bits) { return std::bit_cast<float>(static_cast<std::uint32_t>(bits)); };
+    out = {f(c.returns[0]), f(c.returns[0] >> 32), f(c.returns[1])};
+    return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
+}
+
+// How far the map is from `from` toward `to`; NaN when there is nothing.
+float wall(const ExtrasCar& car, const At& from, const At& to) {
+    vise_native_ctx_v1 c{};
+    c.arg_count = 8;
+    c.args[0] = two(from.x, from.y);
+    c.args[1] = std::bit_cast<std::uint32_t>(from.z);
+    c.args[2] = two(to.x, to.y);
+    c.args[3] = std::bit_cast<std::uint32_t>(to.z);
+    c.args[4] = 1;  // the map alone
+    c.args[5] = car.lo;
+    c.args[6] = car.hi;
+    c.args[7] = 4;  // not glass
+    if (!ask(native::kStartSyncLosProbe, c, 1) || static_cast<std::uint32_t>(c.returns[0]) == 0) return kNan;
+    std::int32_t hit = 0;
+    alignas(16) float end[4]{}, normal[4]{};
+    std::uint64_t what[2]{};
+    vise_native_ctx_v1 r{};
+    r.arg_count = 6;
+    r.args[0] = static_cast<std::uint32_t>(c.returns[0]);
+    r.args[1] = reinterpret_cast<std::uint64_t>(&hit);
+    r.args[2] = reinterpret_cast<std::uint64_t>(end);
+    r.args[3] = reinterpret_cast<std::uint64_t>(normal);
+    r.args[4] = reinterpret_cast<std::uint64_t>(what);
+    if (!ask(native::kGetShapeTestResult, r, 1) || static_cast<std::uint32_t>(r.returns[0]) != 2 || hit == 0) return kNan;
+    return std::hypot(end[0] - from.x, end[1] - from.y, end[2] - from.z);
+}
+
+// How closed in the car stands: a roof counts most, then a wall on either side.
+float closed_in(const ExtrasCar& car) {
+    float out = 0.0f;
+    if (auto c = about(car.lo, car.hi); ask(native::kGetInteriorFromEntity, c, 1)) {
+        const auto interior = static_cast<std::int32_t>(static_cast<std::uint32_t>(c.returns[0]));
+        if (interior != 0 && interior != -1) out = 0.90f;
+    }
+    At from, up, left, right;
+    if (!beside(car, {0, 0, 1.2f}, from) || !beside(car, {0, 0, 19.2f}, up) || !beside(car, {-10.0f, 0, 1.2f}, left) ||
+        !beside(car, {10.0f, 0, 1.2f}, right))
+        return out;
+    float score = 0.0f;
+    if (const float d = wall(car, from, up); std::isfinite(d)) score += 0.55f + 0.15f * (1.0f - std::min(d / 18.0f, 1.0f));
+    for (const At& side : {left, right})
+        if (const float d = wall(car, from, side); std::isfinite(d)) score += 0.20f * (1.0f - 0.5f * std::min(d / 10.0f, 1.0f));
+    return std::max(out, std::min(score, 1.0f));
 }
 
 // Which of the hooks in the middle of the game's functions the settings need.
@@ -110,6 +189,7 @@ std::uint32_t hooks_for(const Config& c) {
     if (c.launch_control != LaunchMode::Off && c.launch_turbo_spool) h |= kHookTurbo;
     if (c.hud_engine_sensors) h |= kHookDash;
     if (c.exhaust_pops || c.overrun_burble || c.jake_brake || c.exhaust_flames != ExhaustFlameMode::Off) h |= kHookExhaust;
+    if (c.exhaust_dynamics != ExhaustDynamics::Off) h |= kHookEcho;
     return h;
 }
 
@@ -132,7 +212,7 @@ void read_sensors(const Config& c, Telemetry& t, float dt) {
     if (!c.hud_boost_gauge || g_car.ecs.is_electric) return t.turbo.store(false, kRelaxed);
     const TurboProbe turbo = ecs_probe_turbo(g_car.ecs);
     if (turbo.fitted && turbo.signal > 0.02f) g_car.turbo_heard = true;
-    const bool fitted = turbo.fitted && (g_car.turbo || g_car.turbo_heard);
+    const bool fitted = g_car.turbo || g_car.turbo_mod || g_car.turbo_heard;
     t.turbo.store(fitted, kRelaxed);
     g_car.boost.update(fitted, turbo.signal, t.load.load(), dt);
     t.boost.store(g_car.boost.psi);
@@ -158,14 +238,16 @@ void extras_drive(const ExtrasCar& car, float dt) {
 
     s.heavy_truck.store(g_car.truck, kRelaxed);
     s.scooter.store(c.skip_scooters && g_car.scooter, kRelaxed);
-    if (!c.auto_clutch_when_armed) {
-        s.armed.store(false, kRelaxed);
+    if (!c.auto_clutch_when_armed && !c.auto_switch_weapon_manual) {
+        g_car.armed = false;
     } else if (now - g_car.armed_ms >= 100) {
         g_car.armed_ms = now;
         auto a = about(car.ped_lo, car.ped_hi, 3);
         a.args[2] = 6;  // firearms and thrown weapons
-        s.armed.store(ask(native::kIsPedArmed, a, 1) && static_cast<std::uint32_t>(a.returns[0]) != 0, kRelaxed);
+        g_car.armed = ask(native::kIsPedArmed, a, 1) && static_cast<std::uint32_t>(a.returns[0]) != 0;
     }
+    s.armed.store(c.auto_clutch_when_armed && g_car.armed, kRelaxed);
+    if (s.input_ready.load(kRelaxed) && g_weapon.step(c.auto_switch_weapon_manual, g_car.armed, s.manual.load(kRelaxed), now)) s.toggle();
 
     const float road = s.road_speed.load(), rt = s.throttle(), lt = std::max(s.pad_lt.load(), s.key_brake.load());
     const bool driving = s.driving(now), engine = !s.engine_off.load(kRelaxed);
@@ -199,21 +281,44 @@ void extras_drive(const ExtrasCar& car, float dt) {
 
     const std::uint32_t hooks = hooks_for(c);
     mid_hooks_want(hooks);
-    const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off;
+    const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off ||
+                           c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle;
     if (needs_ecs && now - g_car.ecs_ms >= 1000) {
         g_car.ecs_ms = now;
-        g_car.ecs = ecs_inspect_vehicle(car.lo, car.hi);
+        const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
+        // One that fails keeps the last to go by; nothing is written to that one.
+        g_car.ecs_now = looked.valid;
+        if (looked.valid || !g_car.ecs.valid) g_car.ecs = looked;
         // The one the gearbox update runs for is certain.
         if (const std::uint64_t own = s.player.load(kRelaxed); own != 0 && driving) g_car.ecs.gearbox = own;
     }
     const EcsVehicleInfo ecs = needs_ecs ? g_car.ecs : EcsVehicleInfo{};
+    if ((c.hud_boost_gauge || !c.exhaust_on_stock) && (g_car.mods_ms == 0 || now - g_car.mods_ms >= 2000)) {
+        g_car.mods_ms = now;
+        g_car.engine_mod = upgraded(car, native::kEngineSlot, g_car.engine_mod);
+        g_car.turbo_mod = upgraded(car, native::kInductionSlot, g_car.turbo_mod);
+    }
     if (ecs.valid) read_sensors(c, t, dt);
     else t.sensors.store(false, kRelaxed), t.turbo.store(false, kRelaxed);
 
     const bool combustion = ecs.valid && !ecs.is_electric && engine && driving;
-    mid_hooks_set_target(ecs.valid ? ecs.ecs_id : 0, ecs.valid ? ecs.gearbox : 0, ecs.valid ? ecs.engine : 0,
+    mid_hooks_set_target(ecs.valid ? ecs.ecs_id : 0, ecs.valid ? ecs.gearbox : 0, ecs.valid ? ecs.engine : 0, ecs.valid ? ecs.audio_owner : 0,
                          c.free_rev_audio && combustion && (neutral || clutch || staged), s.free_rev.load(),
                          c.launch_turbo_spool && combustion && staged && s.launch_ready.load(kRelaxed), now);
+
+    if (c.exhaust_dynamics != ExhaustDynamics::Off && combustion && now - g_car.echo_ms >= 100) {
+        g_car.echo_ms = now;
+        g_car.closed_in = closed_in(car);
+    }
+    mid_hooks_set_echo(c.exhaust_dynamics, g_car.closed_in);
+
+    // What launch control, the limiter and the throttle key's part come to (gearbox_hook), on the engine and the pedal themselves.
+    const bool writes = combustion && g_car.ecs_now;
+    s.engine_direct_ms.store(writes ? now : 0, kRelaxed);
+    if (writes && recent(s.power_ms.load(kRelaxed), now, 100)) {
+        if (const float rpm = s.engine_set.load(); rpm > 0.0f) ecs_set_engine_rpm(ecs, rpm);
+        if (const float cap = s.pedal_cap.load(); cap < 0.99f && rt > cap && !reverse) ecs_write_pedal(ecs.control, game::ecs::kPedalGasAction, cap, 45);
+    }
 
     // The assists. Launch control comes before a burnout.
     const BurnoutOutput burnout =
@@ -259,14 +364,15 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const bool limiter_pop = pops != g_car.limiter_pops;
     g_car.limiter_pops = pops;
     // With no clue whether it is electric, it has no exhaust.
-    if (!exhaust || !combustion) return g_car.exhaust.reset();
+    if (!exhaust || !combustion || (!c.exhaust_on_stock && !g_car.engine_mod)) return g_car.exhaust.reset();
     if (c.exhaust_flames != ExhaustFlameMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off) exhaust_fx_preload(g_host);
     const auto whole = [](float v) { return static_cast<std::uint32_t>(std::max(0.0f, v) + 0.5f); };
     const ExhaustOutput ex = g_car.exhaust.step(
         c.exhaust_pops, c.overrun_burble, c.burble_intensity, whole(c.burble_duration_ms), c.burble_min_rpm_pct, c.burble_min_speed_mph, c.exhaust_flames,
         whole(c.exhaust_flame_interval_ms), c.exhaust_smoke, false, engine, limiter_pop, std::max(0, s.gear.load(kRelaxed)), rt, s.rpm.load(),
         s.top_rpm.load(), road, clutch || neutral, now, c.exhaust_pop_min_rpm_pct, c.exhaust_pop_chance, whole(c.exhaust_pop_min),
-        whole(c.exhaust_pop_max), whole(c.exhaust_pop_interval_ms), whole(c.burble_max_pops));
+        whole(c.exhaust_pop_max), whole(c.exhaust_pop_interval_random ? c.exhaust_pop_interval_min_ms : c.exhaust_pop_interval_ms),
+        whole(c.burble_max_pops), c.exhaust_pop_interval_random ? whole(c.exhaust_pop_interval_max_ms) : 0u);
     if (ex.trigger_pop) ecs_trigger_exhaust_pop(ecs.ecs_id, false, std::max(0.65f, c.burble_intensity));
     else if (ex.trigger_flame) ecs_trigger_exhaust_pop(ecs.ecs_id, false, c.exhaust_flames == ExhaustFlameMode::Quickshift ? 0.55f : 0.95f);
     else if (ex.trigger_lift) ecs_trigger_exhaust_pop(ecs.ecs_id, true, c.burble_intensity);
@@ -282,7 +388,10 @@ void extras_idle() {
                        &s.telemetry.jake, &s.telemetry.turbo, &s.telemetry.fuel_known, &s.telemetry.sensors})
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);
-    mid_hooks_set_target(0, 0, 0, false, 0.0f, false, now_ms());
+    s.engine_direct_ms.store(0, kRelaxed);
+    if (g_weapon.step(false, false, s.manual.load(kRelaxed), now_ms())) s.toggle();
+    mid_hooks_set_echo(ExhaustDynamics::Off, 0.0f);
+    mid_hooks_set_target(0, 0, 0, 0, false, 0.0f, false, now_ms());
     mid_hooks_set_wheel_brake({});
     exhaust_fx_invalidate_cache();
 }

@@ -1,6 +1,8 @@
 #include "core/keyboard.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace mt {
 namespace {
@@ -20,7 +22,7 @@ struct Named {
     std::uint8_t vk;
 };
 
-constexpr std::array<Named, 34> kNamed{{
+constexpr std::array<Named, 37> kNamed{{
     {"SPACE", 0x20},   {"TAB", 0x09},      {"CAPS", 0x14},      {"LSHIFT", 0xA0},    {"RSHIFT", 0xA1},
     {"LCTRL", 0xA2},   {"RCTRL", 0xA3},    {"LALT", 0xA4},      {"RALT", 0xA5},      {"INSERT", 0x2D},
     {"DELETE", 0x2E},  {"HOME", 0x24},     {"END", 0x23},       {"PAGEUP", 0x21},    {"PAGEDOWN", 0x22},
@@ -28,19 +30,30 @@ constexpr std::array<Named, 34> kNamed{{
     {"NUM1", 0x61},    {"NUM2", 0x62},     {"NUM3", 0x63},      {"NUM4", 0x64},      {"NUM5", 0x65},
     {"NUM6", 0x66},    {"NUM7", 0x67},     {"NUM8", 0x68},      {"NUM9", 0x69},      {"NUM*", 0x6A},
     {"NUM+", 0x6B},    {"NUM-", 0x6D},     {"NUM.", 0x6E},      {"NUM/", 0x6F},
+    {"MOUSE3", 0x04},  {"MOUSE4", 0x05},   {"MOUSE5", 0x06},
 }};
+
+// Other spellings, as NativeTransmission by 0xAuro takes them. Never written.
+constexpr Named kAliases[] = {
+    {"MB3", 0x04},      {"M3", 0x04},       {"MBUTTON", 0x04},     {"MIDDLEMOUSE", 0x04}, {"MB4", 0x05},
+    {"M4", 0x05},       {"XBUTTON1", 0x05}, {"X1", 0x05},          {"MB5", 0x06},         {"M5", 0x06},
+    {"XBUTTON2", 0x06}, {"X2", 0x06},       {"PGUP", 0x21},        {"PGDN", 0x22},        {"INS", 0x2D},
+    {"DEL", 0x2E},      {"UP", 0x26},       {"DOWN", 0x28},        {"LEFT", 0x25},        {"RIGHT", 0x27},
+    {"NUMADD", 0x6B},   {"NUMSUB", 0x6D},   {"NUMMUL", 0x6A},      {"NUMDIV", 0x6F},      {"CAPSLOCK", 0x14},
+};
 
 char upper(char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c; }
 
 }  // namespace
 
 std::optional<std::uint8_t> parse_key(std::string_view name) {
-    for (const auto& n : kNamed) {
-        if (n.name.size() != name.size()) continue;
-        bool same = true;
-        for (std::size_t i = 0; i < name.size(); ++i) same = same && upper(name[i]) == n.name[i];
-        if (same) return n.vk;
-    }
+    const auto same = [name](const Named& n) {
+        return std::ranges::equal(name, n.name, {}, [](char c) { return upper(c); });
+    };
+    for (const auto& n : kNamed)
+        if (same(n)) return n.vk;
+    for (const auto& n : kAliases)
+        if (same(n)) return n.vk;
     if (name.size() == 1) {
         const char c = upper(name[0]);
         if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return static_cast<std::uint8_t>(c);
@@ -70,6 +83,48 @@ std::string key_name(std::uint8_t vk) {
         if (n.vk == vk) return std::string(n.name);
     }
     return "?";
+}
+
+float SoftThrottle::step(bool enabled, bool down, float cap, std::uint64_t now) {
+    if (!enabled) {
+        *this = {};
+        return 1.0f;
+    }
+    const auto soon = [now](std::uint64_t at) { return at != 0 && now >= at && now - at <= 350; };
+    if (down && !was_) {
+        full_ = soon(pressed_) || soon(released_);
+        if (!full_) pressed_ = now;
+    } else if (!down && was_) {
+        if (full_) pressed_ = released_ = 0;
+        else released_ = now;
+        full_ = false;
+    }
+    was_ = down;
+    return !down || full_ ? 1.0f : std::clamp(cap, 0.20f, 0.85f);
+}
+
+float PlaneHold::step(const In& in, std::uint64_t now) {
+    const float preset = std::clamp(in.preset, 0.20f, 0.90f);
+    if (in.gas && !gas_was_) {
+        const bool twice = pressed_ != 0 && now >= pressed_ && now - pressed_ <= 350;
+        pressed_ = twice ? 0 : now;
+        if (twice) on_ = false;
+    }
+    gas_was_ = in.gas;
+    if (in.brake) on_ = false;
+    if (in.toggle) {
+        on_ = !on_;
+        at_ = preset;
+    } else if (in.steps != 0 && !on_) {
+        on_ = in.steps > 0;
+        at_ = preset;
+    } else if (in.steps != 0) {
+        // Whole steps of 5%, so it never drifts off them.
+        const float next = std::round((at_ + 0.1f * static_cast<float>(in.steps)) * 20.0f) / 20.0f;
+        on_ = next >= 0.19f;
+        at_ = std::clamp(next, 0.20f, 1.0f);
+    }
+    return on_ ? at_ : 0.0f;
 }
 
 ShiftOutput KeyboardInput::update(const KeysDown& keys, const ShiftContext& ctx) {

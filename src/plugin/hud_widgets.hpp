@@ -14,4 +14,7 @@ namespace mt::plugin {
 // `mine`: the player drives; else only what is known of any car shows.
 void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config& c, const SharedState& s, bool mine);
 
+// The throttle held in a plane (0..1), where the gauge is in a car.
+void draw_plane_hold(const vise_draw_api_v1* d, const GaugeBox& gauge, float share);
+
 }  // namespace mt::plugin

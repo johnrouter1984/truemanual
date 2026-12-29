@@ -7,6 +7,7 @@
 
 #include "core/extras.hpp"
 #include "core/pause_menu_logic.hpp"
+#include "core/widget_layout.hpp"
 
 using namespace mt;
 
@@ -163,4 +164,27 @@ TEST_CASE("extras: the trucks' buttons give way, and are set on the page") {
     const auto back = parse_config(update_ini_from_pause_state("", st)).config;
     CHECK(back.truck_range == button::kRight);
     CHECK(back.truck_split == button::kUp);
+}
+
+TEST_CASE("extras: hold gear was on or off once") {
+    CHECK(parse_config("").config.auto_hold_gear == HoldGear::Off);
+    CHECK(parse_config("auto_hold_gear = true\n").config.auto_hold_gear == HoldGear::LockGear);
+    CHECK(parse_config("auto_hold_gear = false\n").config.auto_hold_gear == HoldGear::Off);
+    CHECK(parse_config("auto_hold_gear = no_upshift\n").config.auto_hold_gear == HoldGear::NoUpshift);
+    CHECK(parse_config("auto_hold_gear = false\n").warnings.empty());
+}
+
+TEST_CASE("extras: a widget's own size") {
+    const auto r = parse_config("hud_drift_scale = 1.5\nhud_fuel_scale = 9\nhud_widget_scale = 1.2\n");
+    CHECK(r.warnings.size() == 1);
+    const auto drift = static_cast<std::size_t>(Widget::Drift);
+    CHECK(r.config.widget_scale[drift] == doctest::Approx(1.5f));
+    CHECK(widget_size(r.config, drift) == doctest::Approx(1.8f));
+    CHECK(widget_size(r.config, static_cast<std::size_t>(Widget::Fuel)) == doctest::Approx(1.2f));
+
+    PauseMenuState st;
+    st.open_with(r.config);
+    st.values.widget_scale[0] = 0.5f;
+    const auto back = parse_config(update_ini_from_pause_state("hud = true\n", st)).config;
+    CHECK(back.widget_scale[0] == doctest::Approx(0.5f));
 }

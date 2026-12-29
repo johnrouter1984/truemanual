@@ -16,6 +16,8 @@ namespace {
 
 vise_handle_t g_tick{};
 KeyboardInput g_keys;
+SoftThrottle g_soft;
+PlaneHold g_plane;
 
 bool held(std::uint8_t vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
@@ -33,9 +35,8 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     const bool driving = s.driving(now);
     const ShiftContext ctx = shift_context(driving, now);
     const ShiftOutput o = g_keys.update(down, ctx);
-    if (o.toggled) s.toggle();
+    s.take(o.toggled, o.shift);
     if (o.gauge_toggled) s.gauge_on.store(!s.gauge_on.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    if (o.shift != 0) s.pending.fetch_add(o.shift, std::memory_order_relaxed);
     s.hold_clutch(s.key_clutch, o.clutch);
 
     // A truck's range and splitter.
@@ -46,6 +47,35 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
     if (split && !split_was) s.switch_split();
     range_was = range;
     split_was = split;
+
+    static bool park_was = false;
+    const bool park = uses_keys(c.input) && s.selecting() && game_has_focus() && driving && !ctx.menu && held(k.park);
+    if (park && !park_was) s.park_presses.fetch_add(1, std::memory_order_relaxed);
+    park_was = park;
+
+    // The game's handbrake key. Only looked at, for launch control.
+    s.key_handbrake.store(driving && !ctx.menu && game_has_focus() && held(VK_SPACE), std::memory_order_relaxed);
+
+    // Only the key's: a trigger does this by itself.
+    const bool key_gas = s.key_throttle.load() > 0.0f && s.rt.load() < 0.05f;
+    const float cap = g_soft.step(c.kb_soft_throttle && s.lever() && driving, key_gas, c.kb_soft_throttle_cap, now);
+    s.key_cap.store(cap < 1.0f ? cap : 0.0f);
+
+    if (s.in_plane.load(std::memory_order_relaxed)) {
+        PlaneHold::In in;
+        in.toggle = s.plane_toggles.exchange(0, std::memory_order_relaxed) % 2 != 0;
+        in.steps = s.plane_steps.exchange(0, std::memory_order_relaxed);
+        in.preset = c.plane_throttle_preset;
+        const bool here = game_has_focus();
+        in.gas = s.rt.load() > 0.35f || (here && held(k.throttle));
+        in.brake = s.pad_lt.load() > 0.35f || (here && held(k.brake));
+        s.plane_gas.store(g_plane.step(in, now));
+    } else {
+        g_plane.reset();
+        s.plane_gas.store(0.0f);
+        s.plane_toggles.store(0, std::memory_order_relaxed);
+        s.plane_steps.store(0, std::memory_order_relaxed);
+    }
 }
 
 }  // namespace
@@ -72,7 +102,11 @@ void keyboard_install(const vise_host_api_v1* host) {
 void keyboard_shutdown(const vise_host_api_v1* host) {
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = {};
-    shared().hold_clutch(shared().key_clutch, false);
+    SharedState& s = shared();
+    s.hold_clutch(s.key_clutch, false);
+    s.key_handbrake.store(false, std::memory_order_relaxed);
+    s.key_cap.store(0.0f);
+    s.plane_gas.store(0.0f);
 }
 
 }  // namespace mt::plugin

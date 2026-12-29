@@ -53,10 +53,10 @@ struct Extra {
 
 std::span<const Extra> extras();
 // Rows of one tab stand together, in the tabs' order.
-inline constexpr std::size_t kDrivingRows = 22, kExhaustRows = 18, kWidgetRows = 20;
+inline constexpr std::size_t kDrivingRows = 29, kExhaustRows = 23, kWidgetRows = 21;
 inline constexpr std::size_t kExtraCount = kDrivingRows + kExhaustRows + kWidgetRows;
 
-// The ini's name for a widget's place: "hud_" + this + "_x" / "_y".
+// The ini's name for a widget's place and size: "hud_" + this + "_x" / "_y" / "_scale".
 std::string_view widget_key(Widget w);
 
 // Reads one of these settings. nullopt: no such key; false: the value makes no sense.

@@ -329,3 +329,24 @@ TEST_CASE("trucks: range and splitter only with the clutch held, and nobody else
         s.take_trucks(kLB, c);
     }
 }
+
+TEST_CASE("shift input: the switch with hands-off held") {
+    ShiftKeys k{button::kB, button::kX, 0, button::kDown};
+    k.mode = button::kRS;
+    ShiftInput in(k);
+    const ShiftContext drive{true, true, true, false, false};
+    CHECK_FALSE(in.update(button::kRS, 1000, drive).toggled);  // alone it is the game's
+    CHECK(in.update(button::kRS, 1010, drive).buttons == button::kRS);
+    CHECK_FALSE(in.update(button::kRS | button::kDown, 1020, drive).toggled);  // held already
+    (void)in.update(button::kDown, 1030, drive);
+    const auto o = in.update(button::kRS | button::kDown, 1040, drive);
+    CHECK(o.toggled);
+    CHECK(o.buttons == button::kDown);
+    CHECK_FALSE(in.update(button::kRS | button::kDown, 1050, drive).toggled);
+    CHECK(in.update(button::kRS, 1060, drive).buttons == 0);  // that press never gets to the game
+    CHECK(in.update(0, 1070, drive).buttons == 0);
+    ShiftContext menu = drive;
+    menu.menu = true;
+    (void)in.update(button::kDown, 1080, menu);
+    CHECK_FALSE(in.update(button::kRS | button::kDown, 1090, menu).toggled);
+}

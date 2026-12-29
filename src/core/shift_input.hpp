@@ -13,7 +13,7 @@
 // The exception there: in a car, once hands-off has been held long enough for
 // the game's view to open (its blur, kViewOpenMs), the gauge button's prompt
 // shows and pressing that button shows/hides the gauge; the game doesn't get
-// that press.
+// that press. ShiftKeys::mode pressed with hands-off held is the switch.
 // One instance, one thread (the input thread).
 #pragma once
 
@@ -40,6 +40,7 @@ struct ShiftKeys {
                                   // the prompt, but no pad button is taken for it
     std::uint32_t menus = 0;      // while any is held, the shift and clutch buttons are the game's
     std::array<std::uint32_t, 2> trucks{};  // a truck's range and splitter, with the clutch button held (0 = none)
+    std::uint32_t mode = 0;  // with hands-off held, while driving: the manual / automatic switch (0 = none)
     bool operator==(const ShiftKeys&) const = default;
 };
 
@@ -100,6 +101,7 @@ private:
     std::uint64_t hands_off_since_ = 0;  // when hands-off was pressed
     bool hands_off_was_down_ = false;
     bool gauge_was_down_ = false;  // the gauge button, last reading
+    bool mode_was_down_ = false, mode_ours_ = false;  // the same for ShiftKeys::mode
     bool gauge_ours_ = false;      // its press showed/hid the gauge: hidden from the game until let go
 };
 

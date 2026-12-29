@@ -44,22 +44,24 @@ struct LaunchOutput {
     bool spool_audio = false;
     float throttle_cap = 1.0f;  // 0..1 cap during staging or controlled launch ramp
     float target_rpm = 0.0f;    // > 0 when holding staging RPM
+    float engine_rpm = 0.0f;    // > 0: what to set the engine itself to (the bounce, or a floor so it doesn't bog)
 };
 
 struct LaunchController {
     bool staged = false;
+    bool releasing = false;
     std::uint64_t launch_started_ms = 0;
+    std::uint64_t released_ms = 0;
     std::uint64_t ramp_until_ms = 0;
+    float seed_rpm = 0.0f;     // the revs as it began
+    float release_rpm = 0.0f;  // those held as it was let go
 
     LaunchOutput step(LaunchMode mode, float rpm_pct, bool turbo_spool, bool in_first_or_auto, bool parked,
                       bool neutral, float road_speed_ms, float raw_rt, float raw_lt, bool clutch_held, float rpm,
-                      float top_rpm, std::uint64_t now_ms);
+                      float top_rpm, std::uint64_t now_ms, LaunchTrigger trigger = LaunchTrigger::BrakeGas,
+                      bool handbrake_held = false);
 
-    void reset() {
-        staged = false;
-        launch_started_ms = 0;
-        ramp_until_ms = 0;
-    }
+    void reset() { *this = {}; }
 };
 
 // ---- Two-Pedal Burnout & Front-Wheel Line-Lock ------------------------------
@@ -77,6 +79,7 @@ BurnoutOutput evaluate_burnout(BurnoutMode mode, bool parked, bool neutral, bool
 struct RevLimiterOutput {
     bool cutting = false;
     float throttle_mult = 1.0f;
+    float engine_rpm = 0.0f;  // > 0: what to set the engine itself to
     bool pop_trigger = false;
 };
 
@@ -84,7 +87,8 @@ struct RevLimiter {
     std::uint64_t next_bounce_ms = 0;
     bool cut_phase = false;
 
-    RevLimiterOutput step(RevLimiterMode mode, float rpm, float top_rpm, float raw_rt, std::uint64_t now_ms);
+    // `direct`: the engine's speed can be set, so the hard one bounces that and leaves the throttle alone.
+    RevLimiterOutput step(RevLimiterMode mode, float rpm, float top_rpm, float raw_rt, std::uint64_t now_ms, bool direct = false);
 
     void reset() {
         next_bounce_ms = 0;
@@ -164,6 +168,34 @@ inline float truck_final_drive_multiplier(TruckMode mode, bool is_heavy_truck, b
     if (split_hi) mult *= 0.88f;
     return mult;
 }
+
+// ---- Automatic while armed (auto_switch_weapon_manual) ----------------------
+struct WeaponSwitch {
+    bool took = false;     // manual was on, and goes back on once the weapon is away
+    bool refused = false;  // the player switched back to manual with it out: left alone until it is away
+    std::uint64_t away_ms = 0;
+
+    // Whether to flip manual and automatic now.
+    bool step(bool enabled, bool armed, bool manual, std::uint64_t now_ms) {
+        if (enabled && armed) {
+            away_ms = 0;
+            if (!manual) return false;
+            if (took) {
+                took = false;
+                refused = true;
+            }
+            if (refused) return false;
+            return took = true;
+        }
+        // Not for a moment's answer.
+        if (away_ms == 0) away_ms = now_ms;
+        if (enabled && now_ms - away_ms < 400) return false;
+        refused = false;
+        const bool back = took && !manual;
+        took = false;
+        return back;
+    }
+};
 
 // ---- Automatic Mode Temporary Manual Override -------------------------------
 struct AutoTempManual {

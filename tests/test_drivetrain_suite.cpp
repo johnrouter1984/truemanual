@@ -1,5 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cstdint>
+
 #include "core/drivetrain_assist.hpp"
 #include "core/exhaust_logic.hpp"
 #include "core/telemetry_logic.hpp"
@@ -29,6 +32,107 @@ TEST_CASE("LaunchController stages at adaptive RPM and ramps on release") {
     CHECK_FALSE(released.staged);
     CHECK(released.throttle_cap >= 0.72f);
     CHECK(released.throttle_cap < 1.0f);
+}
+
+TEST_CASE("launch control sets the engine: it climbs, bounces, and doesn't bog as it is let go") {
+    LaunchController lc;
+    const auto step = [&](float speed, float rt, float lt, float rpm, std::uint64_t now, LaunchTrigger t = LaunchTrigger::BrakeGas, bool hb = false) {
+        return lc.step(LaunchMode::Aggressive, 0.55f, false, true, false, false, speed, rt, lt, false, rpm, 7000.0f, now, t, hb);
+    };
+    float last = 0.0f, low = 1e9f, high = 0.0f;
+    for (std::uint64_t t = 1000; t < 3000; t += 5) {
+        const auto o = step(0.0f, 1.0f, 1.0f, last, t);
+        REQUIRE(o.staged);
+        CHECK(o.engine_rpm >= last * 0.9f);
+        CHECK(o.engine_rpm <= 3851.0f);
+        last = o.engine_rpm;
+        if (t > 2000) low = std::min(low, last), high = std::max(high, last);
+    }
+    CHECK(high > 3800.0f);
+    CHECK(low < 3700.0f);
+    CHECK(low > 3500.0f);
+    CHECK(step(1.0f, 1.0f, 0.0f, 2000.0f, 3010).engine_rpm > 3000.0f);
+    CHECK(step(4.0f, 1.0f, 0.5f, 2000.0f, 3020).engine_rpm == 0.0f);  // the brake ends it
+    CHECK(step(4.0f, 1.0f, 0.0f, 2000.0f, 3030).engine_rpm == 0.0f);
+    // The handbrake's: the brake alone is no launch.
+    lc.reset();
+    CHECK_FALSE(step(0.0f, 1.0f, 1.0f, 2000.0f, 5000, LaunchTrigger::HandbrakeGas, false).staged);
+    CHECK(step(0.0f, 1.0f, 0.0f, 2000.0f, 5010, LaunchTrigger::HandbrakeGas, true).staged);
+    CHECK_FALSE(step(9.0f, 1.0f, 0.0f, 2000.0f, 5020, LaunchTrigger::HandbrakeGas, true).staged);
+    // It ends by itself, and always gives a sane number.
+    lc.reset();
+    (void)step(0.0f, 1.0f, 1.0f, 3800.0f, 6000);
+    bool over = false;
+    for (std::uint64_t t = 6010; t < 8000; t += 10) over = step(5.0f, 1.0f, 0.0f, 900.0f, t).engine_rpm == 0.0f;
+    CHECK(over);
+}
+
+TEST_CASE("the hard limiter bounces the engine itself and leaves the throttle alone") {
+    RevLimiter rl;
+    CHECK(rl.step(RevLimiterMode::Hard, 6500.0f, 7000.0f, 1.0f, 1000, true).engine_rpm == 0.0f);
+    int pops = 0, lows = 0, highs = 0;
+    for (std::uint64_t t = 1010; t < 2010; t += 10) {
+        const auto o = rl.step(RevLimiterMode::Hard, 7000.0f, 7000.0f, 1.0f, t, true);
+        CHECK(o.throttle_mult == 1.0f);
+        (o.engine_rpm < 6600.0f ? lows : highs)++;
+        pops += o.pop_trigger;
+    }
+    CHECK(pops >= 8);
+    CHECK(lows > 40);
+    CHECK(highs > 30);
+    CHECK(rl.step(RevLimiterMode::Soft, 7300.0f, 7000.0f, 1.0f, 3000, true).engine_rpm == 7000.0f);
+    CHECK(rl.step(RevLimiterMode::Stock, 7300.0f, 7000.0f, 1.0f, 3000, true).engine_rpm == 0.0f);
+}
+
+TEST_CASE("automatic while armed: manual comes back once the weapon is away") {
+    WeaponSwitch w;
+    CHECK_FALSE(w.step(true, false, true, 1000));
+    CHECK(w.step(true, true, true, 1100));
+    CHECK_FALSE(w.step(true, true, false, 1200));
+    CHECK_FALSE(w.step(true, false, false, 1300));  // a moment's answer
+    CHECK_FALSE(w.step(true, true, false, 1400));
+    CHECK_FALSE(w.step(true, false, false, 1500));
+    CHECK(w.step(true, false, false, 1950));
+    CHECK_FALSE(w.step(true, false, true, 2000));
+    // Back to manual with it out: that is the player's word.
+    CHECK(w.step(true, true, true, 3000));
+    CHECK_FALSE(w.step(true, true, true, 3100));
+    CHECK_FALSE(w.step(true, true, true, 3200));
+    CHECK_FALSE(w.step(true, false, true, 3300));
+    CHECK_FALSE(w.step(true, false, true, 3800));
+    // In automatic all along: nothing is given back.
+    CHECK_FALSE(w.step(true, true, false, 4000));
+    CHECK_FALSE(w.step(true, false, false, 5000));
+    CHECK_FALSE(w.step(true, false, false, 5500));
+    // Out of the car, or turned off.
+    CHECK(w.step(true, true, true, 6000));
+    CHECK(w.step(false, true, false, 6010));
+    CHECK_FALSE(w.step(false, true, false, 6020));
+}
+
+TEST_CASE("uneven pops: the gap stays between the two") {
+    ExhaustController ex;
+    const auto step = [&](std::int32_t gear, std::uint64_t now) {
+        return ex.step(true, false, 0.6f, 1200, 0.45f, 15.0f, ExhaustFlameMode::Off, 250, ExhaustSmokeMode::Off, false, true, false, gear, 0.9f,
+                       6500.0f, 7000.0f, 20.0f, false, now, 0.6f, 1.0f, 6, 6, 60, 6, 200);
+    };
+    std::uint64_t now = 1000, last = 0, least = 9999, most = 0;
+    std::int32_t gear = 2;
+    (void)step(gear, now);
+    for (int shift = 0; shift < 60; ++shift) {
+        gear = gear == 2 ? 3 : 2;
+        last = 0;
+        for (int i = 0; i < 1500; ++i) {
+            if (step(gear, ++now).trigger_pop) {
+                if (last != 0) least = std::min(least, now - last), most = std::max(most, now - last);
+                last = now;
+            }
+        }
+    }
+    CHECK(least >= 60);
+    CHECK(least < 80);
+    CHECK(most > 180);
+    CHECK(most <= 201);
 }
 
 TEST_CASE("evaluate_burnout activates TwoPedal and LineLock appropriately") {

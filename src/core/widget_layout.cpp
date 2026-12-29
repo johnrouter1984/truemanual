@@ -14,7 +14,11 @@ constexpr std::array<Size, kWidgetCount + 1> kSizes = {{
 constexpr float kGap = 6.0f;
 }  // namespace
 
-float widget_px(float vh, float size) { return vh / 1080.0f * std::clamp(size, 0.5f, 3.0f); }
+float widget_px(float vh, float size) { return vh / 1080.0f * std::clamp(size, 0.35f, 5.0f); }
+
+float widget_size(const Config& c, std::size_t i) {
+    return c.hud_widget_scale * (i < kWidgetCount ? c.widget_scale[i] : 1.0f);
+}
 
 WidgetLayout lay_widgets(float vw, float vh, const GaugeBox& gauge, const Config& c, const WidgetsShown& shown) {
     WidgetLayout out{};
@@ -24,7 +28,7 @@ WidgetLayout lay_widgets(float vw, float vh, const GaugeBox& gauge, const Config
     std::array<bool, kWidgetCount + 1> placed{};
     for (std::size_t i = 0; i < kWidgetCount; ++i) {
         if (!shown[i] || c.widget_x[i] < 0.0f || c.widget_y[i] < 0.0f) continue;
-        const float w = kSizes[i].w * px, h = kSizes[i].h * px;
+        const float own = widget_px(vh, widget_size(c, i)), w = kSizes[i].w * own, h = kSizes[i].h * own;
         out[i] = {std::clamp(c.widget_x[i] / 100.0f * vw, 0.0f, std::max(0.0f, vw - w)),
                   std::clamp(c.widget_y[i] / 100.0f * vh, 0.0f, std::max(0.0f, vh - h)), w, h};
         placed[i] = true;
@@ -36,7 +40,7 @@ WidgetLayout lay_widgets(float vw, float vh, const GaugeBox& gauge, const Config
         bool fits = true;
         for (std::size_t i = 0; i < out.size(); ++i) {
             if (!shown[i] || placed[i]) continue;
-            const float w = kSizes[i].w * px, h = kSizes[i].h * px;
+            const float own = widget_px(vh, widget_size(c, i)), w = kSizes[i].w * own, h = kSizes[i].h * own;
             if (up > 0.0f && up + h > room) {
                 edge += side * (wide + gap);
                 up = wide = 0.0f;
