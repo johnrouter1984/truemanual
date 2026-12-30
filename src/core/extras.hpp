@@ -53,7 +53,7 @@ struct Extra {
 
 std::span<const Extra> extras();
 // Rows of one tab stand together, in the tabs' order.
-inline constexpr std::size_t kDrivingRows = 35, kExhaustRows = 24, kWidgetRows = 21;
+inline constexpr std::size_t kDrivingRows = 37, kExhaustRows = 24, kWidgetRows = 21;
 inline constexpr std::size_t kExtraCount = kDrivingRows + kExhaustRows + kWidgetRows;
 
 // The ini's name for a widget's place and size: "hud_" + this + "_x" / "_y" / "_scale".

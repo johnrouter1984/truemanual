@@ -91,11 +91,13 @@ void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config
     const std::uint32_t shift = s.shift_ms.load(kRelaxed);
     WidgetsShown shown{};
     const auto show = [&](Widget w, bool on) { shown[static_cast<std::size_t>(w)] = on; };
-    show(Widget::ShiftLight, c.hud_shift_light);
+    // With one gear there is nothing to shift up to.
+    const bool one_speed = mine && s.lever() && s.one_speed.load(kRelaxed);
+    show(Widget::ShiftLight, c.hud_shift_light && (!one_speed || s.launch_staged.load(kRelaxed)));
     show(Widget::Pedals, c.hud_pedal_bars && mine);
     show(Widget::Boost, c.hud_boost_gauge && t.turbo.load(kRelaxed) && mine);
     show(Widget::Fuel, c.hud_fuel_gauge && t.fuel_known.load(kRelaxed) && mine);
-    show(Widget::Preview, c.hud_shift_preview && mine);
+    show(Widget::Preview, c.hud_shift_preview && mine && !one_speed);
     show(Widget::Sensors, c.hud_engine_sensors && t.sensors.load(kRelaxed) && mine);
     show(Widget::Drift, c.hud_drift_telemetry && mine);
     show(Widget::GForce, c.hud_gforce_globe && mine);

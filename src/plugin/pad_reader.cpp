@@ -38,7 +38,7 @@ ShiftContext shift_context(bool driving, std::uint64_t now) {
     if (s.in_plane.load(kRelaxed)) return {true, false, true, false, s.buttons_taken(now), false, false};
     const bool shifts = s.lever() || (config().auto_temp_manual && !s.manual.load(kRelaxed));
     return {driving, s.in_car(now), shifts, s.gauge_ready.load(kRelaxed), s.buttons_taken(now),
-            s.by_hand() && !s.armed.load(kRelaxed), s.by_hand() && s.has_truck_range(config())};
+            s.by_hand() && !s.armed.load(kRelaxed) && !s.one_speed.load(kRelaxed), s.by_hand() && s.has_truck_range(car_config())};
 }
 
 PadSource& pad_source() { return g_source; }

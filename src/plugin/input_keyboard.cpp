@@ -41,7 +41,7 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
 
     // A truck's range and splitter.
     static bool range_was = false, split_was = false;
-    const bool trucks = s.has_truck_range(c) && game_has_focus() && driving && !ctx.menu;
+    const bool trucks = s.has_truck_range(car_config()) && game_has_focus() && driving && !ctx.menu;
     const bool range = trucks && held(k.range), split = trucks && held(k.split);
     if (range && !range_was) s.switch_range();
     if (split && !split_was) s.switch_split();

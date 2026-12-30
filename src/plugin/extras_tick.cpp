@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "core/drivetrain_assist.hpp"
+#include "core/electric.hpp"
 #include "core/exhaust_logic.hpp"
 #include "core/game_facts.hpp"
 #include "core/telemetry_logic.hpp"
@@ -45,6 +46,7 @@ struct Car {
     DragTimerState drag;
     ExhaustController exhaust;
     TractionControlState traction;
+    RegenBrake regen;
     DriftAssistState drift;
     TriggerHapticsController buzz;
 } g_car;
@@ -299,7 +301,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
     if (g_host == nullptr) return;
     SharedState& s = shared();
     Telemetry& t = s.telemetry;
-    const Config& c = config();
+    const Config& c = car_config();
     const std::uint64_t now = now_ms();
     if (g_idle || g_car.lo != car.lo || g_car.hi != car.hi) meet(car);
     g_idle = false;
@@ -357,9 +359,9 @@ void extras_drive(const ExtrasCar& car, float dt) {
     mid_hooks_want(hooks);
     const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off ||
                            c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle ||
-                           c.drift_assist != DriftAssistLevel::Off;
-    // Engine wear only has to know whether it is electric.
-    if ((needs_ecs || c.engine_damage) && now - g_car.ecs_ms >= 1000) {
+                           c.drift_assist != DriftAssistLevel::Off || (s.one_speed.load(kRelaxed) && c.regen_strength > 0.0f);
+    // These two only have to know whether it is electric.
+    if ((needs_ecs || c.engine_damage || c.realistic_electric) && now - g_car.ecs_ms >= 1000) {
         g_car.ecs_ms = now;
         const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
         // One that fails keeps the last to go by; nothing is written to that one.
@@ -369,6 +371,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
         if (const std::uint64_t own = s.player.load(kRelaxed); own != 0 && driving) g_car.ecs.gearbox = own;
     }
     s.electric.store(g_car.ecs.is_electric, kRelaxed);
+    s.one_speed.store(c.realistic_electric && g_car.ecs.is_electric, kRelaxed);
     const EcsVehicleInfo ecs = needs_ecs ? g_car.ecs : EcsVehicleInfo{};
     if ((c.hud_boost_gauge || !c.exhaust_on_stock) && (g_car.mods_ms == 0 || now - g_car.mods_ms >= 2000)) {
         g_car.mods_ms = now;
@@ -444,7 +447,11 @@ void extras_drive(const ExtrasCar& car, float dt) {
                                       s.rpm.load(),
                                       s.top_rpm.load(), now)
             : EngineBrakeOutput{};
-    if (eb.brake_force > 0.01f) ecs_write_pedal(ecs.control, game::ecs::kPedalBrakeAction, eb.brake_force, 45);
+    // An electric car's motor. Never over the driver's own brake, nor in a handbrake turn.
+    const bool regen = s.one_speed.load(kRelaxed) && g_car.ecs_now && ecs.valid && engine && driving && !shop && s.lever() && !neutral && !reverse &&
+                       !staged && !burnout.active && s.rolling_now(now) >= 0 && lt < 0.08f && !s.handbrake() && !s.screen_hidden.load(kRelaxed);
+    const float slow = std::max(eb.brake_force, g_car.regen.step(regen ? c.regen_strength : 0.0f, rt, road, dt));
+    if (slow > 0.01f) ecs_write_pedal(ecs.control, game::ecs::kPedalBrakeAction, slow, 45);
     if (const bool pulse = eb.jake_active && eb.jake_pulse; pulse != g_car.jake_pulse) {
         g_car.jake_pulse = pulse;
         const float top = s.top_rpm.load(), revs = top > 100.0f ? std::clamp(s.rpm.load() / top, 0.0f, 1.0f) : 0.5f;
@@ -479,7 +486,7 @@ void extras_idle() {
     g_idle = true;
     untune();
     SharedState& s = shared();
-    for (auto* flag : {&s.heavy_truck, &s.electric, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
+    for (auto* flag : {&s.heavy_truck, &s.electric, &s.one_speed, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
                        &s.telemetry.jake, &s.telemetry.drift_assist, &s.telemetry.turbo, &s.telemetry.fuel_known, &s.telemetry.sensors})
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);

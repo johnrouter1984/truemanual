@@ -114,7 +114,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
     // Only while driving: the player's gearbox stops updating when the game
     // pauses (menus), so this also hides the gauge there.
-    const Config& c = config();
+    const Config& c = car_config();
     const bool mine = s.driving(now_ms());
     const bool riding = !mine && c.hud_passenger_mode && s.vehicle() == InVehicle::No && recent(s.ride_seen_ms.load(kRelaxed), now_ms(), 500);
     if (!gauge_shown(c.hud && (mine || riding), hidden, s.gauge_on.load(kRelaxed))) {

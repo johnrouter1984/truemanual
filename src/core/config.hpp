@@ -118,6 +118,8 @@ struct Config {
     bool real_world_tunes = false;
     bool tyre_heat = false;
     bool rear_wheel_steering = false;
+    bool realistic_electric = true;         // core/electric.hpp
+    float regen_strength = 0.5f;            // 0 = off, up to 1
     TruckMode truck_range_splitter = TruckMode::Off;
     bool jake_brake = false;
     HandsOffSwitch hands_off_mode_switch = HandsOffSwitch::Off;

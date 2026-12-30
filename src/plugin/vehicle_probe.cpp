@@ -493,7 +493,7 @@ void stall_engine(const Handle& car, bool manual, bool driving, float dt) {
     SharedState& s = shared();
     if (g_stall.stalled() && !(g_stalled_car == car)) end_stall(false);
     // In a cutscene the game may need the car to run. Not in a shop: that is any garage parked in.
-    const Config& c = config();
+    const Config& c = car_config();
     // With a weapon out the car may work its own clutch: then it stalls only as one without does.
     const bool own_clutch = clutch_required(c) && !s.armed.load(std::memory_order_relaxed);
     if ((!c.stall_engine && !own_clutch) || !manual || g_covered) {
