@@ -47,76 +47,7 @@ off by default, turn them on in the settings menu or in the .ini:
 | truck splitter | hold the clutch and press d-pad right | K |
 | park (PRND only) | shift down past R | P |
 
-it starts in automatic, so switch twice to get to manual. you can also pick which mode the game starts in with "Starting Mode" in the settings. in reverse RT or W drives and LT or S brakes. to start a stalled car press the gas in 1st, N or R, or hold the clutch and the gas if you have the clutch set to needed. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
 
-### How to use the optional stuff
-
-most of these are off by default, turn them on first in the DRIVING tab of the settings menu
-
-**needing the clutch**
-- set Clutch to Needed in the CONTROLS tab. then you have to hold LB (or -) to shift, or the gears grind and it wont go in
-- turn on Stalling in the SETTINGS tab too for the full thing, then you also have to hold it when you stop
-- Optional means it works but you can shift without it, Off gives LB back to the game
-
-**truck range and splitter** (Range and Splitter)
-- works in manual. pick "Heavy Trucks" for only big trucks or "Every Car" for everything
-- press L (or hold the clutch and press d-pad up) to go between low and high range. low pulls harder but tops out slower, use it for hills or getting moving. if you are going too fast for low it waits until you slow down
-- press K (or hold the clutch and press d-pad right) to turn the splitter on or off. its like half a gear up, so you can go 3rd, 3rd split, 4th, 4th split
-- it shows LOW or HIGH next to the gauge, TOO FAST while low is waiting, and SPLIT when the splitter is on
-- the controller buttons only work with the clutch turned on. you can change them in the CONTROLS tab
-
-**jake brake**
-- just let go of the gas while in gear and it slows the truck down. dont touch the brake or the clutch or it stops
-- you need to be going over about 11 mph with the revs up, so shift down to make it stronger. JAKE shows next to the gauge when its working
-
-**launch control**
-- while stopped in 1st, hold the brake (or the clutch) and floor it. the revs will hold by themselves
-- the handbrake holds the car while the revs are held
-- let go of the brake or clutch while staying on the gas to launch
-- if you want to do burnouts from a stop turn this off, it uses the same buttons. or set Launch With to Handbrake, then you hold your handbrake and the gas to launch and the brake still does burnouts
-
-**line lock**
-- hold the brake and the gas while stopped or going slow. the front wheels lock and the back ones spin
-
-**PRND**
-- its the mode between automatic and manual. switch once from automatic to get to it, again for manual, and one more goes back to the games normal automatic. the gear on the gauge is blue while youre in it
-- turn it off if you only want to switch between automatic and manual
-- this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
-- you have to be almost stopped to go into R or P
-- P holds the car with the handbrake
-- the P key goes straight into P, press it again for D
-
-**sport**
-- only with PRND. shift up from D to go into S, shift down to go back
-- it holds every gear to the redline, shifts fast and the exhaust gets louder. the gear on the gauge turns orange while its in S
-
-**shift yourself for a moment**
-- for the games normal automatic. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
-
-**clutch bite**
-- on by default at 35%
-- let the clutch out and it grips slowly instead of all at once. higher % is a longer slip
-
-**drift assist**
-- pick light, balanced or strong. it eases off the gas and the steering when a drift is about to turn into a spin
-- it never touches your steering when you are counter steering, and it does nothing under 25 mph
-- on keyboard it only does the gas
-
-**trigger feedback**
-- RT buzzes when the tires spin and when traction control cuts in, LT buzzes when the brakes lock
-- your controller needs motors in the triggers, like an xbox one. it might not work on every runner
-
-**switch with hands-off**
-- hold down on the d-pad and press A or click the right stick (you pick which) to go to the next mode
-
-**soft throttle key**
-- W only gives part of the gas so you dont spin as easy. double tap it for full gas. you can change how much it gives
-
-**plane throttle hold**
-- in a plane press both shift buttons together (or =) and the throttle stays where it is. shift up and down changes it by 10%
-- brake or double tap the gas to turn it off
-
-traction control, stability control, engine braking, the rev limiter, real world tunes, tire heat and rear wheel steering work by themselves once they are on. same for everything in the EXHAUST and WIDGETS tabs
 
 ## Requirements
 
