@@ -122,7 +122,7 @@ traction control, stability control, engine braking, the rev limiter, real world
 
 - A runner VISE supports
   ([VISE's list](https://github.com/letilav0/VISE#install-30-seconds)).
-- **[VISE](https://github.com/letilav0/VISE/releases/latest)**, installed beside the runner exe. use the newest one, with 1.2.0 or newer the settings are a real page in the games own menu. 0.9.8 or newer still works but uses the mods own menu
+- Latest **[VISE](https://github.com/letilav0/VISE/releases/latest)**, installed beside the runner exe.
 - Game build 1.0.2.1.
 - For the gauge: `enable_overlay = true` in `vise.ini`. Without it the gearbox works, but there is no gauge or settings page.
 
