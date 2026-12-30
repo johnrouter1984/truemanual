@@ -15,7 +15,9 @@ struct ExtrasCar {
 };
 
 void extras_init(const vise_host_api_v1* host, std::uintptr_t image_base);
-// The player at the wheel of a car. Script tick only, as all of these.
+// The player at the wheel of a car. Script tick only, as all of these. First whether it is an electric one, which
+// what comes between the two goes by.
+void extras_know(const ExtrasCar& car);
 void extras_drive(const ExtrasCar& car, float dt);
 // Not at the wheel.
 void extras_idle();

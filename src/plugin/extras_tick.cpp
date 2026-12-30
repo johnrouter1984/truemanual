@@ -36,6 +36,7 @@ struct Car {
     bool turbo = false, truck = false, scooter = false;
     EcsVehicleInfo ecs;
     bool ecs_now = false;  // `ecs` is from the last look, not an older one
+    bool pedals = false;   // so are its pedals, which need no more than that
     std::uint64_t ecs_ms = 0, fuel_ms = 0, fuel_read_ms = 0, sensors_ms = 0, armed_ms = 0, mods_ms = 0, echo_ms = 0;
     bool turbo_heard = false, jake_pulse = false, armed = false;
     bool engine_mod = false, turbo_mod = false;
@@ -130,6 +131,7 @@ void meet(const ExtrasCar& car) {
     g_car = {};
     g_car.lo = car.lo;
     g_car.hi = car.hi;
+    shared().electric.store(false, kRelaxed);
     g_car.limiter_pops = shared().limiter_pops.load(kRelaxed);
     exhaust_fx_invalidate_cache();
     auto m = about(car.lo, car.hi);
@@ -298,14 +300,40 @@ void extras_init(const vise_host_api_v1* host, std::uintptr_t image_base) {
     mid_hooks_init(image_base);
 }
 
+namespace {
+// What the game has of the car, once a second.
+void look(const ExtrasCar& car) {
+    const std::uint64_t now = now_ms();
+    if (now - g_car.ecs_ms < (g_car.ecs.ecs_id != 0 ? 1000u : 100u)) return;
+    g_car.ecs_ms = now;
+    const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
+    // One that fails keeps the last to go by; nothing is written to that one.
+    g_car.ecs_now = looked.valid;
+    g_car.pedals = looked.ecs_id != 0 && looked.control != 0;
+    if (looked.valid || !g_car.ecs.valid) g_car.ecs = looked;
+    else g_car.pedals = false;
+}
+}  // namespace
+
+void extras_know(const ExtrasCar& car) {
+    if (g_host == nullptr) return;
+    if (g_idle || g_car.lo != car.lo || g_car.hi != car.hi) meet(car);
+    g_idle = false;
+    const Config& c = config();
+    if (c.engine_damage || c.realistic_electric) look(car);
+    // Its engine need not be found for that.
+    const bool looked = g_car.ecs.ecs_id != 0;
+    SharedState& s = shared();
+    if (looked) s.electric.store(g_car.ecs.is_electric, kRelaxed);
+    g_electric.drive(s, car.lo, car.hi, looked, g_car.ecs.is_electric, c.realistic_electric);
+}
+
 void extras_drive(const ExtrasCar& car, float dt) {
     if (g_host == nullptr) return;
     SharedState& s = shared();
     Telemetry& t = s.telemetry;
     const Config& c = car_config();
     const std::uint64_t now = now_ms();
-    if (g_idle || g_car.lo != car.lo || g_car.hi != car.hi) meet(car);
-    g_idle = false;
     dt = dt > 0.0f && dt < 0.5f ? dt : 0.016f;
 
     s.heavy_truck.store(g_car.truck, kRelaxed);
@@ -360,19 +388,10 @@ void extras_drive(const ExtrasCar& car, float dt) {
     mid_hooks_want(hooks);
     const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off ||
                            c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle ||
-                           c.drift_assist != DriftAssistLevel::Off || (s.one_speed.load(kRelaxed) && c.regen_strength > 0.0f);
-    // These two only have to know whether it is electric.
-    if ((needs_ecs || c.engine_damage || c.realistic_electric) && now - g_car.ecs_ms >= (g_car.ecs.valid ? 1000u : 100u)) {
-        g_car.ecs_ms = now;
-        const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
-        // One that fails keeps the last to go by; nothing is written to that one.
-        g_car.ecs_now = looked.valid;
-        if (looked.valid || !g_car.ecs.valid) g_car.ecs = looked;
-        // The one the gearbox update runs for is certain.
-        if (const std::uint64_t own = s.player.load(kRelaxed); own != 0 && driving) g_car.ecs.gearbox = own;
-    }
-    s.electric.store(g_car.ecs.is_electric, kRelaxed);
-    g_electric.drive(s, car.lo, car.hi, g_car.ecs.valid, g_car.ecs.is_electric, c.realistic_electric);
+                           c.drift_assist != DriftAssistLevel::Off || c.power_slide_protection;
+    if (needs_ecs) look(car);
+    // The one the gearbox update runs for is certain.
+    if (const std::uint64_t own = s.player.load(kRelaxed); own != 0 && driving && g_car.ecs.gearbox != 0) g_car.ecs.gearbox = own;
     const EcsVehicleInfo ecs = needs_ecs ? g_car.ecs : EcsVehicleInfo{};
     if ((c.hud_boost_gauge || !c.exhaust_on_stock) && (g_car.mods_ms == 0 || now - g_car.mods_ms >= 2000)) {
         g_car.mods_ms = now;
@@ -401,9 +420,11 @@ void extras_drive(const ExtrasCar& car, float dt) {
     // What launch control, the limiter and the throttle key's part come to (gearbox_hook), on the engine and the pedal themselves.
     const bool writes = combustion && g_car.ecs_now;
     s.engine_direct_ms.store(writes ? now : 0, kRelaxed);
-    if (writes && recent(s.power_ms.load(kRelaxed), now, 100)) {
-        if (const float rpm = s.engine_set.load(); rpm > 0.0f) ecs_set_engine_rpm(ecs, rpm);
-        if (const float cap = s.pedal_cap.load(); cap < 0.99f && rt > cap && !reverse) ecs_write_pedal(ecs.control, game::ecs::kPedalGasAction, cap, 45);
+    if (recent(s.power_ms.load(kRelaxed), now, 100)) {
+        if (const float rpm = s.engine_set.load(); writes && rpm > 0.0f) ecs_set_engine_rpm(ecs, rpm);
+        // An electric motor goes by the pedal too.
+        const bool pedal = needs_ecs && g_car.pedals && engine && driving && !reverse;
+        if (const float cap = s.pedal_cap.load(); pedal && cap < 0.99f && rt > cap) ecs_write_pedal(ecs.control, game::ecs::kPedalGasAction, cap, 45);
     }
 
     // The assists. Launch control comes before a burnout.
@@ -449,10 +470,10 @@ void extras_drive(const ExtrasCar& car, float dt) {
                                       s.top_rpm.load(), now)
             : EngineBrakeOutput{};
     // An electric car's motor. Never over the driver's own brake, nor in a handbrake turn.
-    const bool regen = s.one_speed.load(kRelaxed) && g_car.ecs_now && ecs.valid && engine && driving && !shop && s.lever() && !neutral && !reverse &&
+    const bool regen = s.one_speed.load(kRelaxed) && g_car.pedals && engine && driving && !shop && s.lever() && !neutral && !reverse &&
                        !staged && !burnout.active && s.rolling_now(now) >= 0 && lt < 0.08f && !s.handbrake() && !s.screen_hidden.load(kRelaxed);
     const float slow = std::max(eb.brake_force, g_car.regen.step(regen ? c.regen_strength : 0.0f, rt, road, dt));
-    if (slow > 0.01f) ecs_write_pedal(ecs.control, game::ecs::kPedalBrakeAction, slow, 45);
+    if (slow > 0.01f) ecs_write_pedal(g_car.ecs.control, game::ecs::kPedalBrakeAction, slow, 45);
     if (const bool pulse = eb.jake_active && eb.jake_pulse; pulse != g_car.jake_pulse) {
         g_car.jake_pulse = pulse;
         const float top = s.top_rpm.load(), revs = top > 100.0f ? std::clamp(s.rpm.load() / top, 0.0f, 1.0f) : 0.5f;

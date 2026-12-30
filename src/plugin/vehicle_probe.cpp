@@ -678,6 +678,7 @@ InVehicle probe(float dt, bool& held) {
     }
     shared().other_vehicle.store(!(car == Handle{}) && kind_of(car) == Kind::Other, std::memory_order_relaxed);
     if (driver == Driver::Player && has_pedals(car)) {
+        extras_know({car.lo, car.hi, lo, hi});
         start_cold(car);
         shared().at_wheel_ms.store(now_ms(), std::memory_order_relaxed);
     }

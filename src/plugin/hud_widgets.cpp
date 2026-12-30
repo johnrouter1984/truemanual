@@ -117,7 +117,7 @@ void draw_widgets(const vise_draw_api_v1* d, const GaugeBox& gauge, const Config
 
     if (const auto* b = box(Widget::ShiftLight)) {
         const float top = s.top_rpm.load(), share = top > 100.0f ? s.rpm.load() / top : 0.0f;
-        const bool staged = mine && s.launch_staged.load(kRelaxed), ready = staged && s.launch_ready.load(kRelaxed);
+        const bool staged = mine && s.launch_staged.load(kRelaxed), ready = staged && (one_speed || s.launch_ready.load(kRelaxed));
         if (staged) {
             p.text(ready ? "LAUNCH READY" : "HOLDING REVS", b->x + b->w * 0.5f, b->y + b->h * 0.5f, 13.0f, ready ? kGreen : kYellow,
                    VISE_TEXT_ALIGN_CENTER);
