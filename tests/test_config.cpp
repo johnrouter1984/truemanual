@@ -8,7 +8,7 @@ TEST_CASE("empty text gives the Manual-6 defaults") {
     const auto r = parse_config("");
     CHECK(r.warnings.empty());
     CHECK(r.config.enabled);
-    CHECK_FALSE(r.config.start_manual);
+    CHECK(r.config.start_mode == StartMode::Automatic);
     CHECK(r.config.shift_up == button::kX);
     CHECK(r.config.shift_down == button::kB);
     CHECK(r.config.use_clutch);
@@ -80,13 +80,27 @@ TEST_CASE("the shipped ini format parses") {
         "hud = 0\n"
         "LOG = yes\n");
     CHECK(r.warnings.empty());
-    CHECK(r.config.start_manual);
+    CHECK(r.config.start_mode == StartMode::Manual);
     CHECK(r.config.shift_up == button::kRB);
     CHECK(r.config.shift_down == button::kLB);
     CHECK(r.config.clutch == 0u);
     CHECK(r.config.over_rev_limit == doctest::Approx(1.2f));
     CHECK_FALSE(r.config.hud);
     CHECK(r.config.log);
+}
+
+TEST_CASE("start_mode: three to pick from, and an older ini's start_manual") {
+    const auto mode = [](const char* text) { return parse_config(text).config.start_mode; };
+    CHECK(mode("start_mode = automatic\n") == StartMode::Automatic);
+    CHECK(mode("start_mode = PRND\n") == StartMode::Selector);
+    CHECK(mode("start_mode = manual\n") == StartMode::Manual);
+    CHECK(mode("start_manual = true\n") == StartMode::Manual);
+    CHECK(mode("start_manual = false\n") == StartMode::Automatic);
+    CHECK(mode("start_manual = true\nstart_mode = prnd\n") == StartMode::Selector);
+    CHECK(mode("start_mode = automatic\nstart_manual = true\n") == StartMode::Automatic);
+    CHECK(mode("start_manual = true\nstart_mode = sideways\n") == StartMode::Manual);
+    CHECK(parse_config("start_mode = sideways\n").warnings.size() == 1);
+    CHECK(parse_config("start_manual = maybe\n").warnings.size() == 1);
 }
 
 TEST_CASE("bad values keep defaults and warn") {

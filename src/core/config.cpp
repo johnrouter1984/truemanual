@@ -45,6 +45,7 @@ ConfigResult parse_config(std::string_view text) {
     if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);  // UTF-8 BOM
 
     int line_no = 0;
+    bool start_mode_given = false;
     while (!text.empty()) {
         const auto nl = text.find('\n');
         auto line = text.substr(0, nl);
@@ -98,7 +99,20 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "key_truck_range") set_key(r.config.keys.range, true);
         else if (key == "key_truck_split") set_key(r.config.keys.split, true);
         else if (key == "key_park") set_key(r.config.keys.park, true);
-        else if (key == "start_manual") set_bool(r.config.start_manual);
+        else if (key == "start_mode") {
+            const auto v = lower(value);
+            const auto to = v == "automatic" || v == "auto" ? std::optional(StartMode::Automatic)
+                            : v == "prnd"                   ? std::optional(StartMode::Selector)
+                            : v == "manual"                 ? std::optional(StartMode::Manual)
+                                                            : std::nullopt;
+            if (to) r.config.start_mode = *to, start_mode_given = true;
+            else bad();
+        }
+        else if (key == "start_manual") {  // what an older ini has; start_mode counts over it
+            bool manual = false;
+            set_bool(manual);
+            if (!start_mode_given) r.config.start_mode = manual ? StartMode::Manual : StartMode::Automatic;
+        }
         else if (key == "shift_up") set_button(r.config.shift_up, false);
         else if (key == "shift_down") set_button(r.config.shift_down, false);
         else if (key == "clutch") set_button(r.config.clutch, true);

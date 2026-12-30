@@ -47,7 +47,7 @@ off by default, turn them on in the settings menu or in the .ini:
 | truck splitter | hold the clutch and press d-pad right | K |
 | park (P R N D only) | shift down past R | P |
 
-it starts in automatic, so switch twice to get to manual. in reverse RT or W drives and LT or S brakes. to start a stalled car press the gas in 1st, N or R, or hold the clutch and the gas if you have the clutch set to needed. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
+it starts in automatic, so switch twice to get to manual. you can also pick which mode the game starts in with "Starting Mode" in the settings. in reverse RT or W drives and LT or S brakes. to start a stalled car press the gas in 1st, N or R, or hold the clutch and the gas if you have the clutch set to needed. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
 
 ### How to use the optional stuff
 

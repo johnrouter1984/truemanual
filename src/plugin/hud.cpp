@@ -177,7 +177,7 @@ void VISE_CALL ini_watch(void* /*user*/, double dt) {
     pad_reader_setup();
     hud_apply(next);
     MT_INFO("hud: ini saved: size %.0f, x %.1f%%, y %.1f%%, %s, prompt x %.1f%% y %.1f%% (reverse_gear and "
-            "start_manual apply on the next start)",
+            "start_mode apply on the next start)",
             static_cast<double>(r.config.hud_size), static_cast<double>(r.config.hud_x),
             static_cast<double>(r.config.hud_y), r.config.speed_unit == SpeedUnit::Mph ? "mph" : "km/h",
             static_cast<double>(r.config.prompt_x), static_cast<double>(r.config.prompt_y));

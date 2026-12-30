@@ -89,7 +89,7 @@ void load_config() {
             static_cast<int>(up.size()), up.data(), static_cast<int>(down.size()), down.data(),
             static_cast<int>(clutch.size()), clutch.data(), static_cast<int>(hands_off.size()), hands_off.data(),
             static_cast<int>(gauge_toggle.size()), gauge_toggle.data(),
-            g_config.start_manual ? "manual" : "auto", g_config.hud,
+            g_config.start_mode == StartMode::Manual ? "manual" : g_config.start_mode == StartMode::Selector ? "prnd" : "auto", g_config.hud,
             static_cast<int>(speed_unit_name(g_config.speed_unit).size()), speed_unit_name(g_config.speed_unit).data(),
             g_config.log);
     if (uses_keys(g_config.input)) {
@@ -126,7 +126,7 @@ bool has_capability(std::string_view name) {
 void input_ready() {
     SharedState& s = plugin::shared();
     if (s.input_ready.load(std::memory_order_relaxed)) return;
-    s.manual.store(g_config.start_manual, std::memory_order_relaxed);
+    s.start_in(g_config.start_mode);
     s.input_ready.store(true, std::memory_order_release);
 }
 
@@ -204,7 +204,7 @@ void try_inputs() {
                 how += (how.empty() ? "press the " : " or the ") + key_name(g_config.keys.toggle) + " key";
             if (how.empty()) how = "no switch key";
             MT_INFO("input: %s%s; starting in %s (%s to switch)", in->name(), uses_keys(g_config.input) ? " + keyboard" : "",
-                    g_config.start_manual ? "MANUAL" : "automatic", how.c_str());
+                    plugin::shared().by_hand() ? "MANUAL" : plugin::shared().selecting() ? "automatic with P R N D" : "automatic", how.c_str());
             return;
         }
         case plugin::InstallResult::NotYet:

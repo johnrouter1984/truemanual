@@ -16,7 +16,7 @@
 namespace mt {
 
 enum class PauseRow : std::size_t {
-    StartManual,
+    StartMode,
     NeutralGear,
     OverRevLimit,
     IdleCreep,

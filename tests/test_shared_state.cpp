@@ -59,6 +59,26 @@ TEST_CASE("the switch flips manual and forgets the held gear and pending shifts"
     CHECK_FALSE(s.selecting());
 }
 
+TEST_CASE("a session starts in the mode picked") {
+    SharedState s;
+    s.set_selector(true);
+    s.start_in(StartMode::Selector);
+    CHECK(s.selecting());
+    s.toggle();
+    CHECK(s.by_hand());
+    s.start_in(StartMode::Manual);
+    CHECK(s.by_hand());
+    s.start_in(StartMode::Automatic);
+    CHECK_FALSE(s.lever());
+    // Without P R N D there is only the game's own to start in.
+    SharedState off;
+    off.set_selector(false);
+    off.start_in(StartMode::Selector);
+    CHECK_FALSE(off.lever());
+    off.toggle();
+    CHECK(off.by_hand());
+}
+
 TEST_CASE("with P R N D the switch goes through automatic, that and manual") {
     SharedState s;
     s.set_selector(true);

@@ -17,6 +17,10 @@ namespace mt {
 // The unit road speed is shown in (the gauge and the log). The game gives m/s.
 enum class SpeedUnit : std::uint8_t { Kmh, Mph };
 
+// What a session starts in, in the order the switch goes through them. Selector: P, R, N, D.
+enum class StartMode : std::uint8_t { Automatic, Selector, Manual };
+
+
 inline float speed_in(SpeedUnit u, float metres_per_second) {
     return metres_per_second * (u == SpeedUnit::Mph ? 2.2369363f : 3.6f);
 }
@@ -45,7 +49,7 @@ inline constexpr std::size_t kWidgetCount = 9;
 
 struct Config {
     bool enabled = true;                    // VICTORY_MANUAL=0 → enabled = false
-    bool start_manual = false;              // VICTORY_MANUAL=1
+    StartMode start_mode = StartMode::Automatic;  // VICTORY_MANUAL=1: manual
     InputMode input = InputMode::Auto;      // where the shift controls are (not in Manual-6)
     KeyBindings keys;                       // input = keyboard: [ up, ] down, - clutch, = manual/auto
     // input = gamepad: shift_up, shift_down, clutch (hands_off and gauge_toggle work in both modes)

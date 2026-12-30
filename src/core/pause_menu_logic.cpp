@@ -77,7 +77,6 @@ void set_clutch(Config& c, int index) {
 
 bool Config::* toggle_of(PauseRow row) {
     switch (row) {
-        case PauseRow::StartManual: return &Config::start_manual;
         case PauseRow::NeutralGear: return &Config::neutral_gear;
         case PauseRow::IdleCreep: return &Config::idle_creep;
         case PauseRow::ShiftThrottleCut: return &Config::shift_throttle_cut;
@@ -195,6 +194,9 @@ bool reset_row(Config& c, std::size_t i, bool try_only) {
     } else if (row == PauseRow::Input) {
         changed = c.input != kFresh.input;
         next.input = kFresh.input;
+    } else if (row == PauseRow::StartMode) {
+        changed = c.start_mode != kFresh.start_mode;
+        next.start_mode = kFresh.start_mode;
     } else if (row == PauseRow::UseClutch) {
         changed = clutch_index(c) != clutch_index(kFresh);
         set_clutch(next, clutch_index(kFresh));
@@ -221,13 +223,14 @@ PauseRowMeta pause_row_meta(PauseRow row) {
     }
     const bool slider = slider_of(row) != nullptr, toggle = toggle_of(row) != nullptr;
     const auto meta = [&](std::string_view label, std::string_view title, std::string_view a, std::string_view b) {
-        return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit || row == PauseRow::Input || row == PauseRow::UseClutch,
+        return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit || row == PauseRow::Input || row == PauseRow::UseClutch ||
+                                row == PauseRow::StartMode,
                             pad_of(row) != nullptr, key_of(row) != nullptr};
     };
     switch (row) {
-        case PauseRow::StartManual:
-            return meta("Start in Manual", "START IN MANUAL", "Start every session in manual instead of automatic.",
-                        "Applies the next time the game starts.");
+        case PauseRow::StartMode:
+            return meta("Starting Mode", "STARTING MODE", "What you are in when the game starts: automatic, P / R / N / D or manual.",
+                        "Applies the next time. With P / R / N / D off under DRIVING, that one starts in automatic.");
         case PauseRow::NeutralGear:
             return meta("Neutral Gear", "NEUTRAL GEAR", "Neutral between reverse and 1st: the engine revs free.",
                         "Off: down from 1st goes straight to reverse.");
@@ -333,7 +336,7 @@ const std::string_view kPauseTabNames[kPauseTabCount] = {"SETTINGS", "CONTROLS",
 std::string_view pause_heading(std::size_t i) {
     if (const Extra* e = extra_of(i)) return e->section;
     switch (static_cast<PauseRow>(i)) {
-        case PauseRow::StartManual: return "GEARBOX";
+        case PauseRow::StartMode: return "GEARBOX";
         case PauseRow::IdleCreep: return "REALISM";
         case PauseRow::Gauge: return "GAUGE";
         case PauseRow::CheckUpdates: return "MOD";
@@ -434,7 +437,7 @@ void PauseMenuState::apply(PauseAction action) {
                 if (e->kind != Extra::Kind::Number) apply({PauseActionKind::Right, false});
             } else if (row == PauseRow::ResetDefaults) {
                 Config fresh;
-                fresh.start_manual = values.start_manual;
+                fresh.start_mode = values.start_mode;
                 fresh.speed_unit = values.speed_unit;
                 for (const PauseRow r : kPadRows) fresh.*pad_of(r) = values.*pad_of(r);
                 fresh.keys = values.keys;
@@ -489,6 +492,8 @@ void PauseMenuState::apply(PauseAction action) {
     } else if (row == PauseRow::Input) {
         const auto [index, count] = selector_position(selected);
         values.input = kInputs[(index - 1 + count + static_cast<std::size_t>(dir + 1) - 1) % count];
+    } else if (row == PauseRow::StartMode) {
+        values.start_mode = static_cast<StartMode>((static_cast<int>(values.start_mode) + dir + 3) % 3);
     } else if (row == PauseRow::UseClutch) {
         set_clutch(values, (clutch_index(values) + dir + 3) % 3);
     } else {
@@ -638,6 +643,7 @@ std::pair<std::size_t, std::size_t> PauseMenuState::selector_position(std::size_
         const auto at = std::find(std::begin(kInputs), std::end(kInputs), values.input);
         return {static_cast<std::size_t>(at - std::begin(kInputs)) + 1u, std::size(kInputs)};
     }
+    if (static_cast<PauseRow>(i) == PauseRow::StartMode) return {static_cast<std::size_t>(values.start_mode) + 1u, 3u};
     if (static_cast<PauseRow>(i) == PauseRow::UseClutch) return {static_cast<std::size_t>(clutch_index(values)) + 1u, 3u};
     if (static_cast<PauseRow>(i) != PauseRow::SpeedUnit) return {1u, 1u};
     return {values.speed_unit == SpeedUnit::Mph ? 1u : 2u, 2u};
@@ -658,6 +664,8 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
         case PauseRow::HudX: return fixed(values.hud_x, 1) + "%";
         case PauseRow::HudY: return fixed(values.hud_y, 1) + "%";
         case PauseRow::SpeedUnit: return values.speed_unit == SpeedUnit::Mph ? "MPH" : "KM/H";
+        case PauseRow::StartMode:
+            return values.start_mode == StartMode::Manual ? "Manual" : values.start_mode == StartMode::Selector ? "P / R / N / D" : "Automatic";
         case PauseRow::UseClutch: return !values.use_clutch ? "Off" : values.clutch_needed ? "Needed" : "Optional";
         case PauseRow::Input:
             return values.input == InputMode::Auto ? "Both" : values.input == InputMode::Gamepad ? "Controller" : "Keyboard";
@@ -685,7 +693,8 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
     const auto num = [&](std::string_view key, float Config::* f, int digits) {
         if (std::fabs(c.*f - old.*f) > 0.001f) entries.push_back({std::string(key), fixed(c.*f, digits)});
     };
-    flag("start_manual", &Config::start_manual);
+    if (c.start_mode != old.start_mode)
+        entries.push_back({"start_mode", c.start_mode == StartMode::Manual ? "manual" : c.start_mode == StartMode::Selector ? "prnd" : "automatic"});
     flag("neutral_gear", &Config::neutral_gear);
     if (std::fabs(c.over_rev_limit - old.over_rev_limit) > 0.001f)
         entries.push_back({"over_rev_limit", c.over_rev_limit <= 0.0f ? "off" : fixed(c.over_rev_limit, 2)});

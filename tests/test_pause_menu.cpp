@@ -43,9 +43,9 @@ TEST_CASE("pause menu: sliders step, stop at their ends and can be off") {
     CHECK(st.values.hud_size == doctest::Approx(400.0f));
 }
 
-TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row") {
+TEST_CASE("pause menu: reset keeps the starting mode, the unit and what has no row") {
     Config c;
-    c.start_manual = true;
+    c.start_mode = StartMode::Manual;
     c.speed_unit = SpeedUnit::Mph;
     c.stall_engine = true;
     c.shift_up = button::kB;
@@ -57,7 +57,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     st.apply({PauseActionKind::Accept});
     Config out = c;
     st.apply_to(out);
-    CHECK(out.start_manual);
+    CHECK(out.start_mode == StartMode::Manual);
     CHECK(out.speed_unit == SpeedUnit::Mph);
     CHECK_FALSE(out.stall_engine);
     CHECK(out.shift_up == button::kB);
@@ -254,6 +254,25 @@ TEST_CASE("without a clutch button on the pad the page says what works the clutc
     st.select(static_cast<std::size_t>(PauseRow::PadClutch));
     st.apply({PauseActionKind::Clear});
     CHECK(st.notice.empty());
+}
+
+TEST_CASE("the starting mode row goes around, and an older ini's start_manual doesn't win over it") {
+    for (const std::string ini : {"", "start_manual = true\n", "start_manual = false\n", "start_mode = prnd\n"}) {
+        PauseMenuState st;
+        st.open_with(parse_config(ini).config);
+        const auto row = static_cast<std::size_t>(PauseRow::StartMode);
+        st.select(row);
+        CHECK(pause_row_meta(PauseRow::StartMode).is_selector);
+        const auto from = st.values.start_mode;
+        for (int i = 0; i < 3; ++i) {
+            CHECK(st.selector_position(row) == std::pair<std::size_t, std::size_t>{static_cast<std::size_t>(st.values.start_mode) + 1u, 3u});
+            CHECK(parse_config(update_ini_from_pause_state(ini, st)).config.start_mode == st.values.start_mode);
+            st.apply({PauseActionKind::Right});
+        }
+        CHECK(st.values.start_mode == from);
+        st.apply({PauseActionKind::Left});
+        CHECK(static_cast<int>(st.values.start_mode) == (static_cast<int>(from) + 2) % 3);
+    }
 }
 
 TEST_CASE("the clutch row: off, optional, needed, and back again") {
