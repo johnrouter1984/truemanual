@@ -316,7 +316,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
         g_car.armed = ask(native::kIsPedArmed, a, 1) && static_cast<std::uint32_t>(a.returns[0]) != 0;
     }
     s.armed.store(c.auto_clutch_when_armed && g_car.armed, kRelaxed);
-    if (s.input_ready.load(kRelaxed) && g_weapon.step(c.auto_switch_weapon_manual, g_car.armed, s.manual.load(kRelaxed), now)) flip_for_weapon();
+    if (s.input_ready.load(kRelaxed) && g_weapon.step(c.auto_switch_weapon_manual, g_car.armed, s.manual.load(kRelaxed), now, s.selecting())) flip_for_weapon();
 
     const float road = s.road_speed.load(), rt = s.throttle(), lt = std::max(s.pad_lt.load(), s.key_brake.load());
     const bool driving = s.driving(now), engine = !s.engine_off.load(kRelaxed);

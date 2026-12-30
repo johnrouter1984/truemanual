@@ -517,10 +517,10 @@ struct SharedState {
         return true;
     }
 
-    // The switch was pressed: the game's automatic, manual, P R N D if it is offered, and around again.
+    // The switch was pressed: the game's automatic, P R N D if it is offered, manual, and around again.
     void toggle() {
-        if (manual.load(std::memory_order_relaxed)) set_automatic(selector_offered.load(std::memory_order_relaxed));
-        else if (selector.load(std::memory_order_relaxed)) set_automatic(false);
+        if (manual.load(std::memory_order_relaxed)) set_automatic(false);
+        else if (selector_offered.load(std::memory_order_relaxed) && !selector.load(std::memory_order_relaxed)) set_automatic(true);
         else set_manual();
     }
 

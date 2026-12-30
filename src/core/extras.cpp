@@ -115,7 +115,7 @@ constexpr Words kOff = "Default: off.", kOn = "Default: on.";
 constexpr auto kExtras = std::to_array<Extra>({
     // ---- DRIVING ----
     flag<&Config::real_auto_mode>(Tab::Driving, "AUTOMATIC", "real_auto_mode", "P / R / N / D",
-        "A third mode after automatic and manual: the shift buttons go through P, R, N and D.",
+        "A third mode, between automatic and manual: the shift buttons go through P, R, N and D.",
         "The brake only ever brakes and {throttle} drives, in reverse too. Off: only automatic and manual."),
     flag<&Config::auto_sport_mode>(Tab::Driving, {}, "auto_sport_mode", "Sport", "P / R / N / D gets an S after D.",
         "In S it shifts fast, holds each gear to the redline and the exhaust is louder.", [](const Config& c) { return c.real_auto_mode; }),

@@ -132,6 +132,16 @@ TEST_CASE("automatic while armed: manual comes back once the weapon is away") {
     CHECK_FALSE(w.step(true, true, false, 4000));
     CHECK_FALSE(w.step(true, false, false, 5000));
     CHECK_FALSE(w.step(true, false, false, 5500));
+    // Gone on to P R N D with it out: that is the player's word too, and so is manual after it.
+    WeaponSwitch p;
+    CHECK(p.step(true, true, true, 1000));
+    CHECK_FALSE(p.step(true, true, false, 1100));
+    CHECK_FALSE(p.step(true, true, false, 1200, true));
+    CHECK_FALSE(p.step(true, true, true, 1300));
+    CHECK_FALSE(p.step(true, true, false, 1400, true));
+    CHECK_FALSE(p.step(true, false, false, 1500, true));
+    CHECK_FALSE(p.step(true, false, false, 2500, true));
+    CHECK(p.step(true, true, true, 3000));
     // Out of the car, or turned off.
     CHECK(w.step(true, true, true, 6000));
     CHECK(w.step(false, true, false, 6010));
