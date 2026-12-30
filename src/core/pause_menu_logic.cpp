@@ -287,10 +287,10 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Reset Controls", "RESET CONTROLS", "Puts every button and key here back to how it came.", "");
         case PauseRow::PadUp:
             return meta("Shift Up", "SHIFT UP", "Tap to shift up. Hold for the button's normal job.",
-                        "Press both shift buttons together to switch manual and automatic.");
+                        "Press both together to go through automatic, manual and P / R / N / D.");
         case PauseRow::PadDown:
             return meta("Shift Down", "SHIFT DOWN", "Tap to shift down. Hold for the button's normal job.",
-                        "Press both shift buttons together to switch manual and automatic.");
+                        "Press both together to go through automatic, manual and P / R / N / D.");
         case PauseRow::PadGauge:
             return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "In a car, hold Hands-Off and press this.", "");
         case PauseRow::PadHandsOff:
@@ -307,7 +307,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::KeyUp: return meta("Shift Up", "SHIFT UP", "Press to shift up.", "");
         case PauseRow::KeyDown: return meta("Shift Down", "SHIFT DOWN", "Press to shift down.", "");
         case PauseRow::KeyToggle:
-            return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to switch between the two.", "");
+            return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to go through automatic, manual and P / R / N / D.", "");
         case PauseRow::KeyGauge: return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "Press in a car.", "");
         case PauseRow::KeyClutch:
             return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it to shift and to stop, and to start the engine.", "Needs Clutch turned on above.");
@@ -322,7 +322,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::KeySplit:
             return meta("Truck Splitter", "TRUCK SPLITTER", "Switches a heavy truck's half gear.", "Needs Range and Splitter, under DRIVING.");
         case PauseRow::KeyPark:
-            return meta("Park", "PARK", "Puts the selector in P, or from P in D.", "Needs P / R / N / D, under DRIVING.");
+            return meta("Park", "PARK", "With P / R / N / D: puts the selector in P, or from P in D.", "Needs P / R / N / D, under DRIVING.");
         case PauseRow::FirstExtra: break;
     }
     return {};

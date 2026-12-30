@@ -12,14 +12,15 @@ on by default:
 - your engine takes damage from bad shifts
 - revs fall slower while you shift
 - the car creeps when idling in gear
-- goes back to 1st when you stop. turn it off if you want the car to stay in whatever gear it was left in
-- P R N D mode for automatic
+- the car stays in whatever gear it was left in
+- 3 modes to switch between: automatic, manual, and P R N D automatic
 - brake lights stay on when you are stopped in automatic
 - the clutch button is the games again while you have a gun out
 - brake holds the car while you are on the gas, so you can do burnouts and donuts
 
 off by default, turn them on in the settings menu or in the .ini:
 - needing the clutch to shift, and stalling
+- going back to 1st when you stop
 - S for sport in P R N D
 - launch control, line lock, traction control and stability control
 - soft or hard rev limiter, stronger engine braking
@@ -40,7 +41,7 @@ off by default, turn them on in the settings menu or in the .ini:
 | shift up | X | [ |
 | shift down | B | ] |
 | clutch | LB | - |
-| manual / automatic | press both shift buttons together | = |
+| automatic > manual > P R N D | press both shift buttons together | = |
 | show / hide gauge | hold down on the d-pad and press B | 0 |
 | truck low / high range | hold the clutch and press d-pad up | L |
 | truck splitter | hold the clutch and press d-pad right | K |
@@ -78,7 +79,8 @@ most of these are off by default, turn them on first in the DRIVING tab of the s
 - hold the brake and the gas while stopped or going slow. the front wheels lock and the back ones spin
 
 **P R N D**
-- on by default. turn it off if you want the games normal automatic back
+- its the third mode. switch once for manual and again for P R N D, one more goes back to the games normal automatic. the gear on the gauge is blue while youre in it
+- turn it off if you only want to switch between automatic and manual
 - this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
 - you have to be almost stopped to go into R or P
 - P holds the car with the handbrake
@@ -89,7 +91,7 @@ most of these are off by default, turn them on first in the DRIVING tab of the s
 - it holds every gear to the redline, shifts fast and the exhaust gets louder. the gear on the gauge turns orange while its in S
 
 **shift yourself for a moment**
-- also for automatic, with P R N D off. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
+- for the games normal automatic. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
 
 **clutch bite**
 - on by default at 35%
@@ -105,7 +107,7 @@ most of these are off by default, turn them on first in the DRIVING tab of the s
 - your controller needs motors in the triggers, like an xbox one. it might not work on every runner
 
 **switch with hands-off**
-- hold down on the d-pad and press A or click the right stick (you pick which) to go between manual and automatic
+- hold down on the d-pad and press A or click the right stick (you pick which) to go to the next mode
 
 **soft throttle key**
 - W only gives part of the gas so you dont spin as easy. double tap it for full gas. you can change how much it gives

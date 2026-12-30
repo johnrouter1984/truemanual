@@ -56,6 +56,41 @@ TEST_CASE("the switch flips manual and forgets the held gear and pending shifts"
     CHECK(s.toggles == 1u);
     s.toggle();
     CHECK_FALSE(s.manual);
+    CHECK_FALSE(s.selecting());
+}
+
+TEST_CASE("with P R N D the switch goes through automatic, manual and that") {
+    SharedState s;
+    s.set_selector(true);
+    CHECK_FALSE(s.lever());  // it starts in the game's own
+    for (int round = 0; round < 2; ++round) {
+        s.toggle();
+        CHECK(s.by_hand());
+        CHECK_FALSE(s.selecting());
+        s.parked = true;
+        s.toggle();
+        CHECK(s.selecting());
+        CHECK_FALSE(s.by_hand());
+        CHECK_FALSE(s.parked);
+        s.toggle();
+        CHECK_FALSE(s.lever());
+    }
+    // Turned off in the settings while in it: the game's own at once. Manual isn't touched.
+    s.toggle();
+    s.toggle();
+    const auto before = s.toggles.load();
+    s.set_selector(true);
+    CHECK(s.toggles == before);
+    s.set_selector(false);
+    CHECK_FALSE(s.lever());
+    CHECK(s.toggles == before + 1);
+    s.toggle();
+    s.set_selector(true);
+    s.set_selector(false);
+    CHECK(s.by_hand());
+    CHECK(s.toggles == before + 2);
+    s.toggle();
+    CHECK_FALSE(s.lever());
 }
 
 TEST_CASE("a new player car starts from its own gear") {

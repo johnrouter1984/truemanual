@@ -87,13 +87,13 @@ struct Config {
     bool log = false;                       // VICTORY_MANUAL_LOG=1
 
     // The optional features, most off as they come. What each does: core/extras.cpp.
-    bool real_auto_mode = true;
+    bool real_auto_mode = true;            // the switch goes through P R N D too
     bool auto_sport_mode = false;
     bool auto_fast_shifts = false;
     bool auto_temp_manual = false;
     HoldGear auto_hold_gear = HoldGear::Off;
     bool auto_brake_lights = true;
-    bool auto_downshift_first = true;
+    bool auto_downshift_first = false;
     float clutch_bite = 0.35f;              // 0 = off, else 0.10 to 0.90
     bool rev_retention = true;
     EngineBrakeMode engine_braking = EngineBrakeMode::Off;

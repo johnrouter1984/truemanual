@@ -51,6 +51,13 @@ struct Car {
 bool g_idle = true;
 WeaponSwitch g_weapon;  // stays over a change of cars
 
+// Manual to the game's automatic, or back.
+void flip_for_weapon() {
+    SharedState& s = shared();
+    if (s.manual.load(kRelaxed)) s.set_automatic(false);
+    else s.set_manual();
+}
+
 // real_world_tunes: the car that has one now, and the caps on its engine from before.
 TuneMemory g_tunes;
 struct Tuned {
@@ -309,7 +316,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
         g_car.armed = ask(native::kIsPedArmed, a, 1) && static_cast<std::uint32_t>(a.returns[0]) != 0;
     }
     s.armed.store(c.auto_clutch_when_armed && g_car.armed, kRelaxed);
-    if (s.input_ready.load(kRelaxed) && g_weapon.step(c.auto_switch_weapon_manual, g_car.armed, s.manual.load(kRelaxed), now)) s.toggle();
+    if (s.input_ready.load(kRelaxed) && g_weapon.step(c.auto_switch_weapon_manual, g_car.armed, s.manual.load(kRelaxed), now)) flip_for_weapon();
 
     const float road = s.road_speed.load(), rt = s.throttle(), lt = std::max(s.pad_lt.load(), s.key_brake.load());
     const bool driving = s.driving(now), engine = !s.engine_off.load(kRelaxed);
@@ -475,7 +482,7 @@ void extras_idle() {
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);
     s.engine_direct_ms.store(0, kRelaxed);
-    if (g_weapon.step(false, false, s.manual.load(kRelaxed), now_ms())) s.toggle();
+    if (g_weapon.step(false, false, s.manual.load(kRelaxed), now_ms())) flip_for_weapon();
     mid_hooks_set_echo(ExhaustDynamics::Off, 0.0f);
     mid_hooks_set_target(0, 0, 0, 0, false, 0.0f, false, now_ms());
     mid_hooks_set_wheel_brake({});

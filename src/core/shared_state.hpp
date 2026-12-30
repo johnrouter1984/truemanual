@@ -202,7 +202,8 @@ struct SharedState {
 
     // Input thread → physics thread.
     std::atomic<bool> manual{false};
-    std::atomic<bool> selector{false};     // automatic has P, R, N, D (real_auto_mode)
+    std::atomic<bool> selector{false};     // automatic with P, R, N, D rather than the game's own
+    std::atomic<bool> selector_offered{false};  // the switch goes through it too (real_auto_mode)
     std::atomic<bool> scooter{false};      // the player rides one, and those stay automatic (skip_scooters)
     std::atomic<bool> armed{false};        // a weapon is out, so the clutch button is the game's (auto_clutch_when_armed)
     // Manual, the selector, and either: the driver picks reverse and LT only brakes.
@@ -516,15 +517,29 @@ struct SharedState {
         return true;
     }
 
-    // The switch was pressed: flip manual and start from the gear in.
+    // The switch was pressed: the game's automatic, manual, P R N D if it is offered, and around again.
     void toggle() {
-        manual.store(!manual.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        if (manual.load(std::memory_order_relaxed)) set_automatic(selector_offered.load(std::memory_order_relaxed));
+        else if (selector.load(std::memory_order_relaxed)) set_automatic(false);
+        else set_manual();
+    }
+
+    // Either starts from the gear in.
+    void set_manual() {
+        manual.store(true, std::memory_order_relaxed);
+        selector.store(false, std::memory_order_relaxed);
+        start_over();
+    }
+    void set_automatic(bool with_selector) {
+        selector.store(with_selector, std::memory_order_relaxed);
+        manual.store(false, std::memory_order_relaxed);
         start_over();
     }
 
-    // The selector turned on or off in the settings.
-    void set_selector(bool on) {
-        if (selector.exchange(on, std::memory_order_relaxed) != on && !manual.load(std::memory_order_relaxed)) start_over();
+    // P R N D turned on or off in the settings: on, the switch gets to it; off, it is the game's automatic at once.
+    void set_selector(bool offered) {
+        selector_offered.store(offered, std::memory_order_relaxed);
+        if (!offered && selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed)) set_automatic(false);
     }
 
     void start_over() {

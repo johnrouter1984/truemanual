@@ -156,7 +156,7 @@ TEST_CASE("a slipping clutch gives back only what it took") {
 
 TEST_CASE("the selector maps the pedals as manual does, and P holds the car") {
     SharedState s;
-    s.set_selector(true);
+    s.set_automatic(true);
     CHECK(s.selecting());
     CHECK(s.lever());
     s.in_vehicle.store(static_cast<std::int8_t>(InVehicle::Yes));
@@ -169,7 +169,7 @@ TEST_CASE("the selector maps the pedals as manual does, and P holds the car") {
     s.road_speed.store(5.0f);
     CHECK_FALSE(s.wants_hold(1000));
     s.road_speed.store(0.0f);
-    s.toggle();
+    s.set_manual();
     CHECK(s.by_hand());
     CHECK_FALSE(s.parked.load());
     CHECK_FALSE(s.wants_hold(1000));

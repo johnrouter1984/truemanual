@@ -36,7 +36,7 @@ TEST_CASE("extras: the table is whole") {
 TEST_CASE("extras: how they come, in an old ini too") {
     const Config c = parse_config("hud = true\n").config;
     CHECK(c.real_auto_mode);
-    CHECK(c.auto_downshift_first);
+    CHECK_FALSE(c.auto_downshift_first);
     CHECK(c.clutch_bite == doctest::Approx(0.35f));
     CHECK(c.rev_retention);
     CHECK(c.auto_brake_lights);

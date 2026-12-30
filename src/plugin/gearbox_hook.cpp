@@ -821,7 +821,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     }
     if (const auto t = s.toggles.load(kRelaxed); t != g_seen.toggles) {
         g_seen.toggles = t;
-        MT_INFO("switched to %s", s.manual.load(kRelaxed) ? "MANUAL" : "automatic");
+        MT_INFO("switched to %s", s.manual.load(kRelaxed) ? "MANUAL" : s.selecting() ? "automatic with P R N D" : "automatic");
     }
     if (const auto p = s.players_found.load(kRelaxed); p != g_seen.players) {
         g_seen.players = p;
@@ -863,7 +863,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     MT_INFO("gb=%llx %s gear=%d->%d held=%d count=%d hi=%d lo=%d drive=%d thr=%.2f rt=%.2f rpm=%.0f top=%.0f "
             "(%.0f%%) speed=%.0f %.*s clutch=%d in_vehicle=%d reverse=%d pad_lt=%.2f game_lt=%.2f game_rt=%.2f "
             "stopped=%d rolling=%d hold=%d off=%d idles_at=%.1f wheel=%d kept=%u freed=%u trigger_reads=%u",
-            static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : "auto",
+            static_cast<unsigned long long>(s.player.load(kRelaxed)), s.manual.load(kRelaxed) ? "manual" : s.selecting() ? "prnd" : "auto",
             g_reading.engaged.load(kRelaxed), g_reading.wanted.load(kRelaxed), s.held.load(kRelaxed),
             g_reading.count.load(kRelaxed), g_reading.highest.load(kRelaxed), g_reading.lowest.load(kRelaxed),
             g_reading.drive.load(kRelaxed), static_cast<double>(g_reading.throttle.load()),
