@@ -84,17 +84,18 @@ struct RevLimiterOutput {
     bool pop_trigger = false;
 };
 
+// Works from where the car's own revs peak, a little above top_rpm in most.
 struct RevLimiter {
     std::uint64_t next_bounce_ms = 0;
+    std::uint64_t peak_ms = 0;  // when the revs last went higher
+    float peak_rpm = 0.0f;
+    float ceiling_rpm = 0.0f;  // > 0: at work, from these
     bool cut_phase = false;
 
-    // `direct`: the engine's speed can be set, so the hard one bounces that and leaves the throttle alone.
+    // `direct`: the engine's speed can be set, so both hold it exactly.
     RevLimiterOutput step(RevLimiterMode mode, float rpm, float top_rpm, float raw_rt, std::uint64_t now_ms, bool direct = false);
 
-    void reset() {
-        next_bounce_ms = 0;
-        cut_phase = false;
-    }
+    void reset() { *this = {}; }
 };
 
 // ---- Engine Braking & Jake Brake --------------------------------------------
@@ -218,7 +219,7 @@ struct AssistOutput {
 };
 
 AssistOutput evaluate_driving_assists(AssistLevel esc, bool power_slide_protect, bool burnout_active,
-                                      float road_speed_ms, float drift_angle_deg, float lateral_vel);
+                                      float road_speed_ms, float raw_rt, float drift_angle_deg, float lateral_vel);
 
 // ---- Heavy Truck Range & Splitter Multiplier --------------------------------
 inline float truck_final_drive_multiplier(TruckMode mode, bool is_heavy_truck, bool low_range, bool split_hi) {

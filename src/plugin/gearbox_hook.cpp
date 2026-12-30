@@ -758,6 +758,17 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     };
     show(b);
 
+    // Braking hard the game asks for a lower gear all the same: the shift wouldn't come, but its sound would.
+    const auto stay = [&] {
+        if (yields || neutral || c.gear < b.first || limits.highest != c.gear || field<std::int32_t>(gearbox, gb::kEngaged) != c.gear ||
+            field<std::int32_t>(gearbox, gb::kWanted) == c.gear)
+            return;
+        set_field<std::int32_t>(gearbox, gb::kWanted, c.gear);
+        set_field<float>(gearbox, gb::kShiftTimer, 0.0f);
+        if (const auto d = field<std::int32_t>(gearbox, gb::kDriveState); d == kNoDrive || d == kDriveFading) full_drive(gearbox);
+    };
+    stay();
+    b = view_of(gearbox);
     set_field<std::int32_t>(gearbox, gb::kHighest, limits.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, limits.lowest);
     // Held still for the brake key the game means to drive the other way: no revving for that.
@@ -777,6 +788,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     g_original(gearbox, out.gas, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
     set_field<std::int32_t>(gearbox, gb::kHighest, b.highest);
     set_field<std::int32_t>(gearbox, gb::kLowest, b.lowest);
+    stay();
     if (reverse_gear) {
         keep_side(gearbox, key, c.gear == b.reverse, yields ? -1 : limits.highest);
         show(view_of(gearbox));

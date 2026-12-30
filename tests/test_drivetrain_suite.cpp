@@ -67,20 +67,48 @@ TEST_CASE("launch control sets the engine: it climbs, bounces, and doesn't bog a
     CHECK(over);
 }
 
-TEST_CASE("the hard limiter bounces the engine itself and leaves the throttle alone") {
+TEST_CASE("the limiter lets the revs climb to the car's own peak and works from there") {
+    // An engine that climbs to 7400 of 7000 and stays, at `rate` rpm a second.
+    const auto run = [](RevLimiterMode mode, bool direct, float rate) {
+        RevLimiter rl;
+        RevLimiterOutput first;
+        float rpm = 6400.0f, at = 0.0f;
+        for (std::uint64_t t = 1000; t < 30000 && at == 0.0f; t += 5) {
+            rpm = std::min(7400.0f, rpm + rate * 0.005f);
+            first = rl.step(mode, rpm, 7000.0f, 1.0f, t, direct);
+            if (first.cutting) at = rpm;
+        }
+        return at;
+    };
+    for (const float rate : {3000.0f, 300.0f, 60.0f})
+        for (const auto mode : {RevLimiterMode::Soft, RevLimiterMode::Hard}) {
+            CHECK(run(mode, true, rate) == 7400.0f);
+            CHECK(run(mode, false, rate) == 7400.0f);
+        }
     RevLimiter rl;
-    CHECK(rl.step(RevLimiterMode::Hard, 6500.0f, 7000.0f, 1.0f, 1000, true).engine_rpm == 0.0f);
     int pops = 0, lows = 0, highs = 0;
-    for (std::uint64_t t = 1010; t < 2010; t += 10) {
-        const auto o = rl.step(RevLimiterMode::Hard, 7000.0f, 7000.0f, 1.0f, t, true);
-        CHECK(o.throttle_mult == 1.0f);
-        (o.engine_rpm < 6600.0f ? lows : highs)++;
+    for (std::uint64_t t = 1000; t < 2100; t += 10) {
+        const auto o = rl.step(RevLimiterMode::Hard, t < 1500 || !rl.cut_phase ? 7400.0f : 7100.0f, 7000.0f, 1.0f, t, true);
+        if (t < 1080) CHECK_FALSE(o.cutting);
+        if (!o.cutting) continue;
+        CHECK(o.throttle_mult == (o.engine_rpm < 7400.0f ? 0.0f : 1.0f));
+        (o.engine_rpm < 7400.0f ? lows : highs)++;
         pops += o.pop_trigger;
     }
     CHECK(pops >= 8);
     CHECK(lows > 40);
     CHECK(highs > 30);
-    CHECK(rl.step(RevLimiterMode::Soft, 7300.0f, 7000.0f, 1.0f, 3000, true).engine_rpm == 7000.0f);
+    // The next gear, or off the throttle: over.
+    CHECK_FALSE(rl.step(RevLimiterMode::Hard, 5200.0f, 7000.0f, 1.0f, 2110, true).cutting);
+    CHECK_FALSE(rl.step(RevLimiterMode::Hard, 7100.0f, 7000.0f, 1.0f, 2120, true).cutting);
+    // By the throttle alone a cut may take the revs further down: still the same limit.
+    RevLimiter own;
+    for (std::uint64_t t = 1000; t < 1200; t += 10) (void)own.step(RevLimiterMode::Hard, 7400.0f, 7000.0f, 1.0f, t);
+    (void)own.step(RevLimiterMode::Hard, 6300.0f, 7000.0f, 1.0f, 1210);
+    CHECK(own.ceiling_rpm == 7400.0f);
+    // Way past it (a downshift): at once.
+    CHECK(rl.step(RevLimiterMode::Soft, 7900.0f, 7000.0f, 1.0f, 3000, true).engine_rpm == 7900.0f);
+    CHECK_FALSE(rl.step(RevLimiterMode::Soft, 7900.0f, 7000.0f, 0.0f, 3010, true).cutting);
     CHECK(rl.step(RevLimiterMode::Stock, 7300.0f, 7000.0f, 1.0f, 3000, true).engine_rpm == 0.0f);
 }
 
@@ -150,11 +178,12 @@ TEST_CASE("evaluate_burnout activates TwoPedal and LineLock appropriately") {
 }
 
 TEST_CASE("ESC and the slide protection step in on the slide angle") {
-    const auto out = evaluate_driving_assists(AssistLevel::Full, true, false, 10.0f, 22.0f, 4.0f);
+    const auto out = evaluate_driving_assists(AssistLevel::Full, true, false, 10.0f, 0.9f, 22.0f, 4.0f);
     CHECK(out.esc_active);
     CHECK(out.yield_gear_lock);
     CHECK(out.throttle_cap < 0.5f);
     CHECK(out.brake_wheel_mask == 0x02u);  // sliding to the right: the outer front wheel is the right one
+    CHECK_FALSE(evaluate_driving_assists(AssistLevel::Off, true, false, 10.0f, 0.05f, 22.0f, 4.0f).yield_gear_lock);
 }
 
 TEST_CASE("ExhaustController fires shift pops, overrun burble, flames, and smoke") {
@@ -201,14 +230,10 @@ TEST_CASE("KinematicsTracker and DragTimerState compute drift angle, G-forces, a
 TEST_CASE("RevLimiter, EngineBraking, ClutchBite, AutoTempManual, and BoostTracker cover all branches") {
     RevLimiter rl;
     CHECK_FALSE(rl.step(RevLimiterMode::Stock, 6900.0f, 7000.0f, 1.0f, 1000).cutting);
-    const auto soft = rl.step(RevLimiterMode::Soft, 6850.0f, 7000.0f, 1.0f, 1000);
-    CHECK(soft.cutting);
-    CHECK(soft.throttle_mult < 1.0f);
-    const auto hard1 = rl.step(RevLimiterMode::Hard, 6900.0f, 7000.0f, 1.0f, 1000);
-    CHECK(hard1.cutting);
-    const auto hard2 = rl.step(RevLimiterMode::Hard, 6900.0f, 7000.0f, 1.0f, 1100);
-    CHECK(hard2.pop_trigger);
-    CHECK_FALSE(rl.step(RevLimiterMode::Hard, 6000.0f, 7000.0f, 1.0f, 1200).cutting);
+    (void)rl.step(RevLimiterMode::Hard, 7100.0f, 7000.0f, 1.0f, 1000);
+    CHECK(rl.step(RevLimiterMode::Hard, 7100.0f, 7000.0f, 1.0f, 1100).throttle_mult == 0.0f);
+    CHECK(rl.step(RevLimiterMode::Hard, 7100.0f, 7000.0f, 1.0f, 1200).pop_trigger);
+    CHECK_FALSE(rl.step(RevLimiterMode::Hard, 6000.0f, 7000.0f, 1.0f, 1300).cutting);
 
     const auto jake_hi = evaluate_engine_braking(EngineBrakeMode::Off, true, true, true, false, false, false, false,
                                                  0.0f, 0.0f, 20.0f, 3500.0f, 5000.0f, 130);
@@ -339,7 +364,7 @@ TEST_CASE("ExhaustController distributes 1..3 bursts evenly and prevents shift+l
 
 TEST_CASE("ESC brakes the wheel on the side the car slides to") {
     const auto of = [](float side) {
-        return evaluate_driving_assists(AssistLevel::Full, false, false, 20.0f, side > 0 ? 25.0f : -25.0f, side).brake_wheel_mask;
+        return evaluate_driving_assists(AssistLevel::Full, false, false, 20.0f, 0.5f, side > 0 ? 25.0f : -25.0f, side).brake_wheel_mask;
     };
     CHECK(of(8.0f) == 0x02u);
     CHECK(of(-8.0f) == 0x01u);

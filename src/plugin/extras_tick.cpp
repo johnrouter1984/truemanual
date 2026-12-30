@@ -397,7 +397,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const BurnoutOutput burnout =
         staged || !driving ? BurnoutOutput{}
                            : evaluate_burnout(c.line_lock ? BurnoutMode::LineLock : BurnoutMode::TwoPedal, false, neutral, reverse, road, rt, lt, clutch);
-    const AssistOutput a = driving ? evaluate_driving_assists(c.esc_mode, c.power_slide_protection && moved, burnout.active, road,
+    const AssistOutput a = driving ? evaluate_driving_assists(c.esc_mode, c.power_slide_protection && moved, burnout.active, road, rt,
                                                               moved ? g_car.motion.drift_angle_deg : 0.0f, side)
                                    : AssistOutput{};
     const WheelSpeeds wheels = driving ? mid_hooks_poll_wheels() : WheelSpeeds{};

@@ -108,47 +108,38 @@ BurnoutOutput evaluate_burnout(BurnoutMode mode, bool parked, bool neutral, bool
 RevLimiterOutput RevLimiter::step(RevLimiterMode mode, float rpm, float top_rpm, float raw_rt, std::uint64_t now_ms,
                                   bool direct) {
     RevLimiterOutput out{};
-    if (mode == RevLimiterMode::Stock || top_rpm <= 100.0f || raw_rt < 0.15f) {
-        cut_phase = false;
+    if (mode == RevLimiterMode::Stock || top_rpm <= 100.0f || raw_rt < 0.20f ||
+        !(rpm >= top_rpm * (ceiling_rpm > 0.0f && !direct ? 0.88f : 0.93f))) {  // a cut alone can drop them further
+        reset();
         return out;
     }
-    const float share = rpm / top_rpm;
+    // The revs climb as they do in the game, past top_rpm to the car's own peak: only once they climb no more,
+    // however slowly, is that the limit.
+    if (ceiling_rpm <= 0.0f) {
+        if (rpm < top_rpm * 0.985f && peak_rpm <= 0.0f) return out;
+        if (rpm > peak_rpm + 2.0f) {
+            peak_rpm = rpm;
+            peak_ms = now_ms;
+        }
+        if (rpm < top_rpm * 1.12f && rpm >= peak_rpm - 25.0f && now_ms - peak_ms < 80u) return out;
+        ceiling_rpm = peak_rpm;
+    }
     if (mode == RevLimiterMode::Soft) {
-        // Progressive smooth taper below redline (91%..94%) so revs hold steadily without
-        // harsh bouncing and stay safely below the 94% redline engine-wear threshold.
-        if (share >= 0.91f) {
-            out.cutting = true;
-            const float over = std::clamp((share - 0.91f) / 0.03f, 0.0f, 1.0f);
-            out.throttle_mult = 1.0f - 0.92f * over;
-        }
-        if (direct && rpm > top_rpm) out.engine_rpm = top_rpm;
-        return out;
-    }
-    // The engine itself bounces between 100% and 93%, with the throttle left alone.
-    if (direct) {
-        if (share < 0.92f) cut_phase = false;
-        if (share < 0.99f && !(cut_phase && now_ms < next_bounce_ms)) return out;
-        if (now_ms >= next_bounce_ms) {
-            cut_phase = !cut_phase;
-            next_bounce_ms = now_ms + (cut_phase ? 55u : 45u);
-            if (!cut_phase) out.pop_trigger = true;
-        }
+        // Held right there. Where the engine can't be set, by the throttle alone.
         out.cutting = true;
-        out.engine_rpm = cut_phase ? top_rpm * 0.93f : top_rpm;
+        if (direct) out.engine_rpm = ceiling_rpm;
+        else out.throttle_mult = 1.0f - 0.92f * std::clamp((rpm / ceiling_rpm - 0.97f) / 0.03f, 0.0f, 1.0f);
         return out;
     }
-    // Hard cut: crisp rhythmic fuel/ignition bounce at >= 95.5% redline (75 ms cut / 65 ms power).
-    if (share >= 0.955f) {
-        if (now_ms >= next_bounce_ms) {
-            cut_phase = !cut_phase;
-            next_bounce_ms = now_ms + (cut_phase ? 75u : 65u);
-            if (!cut_phase) out.pop_trigger = true;
-        }
-        out.cutting = cut_phase;
-        out.throttle_mult = cut_phase ? 0.0f : 1.0f;
-    } else if (share < 0.90f) {
-        cut_phase = false;
+    // Hard: the fuel cut and given again, with a pop.
+    if (now_ms >= next_bounce_ms) {
+        cut_phase = !cut_phase;
+        next_bounce_ms = now_ms + (direct ? (cut_phase ? 55u : 45u) : (cut_phase ? 75u : 65u));
+        if (!cut_phase) out.pop_trigger = true;
     }
+    out.cutting = true;
+    out.throttle_mult = cut_phase ? 0.0f : 1.0f;
+    if (direct) out.engine_rpm = cut_phase ? ceiling_rpm * 0.955f : ceiling_rpm;
     return out;
 }
 
@@ -248,7 +239,7 @@ float ClutchBiteState::rev_retention_throttle_floor(bool rev_retention, bool clu
 }
 
 AssistOutput evaluate_driving_assists(AssistLevel esc, bool power_slide_protect, bool burnout_active,
-                                      float road_speed_ms, float drift_angle_deg, float lateral_vel) {
+                                      float road_speed_ms, float raw_rt, float drift_angle_deg, float lateral_vel) {
     AssistOutput out{};
     if (burnout_active) return out;
 
@@ -268,8 +259,9 @@ AssistOutput evaluate_driving_assists(AssistLevel esc, bool power_slide_protect,
         }
     }
 
-    // Power-Slide Protection (yields forced gear lock & trims torque in deep slide)
-    if (power_slide_protect && road_speed_ms >= 6.0f && abs_angle >= 18.0f) {
+    // Power-Slide Protection (yields forced gear lock & trims torque in deep slide), while on the throttle only:
+    // braking in a slide the game would shift down by itself.
+    if (power_slide_protect && raw_rt >= 0.15f && road_speed_ms >= 6.0f && abs_angle >= 18.0f) {
         out.yield_gear_lock = true;
         out.throttle_cap = std::min(out.throttle_cap, 0.45f);
     }

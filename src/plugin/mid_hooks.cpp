@@ -9,6 +9,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <utility>
+#include <MinHook.h>
 #include <safetyhook.hpp>
 
 #include "core/chassis_physics.hpp"
@@ -428,7 +430,7 @@ using SteerFn = void (*)(std::uintptr_t, float, float, float, int, const void*);
 VolumesFn g_volumes = nullptr;
 TyresFn g_tyres = nullptr;
 SteerFn g_steer = nullptr;
-SafetyHookInline g_volume_hook, g_tyre_hook, g_steer_hook;
+void *g_volume_hook = nullptr, *g_tyre_hook = nullptr, *g_steer_hook = nullptr;  // the functions replaced
 
 std::atomic<float> g_louder_db{0.0f};
 
@@ -733,21 +735,21 @@ void mid_hooks_want(std::uint32_t hooks) {
     put(kHookTurbo, "turbo sound", turbo_layout_ok(), kTurboSiteRva, g_turbo_hook, on_turbo_spool);
     put(kHookDash, "dashboard", dash_layout_ok(), game::ecs::kDashboardMidRva, g_dash_hook, on_dashboard);
     put(kHookEcho, "exhaust echo", echo_layout_ok(), game::ecs::kExhaustReverbMidRva, g_echo_hook, on_exhaust_event);
-    // Placed switched off: once on, a call may come at once, and then the original must be known.
-    const auto replace = [&](std::uint32_t which, const char* name, bool known, std::uint64_t rva, SafetyHookInline& hook, auto& original,
-                             auto detour) {
+    // With MinHook: it holds every thread while it writes, and moves one that is just at the function's start.
+    const auto replace = [&](std::uint32_t which, const char* name, bool known, std::uint64_t rva, void*& hook, auto& original, auto detour) {
         if ((todo & which) == 0) return;
+        const char* why = "the game's code differs there";
         if (known) {
-            auto made = safetyhook::InlineHook::create(reinterpret_cast<void*>(g_base + rva), reinterpret_cast<void*>(detour),
-                                                       safetyhook::InlineHook::StartDisabled);
-            if (made) {
-                hook = std::move(*made);
-                original = hook.original<std::remove_reference_t<decltype(original)>>();
-                if (original == nullptr || !hook.enable()) hook.reset();
-            }
+            void* const target = reinterpret_cast<void*>(g_base + rva);
+            MH_STATUS st = MH_Initialize();
+            if (st == MH_OK || st == MH_ERROR_ALREADY_INITIALIZED)
+                st = MH_CreateHook(target, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&original));
+            if (st == MH_OK && (st = MH_EnableHook(target)) != MH_OK) MH_RemoveHook(target);
+            if (st == MH_OK) hook = target;
+            else why = MH_StatusToString(st);
         }
-        if (hook) MT_INFO("game hook in: %s", name);
-        else MT_WARN("game hook not in: %s (%s); what needs it stays off", name, known ? "couldn't be placed" : "the game's code differs there");
+        if (hook != nullptr) MT_INFO("game hook in: %s", name);
+        else MT_WARN("game hook not in: %s (%s); what needs it stays off", name, why);
     };
     replace(kHookVolume, "exhaust volume", volume_layout_ok(), game::ecs::kAudioVolumesRva, g_volume_hook, g_volumes, &on_volumes);
     replace(kHookTyres, "tires", tyre_heat_layout_ok(), game::ecs::kTyrePrepareRva, g_tyre_hook, g_tyres, &on_tyres);
@@ -771,15 +773,16 @@ void mid_hooks_remove() {
     g_mix_hook.reset();
     g_echo_hook.reset();
     // The originals run from these, so nobody may be in one still.
-    for (SafetyHookInline* hook : {&g_volume_hook, &g_tyre_hook, &g_steer_hook})
-        if (*hook) (void)hook->disable();
-    if (g_volume_hook || g_tyre_hook || g_steer_hook) {
+    void** const replaced[] = {&g_volume_hook, &g_tyre_hook, &g_steer_hook};
+    bool any = false;
+    for (void** hook : replaced)
+        if (*hook != nullptr) any = MH_DisableHook(*hook) == MH_OK || any;
+    if (any) {
         for (int i = 0; i < 500 && g_inside.load(std::memory_order_acquire) != 0; ++i) Sleep(1);
         Sleep(20);
     }
-    g_volume_hook.reset();
-    g_tyre_hook.reset();
-    g_steer_hook.reset();
+    for (void** hook : replaced)
+        if (*hook != nullptr) MH_RemoveHook(std::exchange(*hook, nullptr));
     g_louder_db.store(0.0f, std::memory_order_relaxed);
     g_chassis_ms.store(0, std::memory_order_relaxed);
     g_tried = 0;

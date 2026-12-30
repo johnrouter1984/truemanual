@@ -20,7 +20,8 @@
   the settings as a page of the game's own menu with the gauge and widgets shown as they are placed, and the handbrake
   held in P and for launch control.
   From its v0.9.0 (`e042a73`): S after D, holding a gear to the redline and when to hurry a shift, the choice of button
-  for the switch with hands-off, and all of DriveLab's below.
+  for the switch with hands-off, and all of DriveLab's below. From its pull request 122 (`a088d68`): the rev limiter
+  from the car's own peak, no downshift sound while braking in gear, and slide protection on the throttle only.
   - Its PlayStation pad reader (`src/plugin/sony_hid.hpp`) is adapted from **@nickolasdeluca**'s.
   - Its button pictures (`src/plugin/button_icons.hpp`) are **Kenney** Input Prompts (CC0) and by **@thyaguster** (MIT).
 - **Kerosene** by **ACDevkit**: https://github.com/ACDevkit/Kerosene (MIT). Through NativeTransmission: the

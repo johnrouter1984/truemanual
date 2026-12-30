@@ -48,7 +48,7 @@ endif()
 add_library(mt_vise_sdk INTERFACE)
 target_include_directories(mt_vise_sdk SYSTEM INTERFACE "${_vise_include}" "${_vise_core_include}")
 
-# ---- MinHook (inline hooks outside the game image: SDL3.dll, D3 path B) ------
+# ---- MinHook (inline hooks: the input libraries, and whole functions of the game) ------
 # SOURCE_SUBDIR points at a folder without a CMakeLists.txt, so FetchContent only
 # downloads it; we compile its five sources ourselves (its CMakeLists predates CMake 4).
 if(WIN32)
