@@ -229,8 +229,8 @@ PauseRowMeta pause_row_meta(PauseRow row) {
     };
     switch (row) {
         case PauseRow::StartMode:
-            return meta("Starting Mode", "STARTING MODE", "What you are in when the game starts: automatic, P / R / N / D or manual.",
-                        "Applies the next time. With P / R / N / D off under DRIVING, that one starts in automatic.");
+            return meta("Starting Mode", "STARTING MODE", "What you are in when the game starts: automatic, PRND or manual.",
+                        "Applies the next time. With PRND off under DRIVING, that one starts in automatic.");
         case PauseRow::NeutralGear:
             return meta("Neutral Gear", "NEUTRAL GEAR", "Neutral between reverse and 1st: the engine revs free.",
                         "Off: down from 1st goes straight to reverse.");
@@ -290,10 +290,10 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Reset Controls", "RESET CONTROLS", "Puts every button and key here back to how it came.", "");
         case PauseRow::PadUp:
             return meta("Shift Up", "SHIFT UP", "Tap to shift up. Hold for the button's normal job.",
-                        "Press both together to go through automatic, P / R / N / D and manual.");
+                        "Press both together to go through automatic, PRND and manual.");
         case PauseRow::PadDown:
             return meta("Shift Down", "SHIFT DOWN", "Tap to shift down. Hold for the button's normal job.",
-                        "Press both together to go through automatic, P / R / N / D and manual.");
+                        "Press both together to go through automatic, PRND and manual.");
         case PauseRow::PadGauge:
             return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "In a car, hold Hands-Off and press this.", "");
         case PauseRow::PadHandsOff:
@@ -310,7 +310,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::KeyUp: return meta("Shift Up", "SHIFT UP", "Press to shift up.", "");
         case PauseRow::KeyDown: return meta("Shift Down", "SHIFT DOWN", "Press to shift down.", "");
         case PauseRow::KeyToggle:
-            return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to go through automatic, P / R / N / D and manual.", "");
+            return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to go through automatic, PRND and manual.", "");
         case PauseRow::KeyGauge: return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "Press in a car.", "");
         case PauseRow::KeyClutch:
             return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it to shift and to stop, and to start the engine.", "Needs Clutch turned on above.");
@@ -325,7 +325,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
         case PauseRow::KeySplit:
             return meta("Truck Splitter", "TRUCK SPLITTER", "Switches a heavy truck's half gear.", "Needs Range and Splitter, under DRIVING.");
         case PauseRow::KeyPark:
-            return meta("Park", "PARK", "With P / R / N / D: puts the selector in P, or from P in D.", "Needs P / R / N / D, under DRIVING.");
+            return meta("Park", "PARK", "With PRND: puts the selector in P, or from P in D.", "Needs PRND, under DRIVING.");
         case PauseRow::FirstExtra: break;
     }
     return {};
@@ -665,7 +665,7 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
         case PauseRow::HudY: return fixed(values.hud_y, 1) + "%";
         case PauseRow::SpeedUnit: return values.speed_unit == SpeedUnit::Mph ? "MPH" : "KM/H";
         case PauseRow::StartMode:
-            return values.start_mode == StartMode::Manual ? "Manual" : values.start_mode == StartMode::Selector ? "P / R / N / D" : "Automatic";
+            return values.start_mode == StartMode::Manual ? "Manual" : values.start_mode == StartMode::Selector ? "PRND" : "Automatic";
         case PauseRow::UseClutch: return !values.use_clutch ? "Off" : values.clutch_needed ? "Needed" : "Optional";
         case PauseRow::Input:
             return values.input == InputMode::Auto ? "Both" : values.input == InputMode::Gamepad ? "Controller" : "Keyboard";

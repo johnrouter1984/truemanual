@@ -204,7 +204,7 @@ void try_inputs() {
                 how += (how.empty() ? "press the " : " or the ") + key_name(g_config.keys.toggle) + " key";
             if (how.empty()) how = "no switch key";
             MT_INFO("input: %s%s; starting in %s (%s to switch)", in->name(), uses_keys(g_config.input) ? " + keyboard" : "",
-                    plugin::shared().by_hand() ? "MANUAL" : plugin::shared().selecting() ? "automatic with P R N D" : "automatic", how.c_str());
+                    plugin::shared().by_hand() ? "MANUAL" : plugin::shared().selecting() ? "automatic with PRND" : "automatic", how.c_str());
             return;
         }
         case plugin::InstallResult::NotYet:

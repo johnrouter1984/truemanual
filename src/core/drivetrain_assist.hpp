@@ -236,7 +236,7 @@ struct WeaponSwitch {
     bool refused = false;  // the player switched back to manual with it out: left alone until it is away
     std::uint64_t away_ms = 0;
 
-    // Whether to flip manual and automatic now. `selecting`: in P R N D, where only the player goes.
+    // Whether to flip manual and automatic now. `selecting`: in PRND, where only the player goes.
     bool step(bool enabled, bool armed, bool manual, std::uint64_t now_ms, bool selecting = false) {
         if (took && selecting) {
             took = false;

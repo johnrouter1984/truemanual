@@ -13,7 +13,7 @@ on by default:
 - revs fall slower while you shift
 - the car creeps when idling in gear
 - the car stays in whatever gear it was left in
-- 3 modes to switch between: automatic, P R N D automatic, and manual
+- 3 modes to switch between: automatic, PRND automatic, and manual
 - brake lights stay on when you are stopped in automatic
 - the clutch button is the games again while you have a gun out
 - brake holds the car while you are on the gas, so you can do burnouts and donuts
@@ -21,7 +21,7 @@ on by default:
 off by default, turn them on in the settings menu or in the .ini:
 - needing the clutch to shift, and stalling
 - going back to 1st when you stop
-- S for sport in P R N D
+- S for sport in PRND
 - launch control, line lock, traction control and stability control
 - soft or hard rev limiter, stronger engine braking
 - low range and split gears for trucks, and jake brake
@@ -41,11 +41,11 @@ off by default, turn them on in the settings menu or in the .ini:
 | shift up | X | [ |
 | shift down | B | ] |
 | clutch | LB | - |
-| automatic > P R N D > manual | press both shift buttons together | = |
+| automatic > PRND > manual | press both shift buttons together | = |
 | show / hide gauge | hold down on the d-pad and press B | 0 |
 | truck low / high range | hold the clutch and press d-pad up | L |
 | truck splitter | hold the clutch and press d-pad right | K |
-| park (P R N D only) | shift down past R | P |
+| park (PRND only) | shift down past R | P |
 
 it starts in automatic, so switch twice to get to manual. you can also pick which mode the game starts in with "Starting Mode" in the settings. in reverse RT or W drives and LT or S brakes. to start a stalled car press the gas in 1st, N or R, or hold the clutch and the gas if you have the clutch set to needed. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
 
@@ -78,7 +78,7 @@ most of these are off by default, turn them on first in the DRIVING tab of the s
 **line lock**
 - hold the brake and the gas while stopped or going slow. the front wheels lock and the back ones spin
 
-**P R N D**
+**PRND**
 - its the mode between automatic and manual. switch once from automatic to get to it, again for manual, and one more goes back to the games normal automatic. the gear on the gauge is blue while youre in it
 - turn it off if you only want to switch between automatic and manual
 - this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
@@ -87,7 +87,7 @@ most of these are off by default, turn them on first in the DRIVING tab of the s
 - the P key goes straight into P, press it again for D
 
 **sport**
-- only with P R N D. shift up from D to go into S, shift down to go back
+- only with PRND. shift up from D to go into S, shift down to go back
 - it holds every gear to the redline, shifts fast and the exhaust gets louder. the gear on the gauge turns orange while its in S
 
 **shift yourself for a moment**

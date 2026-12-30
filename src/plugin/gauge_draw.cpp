@@ -156,7 +156,7 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
         }
     }
 
-    // The gear, big. Dimmed in the game's automatic, blue with P R N D (amber in S), green while the clutch is in, red as a shift fails.
+    // The gear, big. Dimmed in the game's automatic, blue with PRND (amber in S), green while the clutch is in, red as a shift fails.
     {
         const Pen pen(p, fonts.gear);
         float line = kGearLine;

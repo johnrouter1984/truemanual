@@ -91,7 +91,7 @@ struct Config {
     bool log = false;                       // VICTORY_MANUAL_LOG=1
 
     // The optional features, most off as they come. What each does: core/extras.cpp.
-    bool real_auto_mode = true;            // the switch goes through P R N D too
+    bool real_auto_mode = true;            // the switch goes through PRND too
     bool auto_sport_mode = false;
     bool auto_fast_shifts = false;
     bool auto_temp_manual = false;

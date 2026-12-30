@@ -114,15 +114,15 @@ constexpr Words kOff = "Default: off.", kOn = "Default: on.";
 
 constexpr auto kExtras = std::to_array<Extra>({
     // ---- DRIVING ----
-    flag<&Config::real_auto_mode>(Tab::Driving, "AUTOMATIC", "real_auto_mode", "P / R / N / D",
+    flag<&Config::real_auto_mode>(Tab::Driving, "AUTOMATIC", "real_auto_mode", "PRND",
         "A third mode, between automatic and manual: the shift buttons go through P, R, N and D.",
         "The brake only ever brakes and {throttle} drives, in reverse too. Off: only automatic and manual."),
-    flag<&Config::auto_sport_mode>(Tab::Driving, {}, "auto_sport_mode", "Sport", "P / R / N / D gets an S after D.",
+    flag<&Config::auto_sport_mode>(Tab::Driving, {}, "auto_sport_mode", "Sport", "PRND gets an S after D.",
         "In S it shifts fast, holds each gear to the redline and the exhaust is louder.", [](const Config& c) { return c.real_auto_mode; }),
     flag<&Config::auto_fast_shifts>(Tab::Driving, {}, "auto_fast_shifts", "Fast Shifts", "Automatic changes gear at once: up near the redline, down when you floor it.", kOff),
     flag<&Config::auto_temp_manual>(Tab::Driving, {}, "auto_temp_manual", "Shift Yourself for a Moment",
         "In automatic a tap of a shift button holds the gear you pick.",
-        "It goes back to automatic after 6 seconds, or when you stop. Not in P / R / N / D."),
+        "It goes back to automatic after 6 seconds, or when you stop. Not in PRND."),
     choice<&Config::auto_hold_gear>(Tab::Driving, {}, "auto_hold_gear", "Hold Gear off Throttle",
         "Automatic doesn't shift up while {throttle} is let go, as into a corner.", "Lock Gear doesn't shift down either. To the Redline holds it on the throttle too.", kHold, kHoldN),
     flag<&Config::auto_brake_lights>(Tab::Driving, {}, "auto_brake_lights", "Brake Lights at a Stop",
@@ -134,7 +134,7 @@ constexpr auto kExtras = std::to_array<Extra>({
         [](const Config& c) { return clutch_in_use(c); }),
     flag<&Config::rev_retention>(Tab::Driving, {}, "rev_retention", "Hold Revs Between Gears", "The revs fall slowly while you shift.", kOn),
     choice<&Config::engine_braking>(Tab::Driving, {}, "engine_braking", "Engine Braking",
-        "The engine slows the car more with {throttle} let go, most at high revs.", "In manual and with P / R / N / D.", kBrake, kBrakeN),
+        "The engine slows the car more with {throttle} let go, most at high revs.", "In manual and with PRND.", kBrake, kBrakeN),
     choice<&Config::rev_limiter>(Tab::Driving, {}, "rev_limiter", "Rev Limiter", "Soft holds the revs at the limit. Hard bounces off it.",
         "Stock is the game's own.", kLimiter, kLimiterN),
     flag<&Config::auto_clutch_when_armed>(Tab::Driving, {}, "auto_clutch_when_armed", "Clutch Button While Armed",

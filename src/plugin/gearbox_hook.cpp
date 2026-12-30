@@ -821,7 +821,7 @@ void VISE_CALL log_tick(void* /*user*/, double dt) {
     }
     if (const auto t = s.toggles.load(kRelaxed); t != g_seen.toggles) {
         g_seen.toggles = t;
-        MT_INFO("switched to %s", s.manual.load(kRelaxed) ? "MANUAL" : s.selecting() ? "automatic with P R N D" : "automatic");
+        MT_INFO("switched to %s", s.manual.load(kRelaxed) ? "MANUAL" : s.selecting() ? "automatic with PRND" : "automatic");
     }
     if (const auto p = s.players_found.load(kRelaxed); p != g_seen.players) {
         g_seen.players = p;

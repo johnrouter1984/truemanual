@@ -517,7 +517,7 @@ struct SharedState {
         return true;
     }
 
-    // The switch was pressed: the game's automatic, P R N D if it is offered, manual, and around again.
+    // The switch was pressed: the game's automatic, PRND if it is offered, manual, and around again.
     void toggle() {
         if (manual.load(std::memory_order_relaxed)) set_automatic(false);
         else if (selector_offered.load(std::memory_order_relaxed) && !selector.load(std::memory_order_relaxed)) set_automatic(true);
@@ -536,13 +536,13 @@ struct SharedState {
         start_over();
     }
 
-    // What the session starts in; P R N D only if the switch goes to it. Not a switch: nothing to forget yet.
+    // What the session starts in; PRND only if the switch goes to it. Not a switch: nothing to forget yet.
     void start_in(StartMode mode) {
         selector.store(mode == StartMode::Selector && selector_offered.load(std::memory_order_relaxed), std::memory_order_relaxed);
         manual.store(mode == StartMode::Manual, std::memory_order_relaxed);
     }
 
-    // P R N D turned on or off in the settings: on, the switch gets to it; off, it is the game's automatic at once.
+    // PRND turned on or off in the settings: on, the switch gets to it; off, it is the game's automatic at once.
     void set_selector(bool offered) {
         selector_offered.store(offered, std::memory_order_relaxed);
         if (!offered && selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed)) set_automatic(false);
