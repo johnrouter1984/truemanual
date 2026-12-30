@@ -36,9 +36,9 @@ std::atomic_flag g_busy = ATOMIC_FLAG_INIT;
 ShiftContext shift_context(bool driving, std::uint64_t now) {
     const SharedState& s = shared();
     if (s.in_plane.load(kRelaxed)) return {true, false, true, false, s.buttons_taken(now), false, false};
-    const bool shifts = s.lever() || (config().auto_temp_manual && !s.manual.load(kRelaxed));
+    const bool shifts = s.lever() || (car_config().auto_temp_manual && !s.manual.load(kRelaxed));
     return {driving, s.in_car(now), shifts, s.gauge_ready.load(kRelaxed), s.buttons_taken(now),
-            s.by_hand() && !s.armed.load(kRelaxed) && !s.one_speed.load(kRelaxed), s.by_hand() && s.has_truck_range(car_config())};
+            s.by_hand() && !s.armed.load(kRelaxed), s.by_hand() && s.has_truck_range(car_config())};
 }
 
 PadSource& pad_source() { return g_source; }
@@ -102,7 +102,7 @@ std::uint32_t pad_buttons(std::uint32_t raw, std::uint64_t now) {
 
 TriggersOut pad_triggers(float lt, float rt, std::uint64_t now) {
     SharedState& s = shared();
-    const Config& c = config();
+    const Config& c = car_config();
     TriggersOut o{lt, rt};
     float creep = 0.0f, nudge = 0.0f;
     if (s.lever()) {

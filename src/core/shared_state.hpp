@@ -205,12 +205,17 @@ struct SharedState {
     std::atomic<bool> selector{false};     // automatic with P, R, N, D rather than the game's own
     std::atomic<bool> selector_offered{false};  // the switch goes through it too (real_auto_mode)
     std::atomic<bool> electric{false};     // the player's car has no engine to wear
-    std::atomic<bool> one_speed{false};    // and is driven as a real one (realistic_electric)
+    std::atomic<bool> one_speed{false};    // and is driven as a real one (realistic_electric): PRND or the game's automatic
+    std::atomic<bool> one_speed_auto{false};  // which of the two. `manual` and `selector` stay as they are for the other cars
     std::atomic<bool> scooter{false};      // the player rides one, and those stay automatic (skip_scooters)
     std::atomic<bool> armed{false};        // a weapon is out, so the clutch button is the game's (auto_clutch_when_armed)
     // Manual, the selector, and either: the driver picks reverse and LT only brakes.
-    bool by_hand() const { return manual.load(std::memory_order_relaxed) && !scooter.load(std::memory_order_relaxed); }
+    bool by_hand() const {
+        return manual.load(std::memory_order_relaxed) && !scooter.load(std::memory_order_relaxed) && !one_speed.load(std::memory_order_relaxed);
+    }
     bool selecting() const {
+        if (one_speed.load(std::memory_order_relaxed))
+            return !one_speed_auto.load(std::memory_order_relaxed) && !scooter.load(std::memory_order_relaxed);
         return selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed) &&
                !scooter.load(std::memory_order_relaxed);
     }
@@ -521,8 +526,13 @@ struct SharedState {
     }
 
     // The switch was pressed: the game's automatic, PRND if it is offered, manual, and around again.
+    // In an electric car only the first two.
     void toggle() {
-        if (manual.load(std::memory_order_relaxed)) set_automatic(false);
+        if (one_speed.load(std::memory_order_relaxed)) {
+            const Switching busy(*this);
+            one_speed_auto.store(!one_speed_auto.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            start_over();
+        } else if (manual.load(std::memory_order_relaxed)) set_automatic(false);
         else if (selector_offered.load(std::memory_order_relaxed) && !selector.load(std::memory_order_relaxed)) set_automatic(true);
         else set_manual();
     }
@@ -541,6 +551,17 @@ struct SharedState {
         start_over();
     }
 
+    // The player's car is an electric one now, or no longer: into PRND, or back to the other cars' mode. `same_car`: it
+    // is the setting that changed, so from the gear in; else from the one the car was left in.
+    void set_electric(bool on, bool same_car) {
+        if (one_speed.load(std::memory_order_relaxed) == on) return;
+        const Switching busy(*this);
+        one_speed_auto.store(false, std::memory_order_relaxed);
+        one_speed.store(on, std::memory_order_relaxed);
+        start_over();
+        adopt_gear.store(same_car, std::memory_order_relaxed);
+    }
+
     // What the session starts in; PRND only if the switch goes to it. Not a switch: nothing to forget yet.
     void start_in(StartMode mode) {
         selector.store(mode == StartMode::Selector && selector_offered.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -550,7 +571,9 @@ struct SharedState {
     // PRND turned on or off in the settings: on, the switch gets to it; off, it is the game's automatic at once.
     void set_selector(bool offered) {
         selector_offered.store(offered, std::memory_order_relaxed);
-        if (!offered && selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed)) set_automatic(false);
+        if (offered || !selector.load(std::memory_order_relaxed) || manual.load(std::memory_order_relaxed)) return;
+        if (one_speed.load(std::memory_order_relaxed)) selector.store(false, std::memory_order_relaxed);  // for the next car
+        else set_automatic(false);
     }
 
     // A switch takes several stores, on another thread than the gearbox's.

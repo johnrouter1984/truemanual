@@ -1,36 +1,123 @@
 #include "core/electric.hpp"
 
+#include <cmath>
+
 #include <doctest/doctest.h>
+
+#include "core/gear_logic.hpp"
+#include "core/shared_state.hpp"
 
 using namespace mt;
 
-namespace {
-const auto kNoRevs = [](std::int32_t) { return std::optional<float>{}; };
-GearboxView box(int forward, int engaged) { return {engaged, engaged, forward + 1, forward, 0, 0, 1}; }
-}  // namespace
-
-TEST_CASE("electric: R, N and 1, however many gears the game gives it") {
-    for (const int gears : {1, 2, 6}) {
-        for (int engaged = 1; engaged <= gears; ++engaged) {
-            const GearboxView b = one_speed_view(box(gears, engaged));
-            const GearOptions opt{true, true, true, true};
-            CHECK(decide(b, 1, 1, 1.15f, kNoRevs, opt).gear == 1);
-            CHECK(decide(b, 1, 3, 1.15f, kNoRevs, opt).gear == 1);
-            CHECK(decide(b, 1, -1, 1.15f, kNoRevs, opt).gear == kNeutral);
-            CHECK(decide(b, 1, -2, 1.15f, kNoRevs, opt).gear == 0);
-            CHECK(decide(b, 0, 2, 1.15f, kNoRevs, opt).gear == 1);
-            // Held or left in a higher gear before it was known to be electric.
-            CHECK(decide(b, 4, 0, 1.15f, kNoRevs, opt).gear == 1);
-            CHECK(decide(b, -1, 0, 1.15f, kNoRevs, opt).gear == 1);
-            CHECK(shown_gear(b, false) == 1);
+TEST_CASE("electric: PRND as one gets in, and the switch only to the game's automatic and back") {
+    for (const StartMode others : {StartMode::Automatic, StartMode::Selector, StartMode::Manual}) {
+        for (const bool offered : {true, false}) {
+            CAPTURE(static_cast<int>(others));
+            CAPTURE(offered);
+            SharedState s;
+            s.set_selector(offered);
+            s.start_in(others);
+            const bool by_hand = s.by_hand(), selecting = s.selecting();
+            for (int visit = 0; visit < 3; ++visit) {
+                s.set_electric(true, false);
+                for (int i = 0; i < 4; ++i) {
+                    CHECK(s.selecting());
+                    CHECK(s.mode_now().selecting);
+                    CHECK_FALSE(s.by_hand());
+                    s.held = 0;
+                    s.toggle();
+                    CHECK_FALSE(s.lever());
+                    CHECK(s.held == -1);
+                    s.toggle();
+                }
+                if (visit == 1) s.toggle();  // got out in the game's automatic: still PRND the next time
+                s.set_electric(false, false);
+                CHECK(s.by_hand() == by_hand);
+                CHECK(s.selecting() == selecting);
+            }
         }
     }
-    CHECK(shown_gear(one_speed_view(box(6, 0)), false) == -1);
 }
 
-TEST_CASE("electric: no clutch, no stalling, no wear, whatever is set; the rest stays") {
+TEST_CASE("electric: from the gear the car was left in, or the one in as the setting changes") {
+    SharedState s;
+    s.set_selector(true);
+    s.set_manual();
+    s.held = 3;
+    s.set_electric(true, false);
+    CHECK(s.held == -1);
+    CHECK_FALSE(s.adopt_gear);
+    s.held = 1;
+    const auto before = s.toggles.load();
+    s.set_electric(true, true);  // said every tick
+    CHECK(s.held == 1);
+    CHECK(s.toggles == before);
+    s.set_electric(false, true);
+    CHECK(s.held == -1);
+    CHECK(s.adopt_gear);
+    CHECK(s.by_hand());
+    // PRND turned off in the settings meanwhile is for the other cars.
+    s.set_automatic(true);
+    s.set_electric(true, false);
+    s.held = kNeutral;
+    s.set_selector(false);
+    CHECK(s.selecting());
+    CHECK(s.held == kNeutral);
+    s.set_electric(false, false);
+    CHECK_FALSE(s.lever());
+    // An electric scooter, with skip_scooters.
+    s.set_electric(true, false);
+    s.scooter = true;
+    CHECK_FALSE(s.lever());
+}
+
+TEST_CASE("electric: known car by car, from getting in to getting out") {
+    SharedState s;
+    s.set_selector(true);
+    s.set_manual();
+    s.adopt_gear = false;
+    ElectricWatch w;
+    w.drive(s, 1, 0, false, false, true);  // not known at once
+    CHECK(s.by_hand());
+    w.drive(s, 1, 0, true, true, true);
+    CHECK(s.selecting());
+    CHECK_FALSE(s.adopt_gear);
+    s.held = kNeutral;
+    w.drive(s, 1, 0, false, false, true);  // a look that fails changes nothing
+    w.drive(s, 1, 0, true, true, true);
+    CHECK(s.selecting());
+    CHECK(s.held == kNeutral);
+    // Out and in again: the gear it was left in, not the one in.
+    w.leave(s);
+    CHECK(s.by_hand());
+    w.drive(s, 1, 0, true, true, true);
+    CHECK(s.selecting());
+    CHECK_FALSE(s.adopt_gear);
+    // The setting off and on in the same car: from the gear in.
+    w.drive(s, 1, 0, true, true, false);
+    CHECK(s.by_hand());
+    CHECK(s.adopt_gear);
+    w.drive(s, 1, 0, true, true, true);
+    CHECK(s.selecting());
+    CHECK(s.adopt_gear);
+    // Straight into one with an engine, also while that isn't known.
+    w.drive(s, 2, 0, false, false, true);
+    CHECK(s.by_hand());
+    CHECK_FALSE(s.adopt_gear);
+    s.held = 2;
+    w.drive(s, 2, 0, true, false, true);
+    w.leave(s);
+    CHECK(s.by_hand());
+    CHECK(s.held == 2);
+}
+
+TEST_CASE("electric: nothing of an engine or a gearbox, whatever is set; the rest stays") {
     Config c;
-    c.use_clutch = c.clutch_needed = c.stall_engine = c.jake_brake = c.auto_downshift_first = true;
+    c.idle_creep = c.use_clutch = c.clutch_needed = c.stall_engine = c.jake_brake = c.auto_downshift_first = true;
+    c.auto_sport_mode = c.auto_fast_shifts = c.auto_temp_manual = c.auto_switch_weapon_manual = c.free_rev_audio = true;
+    c.exhaust_pops = c.overrun_burble = c.hud_shift_preview = c.hud_boost_gauge = c.hud_engine_sensors = true;
+    c.auto_hold_gear = HoldGear::Redline;
+    c.engine_braking = EngineBrakeMode::Strong;
     c.truck_range_splitter = TruckMode::Always;
     c.rev_limiter = RevLimiterMode::Hard;
     c.launch_control = LaunchMode::Sport;
@@ -38,14 +125,15 @@ TEST_CASE("electric: no clutch, no stalling, no wear, whatever is set; the rest 
     const Config e = electric_version(c);
     CHECK_FALSE(clutch_in_use(e));
     CHECK_FALSE(clutch_required(e));
-    CHECK_FALSE(e.stall_engine);
-    CHECK_FALSE(e.engine_damage);
-    CHECK_FALSE(e.jake_brake);
-    CHECK_FALSE(e.auto_downshift_first);
+    for (const bool on : {e.idle_creep, e.stall_engine, e.engine_damage, e.jake_brake, e.auto_downshift_first, e.auto_sport_mode, e.auto_fast_shifts,
+                          e.auto_temp_manual, e.auto_switch_weapon_manual, e.free_rev_audio, e.launch_turbo_spool, e.exhaust_pops, e.overrun_burble,
+                          e.hud_shift_preview, e.hud_boost_gauge, e.hud_engine_sensors, e.rev_retention, e.shift_throttle_cut})
+        CHECK_FALSE(on);
+    CHECK(e.auto_hold_gear == HoldGear::Off);
+    CHECK(e.engine_braking == EngineBrakeMode::Off);
     CHECK(e.truck_range_splitter == TruckMode::Off);
     CHECK(e.rev_limiter == RevLimiterMode::Stock);
     CHECK(e.launch_control == LaunchMode::Sport);
-    CHECK(e.idle_creep == c.idle_creep);
     CHECK(e.realistic_electric);
     CHECK(e.regen_strength == 0.8f);
 }
@@ -64,7 +152,7 @@ TEST_CASE("electric: the motor slows the car with the throttle let go") {
     CHECK(settle(0.5f, 0.10f, 20.0f) == 0.0f);
     CHECK(settle(0.5f, 0.05f, 20.0f) == doctest::Approx(0.125f));
     CHECK(settle(0.5f, 0.0f, 60.0f) == doctest::Approx(0.125f));
-    // It never holds the car, so idle creep still rolls it and the game never takes it for reverse.
+    // It never holds the car, so the game never takes it for reverse.
     CHECK(settle(0.5f, 0.0f, 1.5f) == 0.0f);
     CHECK(settle(0.5f, 0.0f, 0.0f) == 0.0f);
     CHECK(settle(0.5f, std::nanf(""), 20.0f) == 0.0f);

@@ -749,6 +749,7 @@ void VISE_CALL tick(void* /*user*/, double dt) {
         shared().other_vehicle.store(false, std::memory_order_relaxed);
     }
     shared().in_vehicle.store(static_cast<std::int8_t>(now), std::memory_order_relaxed);
+    if (now == InVehicle::No) extras_left();
     if (now != g_last) {
         shared().seat_changes.fetch_add(1, std::memory_order_relaxed);
         if (config().log)

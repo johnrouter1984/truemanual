@@ -19,6 +19,9 @@ void extras_init(const vise_host_api_v1* host, std::uintptr_t image_base);
 void extras_drive(const ExtrasCar& car, float dt);
 // Not at the wheel.
 void extras_idle();
+
+// The player is out of the car, already said to everyone (in_vehicle).
+void extras_left();
 void extras_shutdown();
 
 }  // namespace mt::plugin

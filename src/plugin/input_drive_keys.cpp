@@ -40,7 +40,7 @@ DriveKeys answer(DriveKeys held) {
     s.throttle_key.store(held.throttle, std::memory_order_relaxed);
     s.brake_key.store(held.brake, std::memory_order_relaxed);
     s.drive_keys_ms.store(now, std::memory_order_relaxed);
-    return s.input_ready.load(std::memory_order_relaxed) && config().reverse_gear ? s.map_drive_keys(held, now) : held;
+    return s.input_ready.load(std::memory_order_relaxed) && (config().reverse_gear || s.selecting()) ? s.map_drive_keys(held, now) : held;
 }
 
 SHORT one_key(const Import& from, int vk) {

@@ -142,10 +142,14 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
                                                       : GearColor::Manual;
     const std::string_view units = unit_of_speed == SpeedUnit::Mph ? "mph" : "km/h";
 
+    // An electric car has no gears to tell apart.
+    const std::int32_t in = s.gear.load(kRelaxed);
+    const std::string_view gear = manual && s.selecting() && s.one_speed.load(kRelaxed) && in > 0 ? "D" : gear_label(in);
+
     const GaugeBox box = gauge_box(vw, vh, g_live.size.load(), g_live.x.load(), g_live.y.load());
     if (!(box.unit > 0.0f)) return;
 
-    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear_label(s.gear.load(kRelaxed)), color,
+    draw_gauge(d, box, {dial, g_rpm_shown, g_speed_shown, units, gear, color,
                          !c.hud_gear_only, !c.hud_gear_only && c.hud_speedometer},
                gauge_fonts(box), g_motion, dt);
     draw_widgets(d, box, c, s, mine);

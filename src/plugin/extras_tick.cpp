@@ -51,6 +51,7 @@ struct Car {
     TriggerHapticsController buzz;
 } g_car;
 bool g_idle = true;
+ElectricWatch g_electric;  // until out of the car
 WeaponSwitch g_weapon;  // stays over a change of cars
 
 // Manual to the game's automatic, or back.
@@ -361,7 +362,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
                            c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle ||
                            c.drift_assist != DriftAssistLevel::Off || (s.one_speed.load(kRelaxed) && c.regen_strength > 0.0f);
     // These two only have to know whether it is electric.
-    if ((needs_ecs || c.engine_damage || c.realistic_electric) && now - g_car.ecs_ms >= 1000) {
+    if ((needs_ecs || c.engine_damage || c.realistic_electric) && now - g_car.ecs_ms >= (g_car.ecs.valid ? 1000u : 100u)) {
         g_car.ecs_ms = now;
         const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
         // One that fails keeps the last to go by; nothing is written to that one.
@@ -371,7 +372,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
         if (const std::uint64_t own = s.player.load(kRelaxed); own != 0 && driving) g_car.ecs.gearbox = own;
     }
     s.electric.store(g_car.ecs.is_electric, kRelaxed);
-    s.one_speed.store(c.realistic_electric && g_car.ecs.is_electric, kRelaxed);
+    g_electric.drive(s, car.lo, car.hi, g_car.ecs.valid, g_car.ecs.is_electric, c.realistic_electric);
     const EcsVehicleInfo ecs = needs_ecs ? g_car.ecs : EcsVehicleInfo{};
     if ((c.hud_boost_gauge || !c.exhaust_on_stock) && (g_car.mods_ms == 0 || now - g_car.mods_ms >= 2000)) {
         g_car.mods_ms = now;
@@ -481,12 +482,14 @@ void extras_drive(const ExtrasCar& car, float dt) {
     if (ex.trigger_smoke) exhaust_fx_trigger_smoke(g_host, car.lo, car.hi, g_car.truck);
 }
 
+void extras_left() { g_electric.leave(shared()); }
+
 void extras_idle() {
     if (g_idle) return;
     g_idle = true;
     untune();
     SharedState& s = shared();
-    for (auto* flag : {&s.heavy_truck, &s.electric, &s.one_speed, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
+    for (auto* flag : {&s.heavy_truck, &s.electric, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
                        &s.telemetry.jake, &s.telemetry.drift_assist, &s.telemetry.turbo, &s.telemetry.fuel_known, &s.telemetry.sensors})
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);
