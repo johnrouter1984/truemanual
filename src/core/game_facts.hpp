@@ -84,6 +84,9 @@ inline constexpr std::uint64_t kWheelReadMidRva = 0x05198ABF;       // per-wheel
 inline constexpr std::uint64_t kWheelBrakeMidRva = 0x051911F8;      // per-wheel brake / line-lock / ESC
 inline constexpr std::uint64_t kDashboardMidRva = 0x03D3D80E;       // 51-float dashboard publish
 inline constexpr std::uint64_t kExhaustReverbMidRva = 0x008409E6;   // where an exhaust event's sound is made
+inline constexpr std::uint64_t kAudioVolumesRva = 0x0083CAD0;        // (sound, f32* engine dB, f32* exhaust dB)
+inline constexpr std::uint64_t kTyrePrepareRva = 0x05191270;         // a vehicle's tires, each physics step
+inline constexpr std::uint64_t kSteerWheelsRva = 0x05135CA0;         // turns a vehicle's wheels, each physics step
 inline constexpr std::uint64_t kAudioInitAddEnvIdRva = 0x052B3020;  // (sound init, u32 id)
 
 inline constexpr std::uint64_t kPedalGasAction = 0xEA0151DC00000000ull;

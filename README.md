@@ -14,11 +14,15 @@ on by default:
 - brake holds the car while you are on the gas, so you can do burnouts and donuts
 
 off by default, turn them on in the settings menu or in the .ini:
-- P R N D mode for automatic
+- P R N D mode for automatic, with an S for sport if you want it
 - launch control, line lock, traction control and stability control
 - clutch bite point, slower falling revs, soft or hard rev limiter, stronger engine braking
 - low range and split gears for trucks, and jake brake
 - exhaust pops, burble, flames and smoke, and they can echo in tunnels
+- louder exhaust
+- drift assist, and the controller triggers buzz when your tires slip or the brakes lock
+- real world tunes, 176 cars get the gearing and power of the real car they are based on
+- tires that heat up and lose grip when you slide, and rear wheel steering on the cars that have it in real life
 - goes into automatic while you have a gun out, then back to manual
 - soft throttle for keyboard, and throttle hold for planes
 - widgets next to the gauge: shift light, pedals, boost, fuel, next gear revs, engine temps, drift, g-force and drag timers. on the newest VISE you can see where they go while you move them in the settings menu
@@ -68,14 +72,27 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 - P holds the car with the handbrake
 - the P key goes straight into P, press it again for D
 
+**sport**
+- only with P R N D. shift up from D to go into S, shift down to go back
+- it holds every gear to the redline, shifts fast and the exhaust gets louder. the gear on the gauge turns orange while its in S
+
 **shift yourself for a moment**
 - also for automatic. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
 
 **clutch bite**
 - let the clutch out and it grips slowly instead of all at once. higher % is a longer slip
 
-**switch with hands-off and R3**
-- hold down on the d-pad and click the right stick to go between manual and automatic
+**drift assist**
+- pick light, balanced or strong. it eases off the gas and the steering when a drift is about to turn into a spin
+- it never touches your steering when you are counter steering, and it does nothing under 25 mph
+- on keyboard it only does the gas
+
+**trigger feedback**
+- RT buzzes when the tires spin and when traction control cuts in, LT buzzes when the brakes lock
+- your controller needs motors in the triggers, like an xbox one. it might not work on every runner
+
+**switch with hands-off**
+- hold down on the d-pad and press A or click the right stick (you pick which) to go between manual and automatic
 
 **soft throttle key**
 - W only gives part of the gas so you dont spin as easy. double tap it for full gas. you can change how much it gives
@@ -84,7 +101,7 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 - in a plane press both shift buttons together (or =) and the throttle stays where it is. shift up and down changes it by 10%
 - brake or double tap the gas to turn it off
 
-traction control, stability control, engine braking and the rev limiter work by themselves once they are on. same for everything in the EXHAUST and WIDGETS tabs
+traction control, stability control, engine braking, the rev limiter, real world tunes, tire heat and rear wheel steering work by themselves once they are on. same for everything in the EXHAUST and WIDGETS tabs
 
 ## Requirements
 

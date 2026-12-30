@@ -183,7 +183,7 @@ struct Telemetry {
     AtomicFloat drift_deg, drift_s, g_side, g_ahead;
     std::atomic<bool> drag_armed{false}, drag_running{false};
     AtomicFloat to_60, to_100, quarter, quarter_speed, brake_m;  // s, m/s, m
-    std::atomic<bool> tcs{false}, esc{false}, line_lock{false}, jake{false};
+    std::atomic<bool> tcs{false}, esc{false}, line_lock{false}, jake{false}, drift_assist{false};
 };
 
 struct SharedState {
@@ -218,6 +218,7 @@ struct SharedState {
     AtomicFloat creep;                     // the throttle idle creep gives now, on top of rt
     AtomicFloat nudge;                     // the touch of trigger the game gets that is no throttle (idle_nudge)
     AtomicFloat rt;                        // right trigger 0..1, for finding the player's car
+    AtomicFloat steer_x;                   // the pad's left stick, -1 (left) to 1
 
     // Script tick → everyone: the pedals from the keyboard (KeyPedals), 0 with a pad.
     AtomicFloat key_throttle, key_brake;
@@ -279,6 +280,7 @@ struct SharedState {
 
     // Physics thread → everyone, for the optional features.
     std::atomic<bool> parked{false};               // the selector is in P (neutral_held too)
+    std::atomic<bool> sport{false};                // it is in S
     std::atomic<bool> launch_staged{false};        // launch control holds the revs, and the car
     std::atomic<bool> launch_ready{false};         // and they are up
     std::atomic<std::uint32_t> limiter_pops{0};    // times the hard limiter gave the power back
@@ -291,6 +293,17 @@ struct SharedState {
     std::atomic<std::uint64_t> ride_gearbox{0};    // that of a car someone else drives, 0 = none (hud_passenger_mode)
     std::atomic<std::uint64_t> assist_ms{0};       // when these were last set
     AtomicFloat gas_cap;                           // the most throttle the assists allow
+    // Script tick → input thread, as of assist_ms: how much of the steering the game gets (drift_assist), and what
+    // the pad's triggers are to buzz with, 0..1 (trigger_grip_feedback).
+    AtomicFloat steer_cut;                         // the share taken away
+    AtomicFloat buzz_left, buzz_right;
+    float steer_share(std::uint64_t now_ms) const {
+        return recent(assist_ms.load(std::memory_order_relaxed), now_ms, 200) ? 1.0f - std::clamp(steer_cut.load(), 0.0f, 0.75f) : 1.0f;
+    }
+    // For the trigger as far as it is pressed now: one nobody presses doesn't buzz.
+    float buzz(const AtomicFloat& of, float pressed, std::uint64_t now_ms) const {
+        return pressed > 0.1f && recent(assist_ms.load(std::memory_order_relaxed), now_ms, 200) ? std::clamp(of.load(), 0.0f, 0.6f) : 0.0f;
+    }
     std::atomic<bool> yield_gear{false};           // a big slide: the gearbox may pick its gear
     std::atomic<bool> heavy_truck{false};
     std::atomic<bool> truck_low{false}, truck_split{false};
@@ -495,6 +508,7 @@ struct SharedState {
         if (!held) return false;
         rt.store(0.0f);
         pad_lt.store(0.0f);
+        steer_x.store(0.0f);
         creep.store(0.0f);
         nudge.store(0.0f);
         pad_handbrake.store(false, std::memory_order_relaxed);
@@ -518,6 +532,7 @@ struct SharedState {
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
         parked.store(false, std::memory_order_relaxed);
+        sport.store(false, std::memory_order_relaxed);
         launch_staged.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         adopt_gear.store(true, std::memory_order_relaxed);
@@ -531,6 +546,7 @@ struct SharedState {
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
         parked.store(false, std::memory_order_relaxed);
+        sport.store(false, std::memory_order_relaxed);
         launch_staged.store(false, std::memory_order_relaxed);
         truck_low.store(false, std::memory_order_relaxed);
         truck_split.store(false, std::memory_order_relaxed);

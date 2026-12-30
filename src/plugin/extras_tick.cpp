@@ -9,9 +9,12 @@
 #include "core/exhaust_logic.hpp"
 #include "core/game_facts.hpp"
 #include "core/telemetry_logic.hpp"
+#include "core/trigger_haptics.hpp"
 #include "core/vehicle_filter.hpp"
+#include "core/vehicle_tunes.hpp"
 #include "plugin/exhaust_fx.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/input_keyboard.hpp"
 #include "plugin/mid_hooks.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vehicle_ecs.hpp"
@@ -41,9 +44,65 @@ struct Car {
     BoostTracker boost;
     DragTimerState drag;
     ExhaustController exhaust;
+    TractionControlState traction;
+    DriftAssistState drift;
+    TriggerHapticsController buzz;
 } g_car;
 bool g_idle = true;
 WeaponSwitch g_weapon;  // stays over a change of cars
+
+// real_world_tunes: the car that has one now, and the caps on its engine from before.
+TuneMemory g_tunes;
+struct Tuned {
+    std::uint64_t lo = 0, hi = 0, ms = 0;
+    std::uint32_t model = 0;  // 0 = none
+    float engine_cap = 0.0f, drive_cap = 0.0f;
+} g_tuned;
+
+// The game's own gears and torque back. A car that is gone needs none: g_tunes knows what its model had.
+void untune() {
+    if (g_tuned.model == 0) return;
+    const Tuned was = g_tuned;
+    g_tuned = {};
+    const EcsVehicleInfo car = ecs_inspect_vehicle(was.lo, was.hi);
+    const TuneMemory::Own* const own = g_tunes.find(was.model);
+    if (!car.valid || car.model_joaat != was.model || own == nullptr) return;
+    EcsTune back = ecs_read_tune(car);
+    if (!back.valid || back.count != own->count) return;
+    std::copy_n(own->ratios.begin(), own->count, back.ratios);
+    back.torque = own->torque;
+    back.engine_cap = was.engine_cap;
+    back.drive_cap = was.drive_cap;
+    if (!ecs_write_tune(car, back)) return;
+    g_tunes.put_back(was.model);
+    MT_INFO("tune: the game's own back (0x%08X)", was.model);
+}
+
+void tune(const ExtrasCar& car, float road, std::uint64_t now) {
+    if (g_tuned.model != 0 && (g_tuned.lo != car.lo || g_tuned.hi != car.hi)) untune();
+    if (g_tuned.ms != 0 && now - g_tuned.ms < 100) return;
+    g_tuned.ms = now;
+    const EcsVehicleInfo info = ecs_inspect_vehicle(car.lo, car.hi);  // looked up anew: a repair may rebuild it
+    const auto* const spec = info.valid && !(g_tuned.model != 0 && g_tuned.model != info.model_joaat) ? find_vehicle_tune(info.model_joaat) : nullptr;
+    if (spec == nullptr) return;
+    EcsTune t = ecs_read_tune(info);
+    const bool first = g_tuned.model == 0;
+    if (!t.valid) return;
+    const auto* const own = g_tunes.meet(info.model_joaat, t.ratios, t.count, t.torque);
+    if (own == nullptr) return;
+    if (first) g_tuned = {car.lo, car.hi, now, info.model_joaat, t.engine_cap, t.drive_cap};
+    const float times = eval_tune_torque_mult(*spec, road * 2.2369363f, own->ratios.data(), own->count, t.in_first);
+    compute_tuned_ratios(own->ratios.data(), own->count, *spec, t.ratios);
+    t.torque = own->torque * times;
+    t.engine_cap = g_tuned.engine_cap * times;
+    t.drive_cap = g_tuned.drive_cap * times;
+    if (!ecs_write_tune(info, t)) return;
+    g_tunes.gave(info.model_joaat, t.ratios, t.count, t.torque);
+    if (first)
+        MT_INFO("tune: 0x%08X, torque %.0f to %.0f (caps %.0f, %.0f), gears divided by %.3f", info.model_joaat, static_cast<double>(own->torque),
+                static_cast<double>(t.torque), static_cast<double>(g_tuned.engine_cap), static_cast<double>(g_tuned.drive_cap),
+                static_cast<double>(spec->gear_scale));
+}
 
 bool ask(std::uint64_t hash, vise_native_ctx_v1& c, std::uint32_t returns) {
     return call_native(g_host, hash, c) && c.return_count >= returns;
@@ -183,13 +242,16 @@ float closed_in(const ExtrasCar& car) {
 // Which of the hooks in the middle of the game's functions the settings need.
 std::uint32_t hooks_for(const Config& c) {
     std::uint32_t h = 0;
-    if (c.tcs_mode != AssistLevel::Off) h |= kHookWheels;
+    if (c.tcs_mode != AssistLevel::Off || (c.trigger_grip_feedback != TriggerFeedbackMode::Off && uses_pad(c.input))) h |= kHookWheels;
     if (c.esc_mode != AssistLevel::Off || c.line_lock) h |= kHookBrake;
     if (c.free_rev_audio) h |= kHookFreeRev;
     if (c.launch_control != LaunchMode::Off && c.launch_turbo_spool) h |= kHookTurbo;
     if (c.hud_engine_sensors) h |= kHookDash;
     if (c.exhaust_pops || c.overrun_burble || c.jake_brake || c.exhaust_flames != ExhaustFlameMode::Off) h |= kHookExhaust;
     if (c.exhaust_dynamics != ExhaustDynamics::Off) h |= kHookEcho;
+    if (c.exhaust_volume_boost > 0.0f || (c.real_auto_mode && c.auto_sport_mode)) h |= kHookVolume;
+    if (c.tyre_heat) h |= kHookTyres;
+    if (c.rear_wheel_steering) h |= kHookSteer;
     return h;
 }
 
@@ -252,10 +314,15 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const float road = s.road_speed.load(), rt = s.throttle(), lt = std::max(s.pad_lt.load(), s.key_brake.load());
     const bool driving = s.driving(now), engine = !s.engine_off.load(kRelaxed);
     const bool reverse = s.gear.load(kRelaxed) == -1, neutral = s.neutral_held.load(kRelaxed), clutch = s.clutch.load(kRelaxed);
-    const bool staged = s.launch_staged.load(kRelaxed);
+    const bool staged = s.launch_staged.load(kRelaxed), shop = recent(s.shop_ms.load(kRelaxed), now, 500);
+
+    // A shop works on the car as the game knows it.
+    if (c.real_world_tunes && !shop) tune(car, road, now);
+    else untune();
 
     float side = 0.0f, ahead = road;
-    const bool slides = c.hud_drift_telemetry || c.hud_gforce_globe || c.esc_mode != AssistLevel::Off || c.power_slide_protection;
+    const bool slides = c.hud_drift_telemetry || c.hud_gforce_globe || c.esc_mode != AssistLevel::Off || c.power_slide_protection ||
+                        c.drift_assist != DriftAssistLevel::Off || c.rear_wheel_steering;
     const bool moved = slides && velocity(car, side, ahead);
     if (moved) {
         g_car.motion.update(side, ahead, dt, c.hud_gforce_globe ? heading_of(car) : kNan);
@@ -282,7 +349,8 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const std::uint32_t hooks = hooks_for(c);
     mid_hooks_want(hooks);
     const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off ||
-                           c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle;
+                           c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle ||
+                           c.drift_assist != DriftAssistLevel::Off;
     if (needs_ecs && now - g_car.ecs_ms >= 1000) {
         g_car.ecs_ms = now;
         const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
@@ -306,6 +374,11 @@ void extras_drive(const ExtrasCar& car, float dt) {
                          c.free_rev_audio && combustion && (neutral || clutch || staged), s.free_rev.load(),
                          c.launch_turbo_spool && combustion && staged && s.launch_ready.load(kRelaxed), now);
 
+    mid_hooks_set_louder(combustion && !shop ? c.exhaust_volume_boost + (s.selecting() && s.sport.load(kRelaxed) ? 3.5f : 0.0f) : 0.0f);
+    ChassisCmd chassis;
+    if (ecs.valid && !shop) chassis = {ecs.vehicle, ecs.model_joaat, c.tyre_heat, c.rear_wheel_steering, ahead, compute_body_slip_angle_deg(side, ahead)};
+    mid_hooks_set_chassis(chassis);
+
     if (c.exhaust_dynamics != ExhaustDynamics::Off && combustion && now - g_car.echo_ms >= 100) {
         g_car.echo_ms = now;
         g_car.closed_in = closed_in(car);
@@ -324,10 +397,20 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const BurnoutOutput burnout =
         staged || !driving ? BurnoutOutput{}
                            : evaluate_burnout(c.line_lock ? BurnoutMode::LineLock : BurnoutMode::TwoPedal, false, neutral, reverse, road, rt, lt, clutch);
-    const AssistOutput a = driving ? evaluate_driving_assists(c.tcs_mode, c.esc_mode, c.power_slide_protection && moved, burnout.active, road, rt,
-                                                              moved ? g_car.motion.drift_angle_deg : 0.0f, side, mid_hooks_poll_wheels())
+    const AssistOutput a = driving ? evaluate_driving_assists(c.esc_mode, c.power_slide_protection && moved, burnout.active, road,
+                                                              moved ? g_car.motion.drift_angle_deg : 0.0f, side)
                                    : AssistOutput{};
-    s.gas_cap.store(a.throttle_cap);
+    const WheelSpeeds wheels = driving ? mid_hooks_poll_wheels() : WheelSpeeds{};
+    const TcsOutput tcs = g_car.traction.step(c.tcs_mode, burnout.active || reverse || neutral || !driving, rt, wheels, dt);
+    const bool free = driving && moved && !burnout.active && !staged && !reverse && !neutral;
+    const DriftAssistOutput drift = g_car.drift.step(c.drift_assist, free, rt, road, compute_body_slip_angle_deg(side, ahead), s.steer_x.load(), dt);
+    s.steer_cut.store(1.0f - drift.steer_scale);
+    const bool feels = driving && !shop && !burnout.active && !staged && !reverse && !s.screen_hidden.load(kRelaxed) && !s.menu_open(now) &&
+                       !s.buttons_taken(now) && game_has_focus();
+    const TriggerHapticsOut buzz = g_car.buzz.step(c.trigger_grip_feedback, feels, wheels, s.rt.load(), s.pad_lt.load(), tcs.active, tcs.throttle_scale, dt);
+    s.buzz_left.store(buzz.left_trigger);
+    s.buzz_right.store(buzz.right_trigger);
+    s.gas_cap.store(std::min({a.throttle_cap, tcs.throttle_scale, drift.throttle_cap}));
     s.yield_gear.store(a.yield_gear_lock, kRelaxed);
     s.assist_ms.store(now, kRelaxed);
     WheelBrakeCmd brake;
@@ -340,7 +423,8 @@ void extras_drive(const ExtrasCar& car, float dt) {
         brake.esc_strength = a.brake_wheel_strength;
     }
     mid_hooks_set_wheel_brake(brake);
-    t.tcs.store(a.tcs_active, kRelaxed);
+    t.tcs.store(tcs.active, kRelaxed);
+    t.drift_assist.store(drift.active, kRelaxed);
     t.esc.store(a.esc_active, kRelaxed);
     t.line_lock.store(brake.line_lock, kRelaxed);
 
@@ -384,9 +468,10 @@ void extras_drive(const ExtrasCar& car, float dt) {
 void extras_idle() {
     if (g_idle) return;
     g_idle = true;
+    untune();
     SharedState& s = shared();
     for (auto* flag : {&s.heavy_truck, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
-                       &s.telemetry.jake, &s.telemetry.turbo, &s.telemetry.fuel_known, &s.telemetry.sensors})
+                       &s.telemetry.jake, &s.telemetry.drift_assist, &s.telemetry.turbo, &s.telemetry.fuel_known, &s.telemetry.sensors})
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);
     s.engine_direct_ms.store(0, kRelaxed);
@@ -394,10 +479,17 @@ void extras_idle() {
     mid_hooks_set_echo(ExhaustDynamics::Off, 0.0f);
     mid_hooks_set_target(0, 0, 0, 0, false, 0.0f, false, now_ms());
     mid_hooks_set_wheel_brake({});
+    mid_hooks_set_louder(0.0f);
+    mid_hooks_set_chassis({});
+    s.steer_cut.store(0.0f);
+    s.buzz_left.store(0.0f);
+    s.buzz_right.store(0.0f);
     exhaust_fx_invalidate_cache();
 }
 
 void extras_shutdown() {
+    // On another thread, or with the game on its way out, the car can't be looked up any more.
+    if (auto m = about(g_tuned.lo, g_tuned.hi); g_tuned.model != 0 && !ask(native::kGetEntityModel, m, 1)) g_tuned = {};
     extras_idle();
     mid_hooks_remove();
     g_host = nullptr;

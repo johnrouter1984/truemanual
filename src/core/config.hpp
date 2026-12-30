@@ -27,12 +27,15 @@ enum class RevLimiterMode : std::uint8_t { Stock, Soft, Hard };
 enum class EngineBrakeMode : std::uint8_t { Off, Normal, Strong };
 enum class LaunchMode : std::uint8_t { Off, Classic, Sport, Aggressive };
 enum class LaunchTrigger : std::uint8_t { BrakeGas, HandbrakeGas };
-enum class HoldGear : std::uint8_t { Off, NoUpshift, LockGear };
+enum class HoldGear : std::uint8_t { Off, NoUpshift, LockGear, Redline };
 enum class ExhaustDynamics : std::uint8_t { Off, Subtle, Realistic, Loud };
 enum class BurnoutMode : std::uint8_t { Off, TwoPedal, LineLock };
 enum class ExhaustFlameMode : std::uint8_t { Off, Quickshift, Backfire };
 enum class ExhaustSmokeMode : std::uint8_t { Off, FreeRev, UnderLoad };
 enum class AssistLevel : std::uint8_t { Off, Sport, Full };
+enum class DriftAssistLevel : std::uint8_t { Off, Light, Balanced, Strong };
+enum class TriggerFeedbackMode : std::uint8_t { Off, Subtle, Realistic, Strong };
+enum class HandsOffSwitch : std::uint8_t { Off, A, RS };
 enum class TruckMode : std::uint8_t { Off, Auto, Always };
 enum class TempUnit : std::uint8_t { Celsius, Fahrenheit };
 
@@ -84,6 +87,7 @@ struct Config {
 
     // The optional features, all off as they come. What each does: core/extras.cpp.
     bool real_auto_mode = false;
+    bool auto_sport_mode = false;
     bool auto_fast_shifts = false;
     bool auto_temp_manual = false;
     HoldGear auto_hold_gear = HoldGear::Off;
@@ -104,14 +108,20 @@ struct Config {
     AssistLevel tcs_mode = AssistLevel::Off;
     AssistLevel esc_mode = AssistLevel::Off;
     bool power_slide_protection = false;
+    DriftAssistLevel drift_assist = DriftAssistLevel::Off;
+    TriggerFeedbackMode trigger_grip_feedback = TriggerFeedbackMode::Off;
+    bool real_world_tunes = false;
+    bool tyre_heat = false;
+    bool rear_wheel_steering = false;
     TruckMode truck_range_splitter = TruckMode::Off;
     bool jake_brake = false;
-    bool hands_off_mode_switch = false;
+    HandsOffSwitch hands_off_mode_switch = HandsOffSwitch::Off;
     bool kb_soft_throttle = false;
     float kb_soft_throttle_cap = 0.45f;
     bool plane_throttle_hold = false;
     float plane_throttle_preset = 0.50f;
     bool free_rev_audio = false;
+    float exhaust_volume_boost = 0.0f;      // dB, up to 8
     ExhaustDynamics exhaust_dynamics = ExhaustDynamics::Off;
     bool exhaust_on_stock = true;           // false: pops, burble and flames only in cars with an engine upgrade
     bool exhaust_pops = false;

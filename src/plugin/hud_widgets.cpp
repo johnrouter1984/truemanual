@@ -72,9 +72,11 @@ std::string badges(const Config& c, const SharedState& s) {
         add(true, s.truck_waits.load(kRelaxed) ? "TOO FAST" : s.truck_low.load(kRelaxed) ? "LOW" : "HIGH");
         add(s.truck_split.load(kRelaxed), "SPLIT");
     }
+    add(s.selecting() && s.sport.load(kRelaxed), "SPORT");
     add(s.telemetry.line_lock.load(kRelaxed), "LINE LOCK");
     add(s.telemetry.tcs.load(kRelaxed), "TCS");
     add(s.telemetry.esc.load(kRelaxed), "ESC");
+    add(s.telemetry.drift_assist.load(kRelaxed), "DRIFT ASSIST");
     add(s.telemetry.jake.load(kRelaxed), "JAKE");
     return out;
 }

@@ -137,6 +137,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     const GearColor color = !manual                    ? GearColor::Automatic
                             : recent(s.grind_ms.load(kRelaxed), now_ms(), 550) ? GearColor::Failed
                             : s.clutch.load(kRelaxed) ? GearColor::Clutch
+                            : s.selecting() && s.sport.load(kRelaxed) ? GearColor::Sport
                                                       : GearColor::Manual;
     const std::string_view units = unit_of_speed == SpeedUnit::Mph ? "mph" : "km/h";
 

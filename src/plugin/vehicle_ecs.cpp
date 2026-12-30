@@ -86,14 +86,15 @@ void set_audio_param(unsigned char* init, std::uint32_t name, float value) {
     reinterpret_cast<ParamFn>(g_base + 0x3e1f30)(init, name, bits);
 }
 
-std::uint32_t resolve_ecs_id(std::uint64_t veh_lo, std::uint64_t veh_hi) {
+std::uint32_t resolve_ecs_id(std::uint64_t veh_lo, std::uint64_t veh_hi, EcsVehicleInfo& out) {
     if (!g_base || (veh_lo == 0 && veh_hi == 0)) return 0;
     alignas(16) std::uint64_t guid[2] = {veh_lo, veh_hi};
     using ResolveFn = std::uintptr_t(*)(const void*);
     const std::uintptr_t veh = reinterpret_cast<ResolveFn>(g_base + game::vehicle::kResolveRva)(guid);
     if (!ptr_ok(veh)) return 0;
-    const std::uint32_t ecs = read_mem<std::uint32_t>(veh, 0x9c);
-    return ecs;
+    out.vehicle = veh;
+    if (const auto model = read_mem<std::uintptr_t>(veh, 0x20); ptr_ok(model)) out.model_joaat = read_mem<std::uint32_t>(model, 0x68);
+    return read_mem<std::uint32_t>(veh, 0x9c);
 }
 
 float clean_range(float v, float lo, float hi) {
@@ -119,7 +120,7 @@ bool ecs_layout_ok() {
 EcsVehicleInfo ecs_inspect_vehicle(std::uint64_t veh_lo, std::uint64_t veh_hi) {
     EcsVehicleInfo out{};
     if (!g_layout_ok) return out;
-    const std::uint32_t ecs = resolve_ecs_id(veh_lo, veh_hi);
+    const std::uint32_t ecs = resolve_ecs_id(veh_lo, veh_hi, out);
     if (ecs == 0) return out;
     out.ecs_id = ecs;
     out.is_electric = call_comp(game::ecs::kElectricCheckRva, ecs) != 0;
@@ -127,7 +128,10 @@ EcsVehicleInfo ecs_inspect_vehicle(std::uint64_t veh_lo, std::uint64_t veh_hi) {
     const std::uintptr_t eng = call_comp(game::ecs::kEngineCompRva, ecs);
     const std::uintptr_t ctrl = call_comp(game::ecs::kControlCompRva, ecs);
     if (ptr_ok(trans)) out.gearbox = trans + 0x10;
-    if (ptr_ok(eng)) out.engine = read_mem<std::uintptr_t>(eng, 0xf0);
+    if (ptr_ok(eng)) {
+        out.engine_comp = eng;
+        out.engine = read_mem<std::uintptr_t>(eng, 0xf0);
+    }
     if (ptr_ok(ctrl)) out.control = ctrl;
     if (matches(g_base + game::ecs::kAudioCompRva, "\xe9\x4b\x6d\xd6\xff", 5)) {
         const std::uintptr_t owner = call_comp(game::ecs::kAudioCompRva, ecs);
@@ -148,6 +152,56 @@ bool ecs_set_engine_rpm(const EcsVehicleInfo& info, float rpm) {
     if (!g_layout_ok || !info.valid || info.is_electric || !ptr_ok(info.engine)) return false;
     if (!std::isfinite(rpm) || rpm < 0.0f || rpm > 25000.0f) return false;
     *reinterpret_cast<float*>(info.engine + 0x34) = rpm / 9.5492966f;
+    return true;
+}
+
+namespace {
+// The engine's own data, whose torque the tune changes.
+std::uintptr_t engine_data(const EcsVehicleInfo& info) {
+    if (!g_layout_ok || !info.valid || !ptr_ok(info.engine) || !ptr_ok(info.gearbox) || !ptr_ok(info.engine_comp) ||
+        !readable(reinterpret_cast<const void*>(info.engine_comp), 0x174) || read_mem<std::uintptr_t>(info.engine_comp, 0xf0) != info.engine)
+        return 0;
+    const auto data = read_mem<std::uintptr_t>(info.engine, 0x10);
+    return ptr_ok(data) ? data : 0;
+}
+}  // namespace
+
+EcsTune ecs_read_tune(const EcsVehicleInfo& info) {
+    EcsTune out{};
+    const std::uintptr_t data = engine_data(info);
+    if (data == 0) return out;
+    const auto count = read_mem<std::int32_t>(info.gearbox, game::gearbox::kCount);
+    const auto ratios = read_mem<std::uintptr_t>(info.gearbox, game::gearbox::kRatios);
+    if (count < 2 || count > 10 || (ratios & 3) != 0 || !readable(reinterpret_cast<const void*>(ratios), 4 * static_cast<std::size_t>(count)))
+        return out;
+    out.count = static_cast<std::size_t>(count);
+    for (std::size_t i = 0; i < out.count; ++i) out.ratios[i] = read_mem<float>(ratios, 4 * i);
+    out.torque = read_mem<float>(data, 0x20);
+    out.engine_cap = read_mem<float>(info.engine, 0x78);
+    out.drive_cap = read_mem<float>(info.engine_comp, 0x170);
+    out.in_first = read_mem<std::int32_t>(info.gearbox, game::gearbox::kEngaged) == 0;
+    out.valid = true;
+    return out;
+}
+
+bool ecs_write_tune(const EcsVehicleInfo& info, const EcsTune& tune) {
+    const std::uintptr_t data = engine_data(info);
+    if (data == 0 || !tune.valid) return false;
+    const auto ratios = read_mem<std::uintptr_t>(info.gearbox, game::gearbox::kRatios);
+    if (read_mem<std::int32_t>(info.gearbox, game::gearbox::kCount) != static_cast<std::int32_t>(tune.count) || (ratios & 3) != 0 ||
+        !readable(reinterpret_cast<const void*>(ratios), 4 * tune.count))
+        return false;
+    const auto put = [](std::uintptr_t at, float v) {
+        if (*reinterpret_cast<float*>(at) != v) *reinterpret_cast<float*>(at) = v;
+    };
+    for (std::size_t i = 0; i < tune.count; ++i)
+        if (std::isfinite(tune.ratios[i])) put(ratios + 4 * i, tune.ratios[i]);
+    const auto torque = [&](std::uintptr_t at, float v) {
+        if (std::isfinite(v) && v > 1.0f && v < 50000.0f) put(at, v);
+    };
+    torque(data + 0x20, tune.torque);
+    torque(info.engine + 0x78, tune.engine_cap);
+    torque(info.engine_comp + 0x170, tune.drive_cap);
     return true;
 }
 

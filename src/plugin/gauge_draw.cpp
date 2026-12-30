@@ -17,6 +17,7 @@ struct Rgba {
 };
 constexpr Rgba kWhite{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr Rgba kRed{0.93f, 0.16f, 0.16f, 1.0f};
+constexpr Rgba kAmber{1.0f, 0.70f, 0.20f, 1.0f};
 constexpr Rgba kGreen{0.16f, 0.86f, 0.50f, 1.0f};
 constexpr Rgba kShade{0.0f, 0.0f, 0.0f, 0.35f};  // behind it all, so white reads on a bright road
 
@@ -161,6 +162,7 @@ void draw_gauge(const vise_draw_api_v1* d, const GaugeBox& box, const GaugeReadi
         if (const float w = pen.width(r.gear, line); w > kGearWide) line *= kGearWide / w;
         const Rgba c = r.color == GearColor::Clutch      ? kGreen
                        : r.color == GearColor::Failed    ? kRed
+                       : r.color == GearColor::Sport     ? kAmber
                        : r.color == GearColor::Automatic ? kWhite.with(0.55f)
                                                          : kWhite;
         // A smaller "10" keeps its middle where the others have theirs.

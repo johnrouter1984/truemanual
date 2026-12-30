@@ -19,12 +19,17 @@
   the soft throttle key, the plane's throttle hold, automatic while armed and finding GameInput in a cut import table,
   the settings as a page of the game's own menu with the gauge and widgets shown as they are placed, and the handbrake
   held in P and for launch control.
+  From its v0.9.0 (`e042a73`): S after D, holding a gear to the redline and when to hurry a shift, the choice of button
+  for the switch with hands-off, and all of DriveLab's below.
   - Its PlayStation pad reader (`src/plugin/sony_hid.hpp`) is adapted from **@nickolasdeluca**'s.
   - Its button pictures (`src/plugin/button_icons.hpp`) are **Kenney** Input Prompts (CC0) and by **@thyaguster** (MIT).
 - **Kerosene** by **ACDevkit**: https://github.com/ACDevkit/Kerosene (MIT). Through NativeTransmission: the
   drivetrain, the lookups in the game's data (`src/plugin/vehicle_ecs.cpp`), the hooks inside the game's functions
   (`src/plugin/mid_hooks.cpp`), launch control, burble, exhaust flames and smoke, boost and engine readings, and the
   truck ideas. It credits **VIper Manual Transmission** (GPL-3.0-or-later) for drivetrain research.
+- **DriveLab** by the **DriveLab contributors**: https://codefloe.com/eswrg1243124srg/DriveLab (MIT). Through
+  NativeTransmission: the exhaust's volume, the real-world gearing and power of 176 cars (`src/core/vehicle_tunes_data.hpp`),
+  the traction control wheel by wheel, the drift assist, the triggers' feedback, the tires' heat and rear-wheel steering.
 - **SafetyHook** by **cursey**: https://github.com/cursey/safetyhook (BSL-1.0), with **Zydis** and **Zycore** by
   the **Zyantific** authors: https://github.com/zyantific/zydis (MIT). The hooks inside the game's functions.
   Pinned to `v0.6.9`. The release zip includes their licenses.

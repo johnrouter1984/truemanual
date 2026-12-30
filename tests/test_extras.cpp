@@ -171,7 +171,14 @@ TEST_CASE("extras: hold gear was on or off once") {
     CHECK(parse_config("auto_hold_gear = true\n").config.auto_hold_gear == HoldGear::LockGear);
     CHECK(parse_config("auto_hold_gear = false\n").config.auto_hold_gear == HoldGear::Off);
     CHECK(parse_config("auto_hold_gear = no_upshift\n").config.auto_hold_gear == HoldGear::NoUpshift);
+    CHECK(parse_config("auto_hold_gear = redline\n").config.auto_hold_gear == HoldGear::Redline);
     CHECK(parse_config("auto_hold_gear = false\n").warnings.empty());
+    // And so was the switch with hands-off held, for the stick.
+    CHECK(parse_config("").config.hands_off_mode_switch == HandsOffSwitch::Off);
+    CHECK(parse_config("hands_off_mode_switch = true\n").config.hands_off_mode_switch == HandsOffSwitch::RS);
+    CHECK(parse_config("hands_off_mode_switch = false\n").config.hands_off_mode_switch == HandsOffSwitch::Off);
+    CHECK(parse_config("hands_off_mode_switch = A\n").config.hands_off_mode_switch == HandsOffSwitch::A);
+    CHECK(parse_config("hands_off_mode_switch = true\n").warnings.empty());
 }
 
 TEST_CASE("extras: a widget's own size") {

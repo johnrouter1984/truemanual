@@ -59,7 +59,8 @@ void pad_reader_setup() {
     const bool trucks = clutch != 0 && c.truck_range_splitter != TruckMode::Off;
     // The game's in-car wheels and menus: open while LB or DPAD LEFT is held.
     const std::uint32_t menus = pad ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
-    const std::uint32_t mode = pad && c.hands_off_mode_switch && c.hands_off != 0 ? button::kRS & ~(c.hands_off | gauge) : 0;
+    const std::uint32_t mode = !pad || c.hands_off == 0 || c.hands_off_mode_switch == HandsOffSwitch::Off ? 0
+                               : (c.hands_off_mode_switch == HandsOffSwitch::A ? button::kA : button::kRS) & ~(c.hands_off | gauge);
     const ShiftKeys keys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus,
                          {trucks ? c.truck_range : 0, trucks ? c.truck_split : 0}, mode};
     // Held for moments only, by a reading of the pad.

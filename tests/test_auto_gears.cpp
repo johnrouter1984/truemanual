@@ -2,6 +2,7 @@
 
 #include "core/auto_gears.hpp"
 #include "core/drive_cut.hpp"
+#include "core/gear_memory.hpp"
 #include "core/shared_state.hpp"
 #include "core/widget_layout.hpp"
 
@@ -67,14 +68,60 @@ TEST_CASE("automatic: a gear held off the throttle, and hurried shifts") {
 
     FastShift f;
     GearboxView b = box(2);
-    CHECK(f.next(b, 1000) == -1);
+    CHECK(f.next(b, 0.5f, 0.97f, 1000) == -1);
     b.wanted = 4;
-    CHECK(f.next(b, 1000) == 3);
+    CHECK(f.next(b, 0.5f, 0.80f, 1000) == -1);  // up: near the redline only
+    CHECK(f.next(b, 0.5f, 0.97f, 1000) == 3);
     b.engaged = 3;
-    CHECK(f.next(b, 1050) == -1);
-    CHECK(f.next(b, 1200) == 4);
+    CHECK(f.next(b, 0.5f, 0.97f, 1050) == -1);
+    CHECK(f.next(b, 0.5f, 0.97f, 1210) == 4);
+    b.engaged = 4;
+    b.wanted = 3;
+    CHECK(f.next(b, 0.5f, 0.6f, 2000) == -1);  // down: only when floored
+    CHECK(f.next(b, 0.9f, 0.6f, 2000) == 3);
     b.wanted = b.reverse;
-    CHECK(f.next(b, 2000) == -1);
+    CHECK(f.next(b, 0.9f, 0.6f, 3000) == -1);
+}
+
+TEST_CASE("P R N D S: S comes after D, on the move too, and only where it is on") {
+    const auto b = box(4);
+    CHECK(select_prnd(b, b.first, 1, false).gear == b.first);
+    CHECK(select_prnd(b, b.first, 1, false, true).gear == kSport);
+    CHECK(select_prnd(b, kSport, 1, false, true).gear == kSport);
+    CHECK(select_prnd(b, kSport, 0, false, true).gear == kSport);
+    CHECK(select_prnd(b, kSport, -1, false, true).gear == b.first);
+    CHECK(select_prnd(b, kSport, -2, false, true).gear == kNeutral);
+    CHECK(select_prnd(b, kPark, 9, true, true).gear == kSport);
+    CHECK(select_prnd(b, kSport, 0, false, false).gear == b.first);  // switched off in it
+    CHECK(select_prnd(b, kNeutral, 1, false, true).gear == b.first);
+    CHECK(toggle_park(b, kSport, false).gear == kSport);  // on the move P is refused
+    CHECK(starting_gear(b, kSport) == b.first);
+    CHECK(starting_gear(b, kPark) == b.first);
+}
+
+TEST_CASE("held to the redline") {
+    RedlineHold h;
+    const auto b = box(3);
+    CHECK(h.step(b, 0.0f, 0.0f, 20.0f, 0.5f, 1000));           // throttle let go
+    CHECK(h.step(b, 0.6f, 0.0f, 20.0f, 0.80f, 1010));
+    CHECK(h.step(b, 0.6f, 0.0f, 20.0f, 0.90f, 1100));
+    CHECK_FALSE(h.step(b, 0.6f, 0.0f, 20.0f, 0.98f, 1200));
+    CHECK_FALSE(h.step(b, 0.6f, 0.0f, 20.0f, 0.90f, 1250));    // the next gear is going in
+    CHECK(h.step(box(4), 0.6f, 0.0f, 20.0f, 0.75f, 1300));
+    CHECK_FALSE(h.step(b, 0.6f, 0.5f, 20.0f, 0.75f, 1400));    // braking
+    CHECK_FALSE(h.step(b, 0.6f, 0.0f, 2.0f, 0.75f, 1500));     // hardly moving
+    CHECK_FALSE(h.step(box(6), 0.6f, 0.0f, 20.0f, 0.75f, 1500));  // the top one
+    CHECK_FALSE(h.step(box(0), 0.6f, 0.0f, 20.0f, 0.75f, 1500));  // reverse
+    // An engine that never gets there isn't held for good.
+    RedlineHold weak;
+    std::uint64_t t = 5000;
+    CHECK(weak.step(b, 1.0f, 0.0f, 30.0f, 0.88f, t));
+    CHECK(weak.step(b, 1.0f, 0.0f, 30.0f, 0.881f, t + 500));
+    CHECK_FALSE(weak.step(b, 1.0f, 0.0f, 30.0f, 0.882f, t + 800));
+    // First, gently: not all the way.
+    RedlineHold first;
+    CHECK(first.step(box(1), 0.3f, 0.0f, 6.0f, 0.65f, 1000));
+    CHECK_FALSE(first.step(box(1), 0.3f, 0.0f, 8.0f, 0.75f, 1100));
 }
 
 TEST_CASE("back to first as the car comes to a stop") {

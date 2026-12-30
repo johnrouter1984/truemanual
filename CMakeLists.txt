@@ -90,6 +90,7 @@ endif()
 
 # ---- core: pure logic, no Windows / VISE / game memory -----------------------
 add_library(mt_core STATIC
+    src/core/chassis_physics.cpp
     src/core/config.cpp
     src/core/drivetrain_assist.cpp
     src/core/exhaust_logic.cpp
@@ -105,8 +106,10 @@ add_library(mt_core STATIC
     src/core/player_detect.cpp
     src/core/shift_input.cpp
     src/core/telemetry_logic.cpp
+    src/core/trigger_haptics.cpp
     src/core/triggers.cpp
     src/core/vehicle_filter.cpp
+    src/core/vehicle_tunes.cpp
     src/core/version.cpp
     src/core/widget_layout.cpp)
 target_include_directories(mt_core PUBLIC src)
@@ -187,6 +190,7 @@ if(MT_BUILD_TESTS)
 
     add_executable(mt_tests
         tests/test_main.cpp
+        tests/test_chassis_physics.cpp
         tests/test_config.cpp
         tests/test_drive_cut.cpp
         tests/test_drivetrain_suite.cpp
@@ -209,8 +213,10 @@ if(MT_BUILD_TESTS)
         tests/test_settings_look.cpp
         tests/test_shared_state.cpp
         tests/test_shift_input.cpp
+        tests/test_trigger_haptics.cpp
         tests/test_triggers.cpp
         tests/test_vehicle_filter.cpp
+        tests/test_vehicle_tunes.cpp
         tests/test_version.cpp
         tests/test_auto_gears.cpp)
     target_link_libraries(mt_tests PRIVATE mt_core doctest::doctest mt_warnings)

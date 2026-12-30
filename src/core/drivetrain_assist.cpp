@@ -247,39 +247,14 @@ float ClutchBiteState::rev_retention_throttle_floor(bool rev_retention, bool clu
     return std::clamp(0.08f + 0.30f * frac, 0.0f, 0.38f);
 }
 
-AssistOutput evaluate_driving_assists(AssistLevel tcs, AssistLevel esc, bool power_slide_protect, bool burnout_active,
-                                      float road_speed_ms, float raw_rt, float drift_angle_deg, float lateral_vel,
-                                      const WheelSpeeds& wheels) {
+AssistOutput evaluate_driving_assists(AssistLevel esc, bool power_slide_protect, bool burnout_active,
+                                      float road_speed_ms, float drift_angle_deg, float lateral_vel) {
     AssistOutput out{};
     if (burnout_active) return out;
 
     const float abs_angle = std::fabs(drift_angle_deg);
 
-    // 1. TCS / ASR (uses real per-wheel speeds when available)
-    if (tcs != AssistLevel::Off && raw_rt >= 0.25f && road_speed_ms >= 2.0f && wheels.valid) {
-        const float front_avg = 0.5f * (std::fabs(wheels.fl) + std::fabs(wheels.fr));
-        const float rear_avg = 0.5f * (std::fabs(wheels.rl) + std::fabs(wheels.rr));
-        const float rear_max = std::max(std::fabs(wheels.rl), std::fabs(wheels.rr));
-        const float ref_speed = std::max(front_avg, road_speed_ms);
-        const float rear_slip = (ref_speed > 1.0f) ? ((rear_max - ref_speed) / ref_speed) : 0.0f;
-        // Front-wheel and all-wheel drive: the front spins too. Steered wheels go a longer way round
-        // a bend than the rest of the car, so they get some more room.
-        constexpr float kSteerRoom = 0.15f;
-        const float front_ref = std::max(rear_avg, road_speed_ms);
-        const float front_slip = (front_ref > 1.0f) ? ((front_avg - front_ref) / front_ref - kSteerRoom) : 0.0f;
-        const float all_ref = std::max(road_speed_ms, 1.0f);
-        const float all_slip = (std::min(front_avg, rear_avg) - all_ref) / all_ref;
-        const float slip = std::max({rear_slip, front_slip, all_slip});
-        const float thresh = (tcs == AssistLevel::Sport) ? 0.28f : 0.18f;
-        if (slip > thresh && slip < 4.0f) {
-            out.tcs_active = true;
-            const float excess = std::clamp((slip - thresh) / 0.45f, 0.0f, 1.0f);
-            const float cut = (tcs == AssistLevel::Sport) ? 0.38f : 0.58f;
-            out.throttle_cap = std::min(out.throttle_cap, std::max(0.35f, 1.0f - cut * excess));
-        }
-    }
-
-    // 2. ESC / ESP (yaw / drift angle stabilization + per-wheel outer brake intervention)
+    // ESC / ESP (yaw / drift angle stabilization + per-wheel outer brake intervention)
     if (esc != AssistLevel::Off && road_speed_ms >= 5.0f) {
         const float angle_thresh = (esc == AssistLevel::Sport) ? 16.0f : 8.0f;
         if (abs_angle > angle_thresh) {
@@ -293,13 +268,129 @@ AssistOutput evaluate_driving_assists(AssistLevel tcs, AssistLevel esc, bool pow
         }
     }
 
-    // 3. Power-Slide Protection (yields forced gear lock & trims torque in deep slide)
+    // Power-Slide Protection (yields forced gear lock & trims torque in deep slide)
     if (power_slide_protect && road_speed_ms >= 6.0f && abs_angle >= 18.0f) {
         out.yield_gear_lock = true;
         out.throttle_cap = std::min(out.throttle_cap, 0.45f);
     }
 
     return out;
+}
+
+namespace {
+
+constexpr float kMphPerMps = 2.2369363f;
+
+struct DriftAssistTuning {
+    float start_deg;
+    float full_deg;
+    float least_power;
+    float least_steer;
+};
+
+DriftAssistTuning drift_assist_tuning(DriftAssistLevel level) noexcept {
+    if (level == DriftAssistLevel::Light) return {45.0f, 75.0f, 0.70f, 0.85f};
+    if (level == DriftAssistLevel::Strong) return {25.0f, 45.0f, 0.30f, 0.45f};
+    return {35.0f, 60.0f, 0.50f, 0.65f};  // Balanced (DriveLab default level 3)
+}
+
+bool tcs_wheel_eligible(const WheelSample& w) noexcept {
+    return w.valid && w.driven && w.grounded && std::isfinite(w.longitudinal_mps) && std::isfinite(w.rolling_mps) &&
+           w.longitudinal_mps >= -0.3f && w.rolling_mps >= 0.0f;
+}
+
+}  // namespace
+
+TcsOutput TractionControlState::step(AssistLevel level, bool burnout_active, float raw_rt, const WheelSpeeds& wheels,
+                                     float dt_sec) {
+    TcsOutput out{};
+    if (burnout_active || !std::isfinite(dt_sec) || dt_sec <= 0.0f || dt_sec > 0.2f) {
+        reset();
+        return out;
+    }
+
+    float worst_slip = 0.0f;
+    float min_driven_speed = 1e9f;
+    int eligible = 0;
+    const std::size_t n = std::min<std::size_t>(wheels.sample_count, wheels.samples.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        const WheelSample& w = wheels.samples[i];
+        if (!tcs_wheel_eligible(w)) continue;
+        const float road = std::max(0.0f, w.longitudinal_mps);
+        const float rolling = std::max(0.0f, w.rolling_mps);
+        const float slip = std::clamp(std::max(0.0f, rolling - road) / std::max(0.5f, rolling), 0.0f, 1.0f);
+        worst_slip = std::max(worst_slip, slip);
+        min_driven_speed = std::min(min_driven_speed, road);
+        ++eligible;
+    }
+    out.worst_slip = worst_slip;
+
+    if (level == AssistLevel::Off || !std::isfinite(raw_rt) || raw_rt <= 0.05f || eligible == 0) {
+        reset();
+        return out;
+    }
+    // Standing-launch exemption below 20 MPH so launches never bog artificially.
+    if (min_driven_speed * kMphPerMps < 20.0f) {
+        reset();
+        return out;
+    }
+
+    const float target = (level == AssistLevel::Sport) ? 0.28f : 0.14f;
+    const float error = worst_slip - target;
+    const float goal = (error <= 0.0f) ? 1.0f : std::max(0.0f, 1.0f - error * 4.0f);
+    const float response = (goal < scale) ? 0.03f : 0.28f;
+    scale += (goal - scale) * (1.0f - std::exp(-dt_sec / response));
+    if (scale > 0.999f && goal >= 1.0f) scale = 1.0f;
+    scale = std::clamp(scale, 0.0f, 1.0f);
+    out.throttle_scale = scale;
+    out.active = scale < 0.97f;
+    return out;
+}
+
+float compute_body_slip_angle_deg(float local_vx, float local_vy) noexcept {
+    if (!std::isfinite(local_vx) || !std::isfinite(local_vy)) return 0.0f;
+    if (local_vy <= 0.0f) return 0.0f;  // Reverse parking stays completely inert
+    const float speed = std::hypot(local_vx, local_vy);
+    if (speed < 1.0f) return 0.0f;
+    constexpr float kRadToDeg = 57.2957795f;
+    return std::atan2(local_vx, local_vy) * kRadToDeg;
+}
+
+DriftAssistOutput DriftAssistState::step(DriftAssistLevel level, bool permitted, float raw_rt, float speed_ms,
+                                         float slip_angle_deg, float steering_x, float dt_sec) {
+    if (level == DriftAssistLevel::Off || !permitted || !std::isfinite(raw_rt) || !std::isfinite(dt_sec) ||
+        dt_sec <= 0.0f || dt_sec > 0.2f || !std::isfinite(speed_ms) || !std::isfinite(slip_angle_deg)) {
+        reset();
+        return {};
+    }
+    const DriftAssistTuning t = drift_assist_tuning(level);
+    const float body = std::fabs(slip_angle_deg);
+    const float raw_rate = (last_body < 0.0f) ? 0.0f : std::clamp((body - last_body) / dt_sec, -160.0f, 160.0f);
+    last_body = body;
+    rate += (raw_rate - rate) * (1.0f - std::exp(-dt_sec / 0.08f));
+
+    // Only project look-ahead once the car is genuinely sideways (> 60% of start angle).
+    const float ahead = (body > t.start_deg * 0.6f) ? (std::max(0.0f, rate) * 0.25f) : 0.0f;
+    float over = std::clamp((body + ahead - t.start_deg) / (t.full_deg - t.start_deg), 0.0f, 1.0f);
+    // Smooth speed fade: inert below 25 MPH, full authority from 45 MPH.
+    over *= std::clamp((speed_ms * kMphPerMps - 25.0f) / 20.0f, 0.0f, 1.0f);
+
+    // Same sign between steering_x (+right) and slip_angle_deg (+right) means counter-steering out.
+    const bool catching = (body >= 3.0f) && std::isfinite(steering_x) && (steering_x * slip_angle_deg > 0.0f);
+    const float target_steer = catching ? 1.0f : (1.0f - (1.0f - t.least_steer) * over);
+    const float target_throttle = 1.0f - (1.0f - t.least_power) * over * (catching ? 0.5f : 1.0f);
+
+    const float steer_resp = (target_steer < steer_scale) ? 0.08f : (catching ? 0.04f : 0.20f);
+    steer_scale += (target_steer - steer_scale) * (1.0f - std::exp(-dt_sec / steer_resp));
+    const float thr_resp = (target_throttle < throttle) ? 0.08f : 0.15f;
+    throttle += (target_throttle - throttle) * (1.0f - std::exp(-dt_sec / thr_resp));
+    if (throttle > 0.999f && target_throttle >= 1.0f) throttle = 1.0f;
+    if (steer_scale > 0.999f && target_steer >= 1.0f) steer_scale = 1.0f;
+
+    steer_scale = std::clamp(steer_scale, 0.0f, 1.0f);
+    throttle = std::clamp(throttle, 0.0f, 1.0f);
+    active = (steer_scale < 0.995f) || (throttle < 0.995f);
+    return {steer_scale, throttle, active};
 }
 
 std::int32_t AutoTempManual::step(bool enabled, bool is_manual_mode, std::int32_t shift_delta,

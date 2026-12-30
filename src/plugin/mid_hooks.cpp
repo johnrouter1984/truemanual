@@ -11,6 +11,7 @@
 #include <cstring>
 #include <safetyhook.hpp>
 
+#include "core/chassis_physics.hpp"
 #include "core/game_facts.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/memory.hpp"
@@ -109,7 +110,7 @@ bool there(std::uintptr_t p, std::size_t len) {
         std::size_t len = 0;
         std::uint64_t ms = 0;
     };
-    static std::array<Seen, 32> seen;
+    static std::array<Seen, 96> seen;
     static std::size_t next = 0;
     static std::atomic_flag busy = ATOMIC_FLAG_INIT;
     if (busy.test_and_set(std::memory_order_acquire)) return false;
@@ -155,18 +156,31 @@ void on_wheel_read(SafetyHookContext& ctx) {
     if (!there(fixed, 0x2e8 + 32) || body != ctx.r14) return;
     const int count = rd<int>(fixed, 0x64);
     if (count < 4 || count > 16) return;
+    WheelSpeeds next{};
     float lin[4]{};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < std::min(count, 8); ++i) {
         const std::uintptr_t info = rd<std::uintptr_t>(fixed, 0x2e8 + 8 * static_cast<std::size_t>(i));
         const std::uintptr_t wheel = rd<std::uintptr_t>(body, 0x1270 + 8 * static_cast<std::size_t>(i));
-        if (!there(info, 0x1294) || !there(wheel, 0x18)) return;
-        const float radius = rd<float>(info, 0x1290);
-        const float omega = rd<float>(wheel, 0x14);
-        if (!std::isfinite(radius) || !std::isfinite(omega) || radius <= 0.05f || radius > 4.0f) return;
-        lin[i] = omega * radius;
+        const bool seen = there(info, 0x1294) && there(wheel, 0x18);
+        const float radius = seen ? rd<float>(info, 0x1290) : 0.0f, omega = seen ? rd<float>(wheel, 0x14) : 0.0f;
+        if (!std::isfinite(radius) || !std::isfinite(omega) || radius <= 0.05f || radius > 4.0f) {
+            if (i < 4) return;
+            break;
+        }
+        const float rolling = omega * radius, along = rd<float>(info, 0xb94), across = rd<float>(info, 0xb90);
+        if (i < 4) lin[i] = rolling;
+        const auto speed = [](float v) { return std::isfinite(v) && std::fabs(v) < 400.0f ? v : 0.0f; };
+        next.samples[static_cast<std::size_t>(i)] = {rolling, speed(along), speed(across), rd<std::uint32_t>(info, 0xa0) != 0,
+                                                     (rd<std::uint32_t>(info, 0x1198) & 0x10u) != 0, true};
+        next.sample_count = static_cast<std::uint8_t>(i + 1);
     }
+    next.fl = lin[0];
+    next.fr = lin[1];
+    next.rl = lin[2];
+    next.rr = lin[3];
+    next.valid = true;
     if (!g_wheel_lock.test_and_set(std::memory_order_acquire)) {
-        g_wheels = {lin[0], lin[1], lin[2], lin[3], true};
+        g_wheels = next;
         g_wheels_ms = now_ms();
         g_wheel_lock.clear(std::memory_order_release);
     }
@@ -396,6 +410,303 @@ void on_exhaust_event(SafetyHookContext& ctx) {
         reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(g_base + game::ecs::kAudioInitAddEnvIdRva)(init, rd<std::uint32_t>(space, 8));
 }
 
+// ---- 8. The Exhaust's Volume (0x83cad0) --------------------------------------
+// From here on DriveLab's (MIT), https://codefloe.com/eswrg1243124srg/DriveLab, through NativeTransmission.
+// These replace a whole function: the original runs through its trampoline, and the hooks only come out once
+// nobody is in them.
+std::atomic<int> g_inside{0};
+struct Inside {
+    Inside() { g_inside.fetch_add(1, std::memory_order_acq_rel); }
+    ~Inside() { g_inside.fetch_sub(1, std::memory_order_acq_rel); }
+    Inside(const Inside&) = delete;
+    Inside& operator=(const Inside&) = delete;
+};
+
+using VolumesFn = void (*)(std::uintptr_t, float*, float*);
+using TyresFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+using SteerFn = void (*)(std::uintptr_t, float, float, float, int, const void*);
+VolumesFn g_volumes = nullptr;
+TyresFn g_tyres = nullptr;
+SteerFn g_steer = nullptr;
+SafetyHookInline g_volume_hook, g_tyre_hook, g_steer_hook;
+
+std::atomic<float> g_louder_db{0.0f};
+
+bool volume_layout_ok() {
+    return matches(g_base + game::ecs::kAudioVolumesRva,
+                   "\x41\x57\x41\x56\x41\x55\x41\x54\x56\x57\x55\x53\x48\x81\xec\xf8\x00\x00\x00\xc5\x78\x29\xbc\x24\xe0", 25);
+}
+
+void on_volumes(std::uintptr_t sound, float* engine_db, float* exhaust_db) {
+    const Inside inside;
+    g_volumes(sound, engine_db, exhaust_db);
+    const float db = g_louder_db.load(std::memory_order_relaxed);
+    const std::uintptr_t own = g_target_audio.load(std::memory_order_relaxed);
+    if (!(db > 0.01f) || own == 0 || g_stopping.load(std::memory_order_relaxed) || !heartbeat_fresh()) return;
+    if (engine_db == nullptr || exhaust_db == nullptr || !readable_at(sound, 0x18)) return;
+    const auto audio = rd<std::uintptr_t>(sound, 0x10);
+    if (!readable_at(audio, 0x48) || rd<std::uintptr_t>(audio, 0x40) != own) return;
+    *exhaust_db += db;
+    *engine_db += db * 0.35f;
+}
+
+// ---- 9. Tire Heat (0x5191270) and Rear-Wheel Steering (0x5135ca0) ------------
+std::atomic<bool> g_heat_on{false}, g_rear_on{false};
+std::atomic<std::uintptr_t> g_chassis_vehicle{0};  // the player's
+std::atomic<std::uint32_t> g_chassis_model{0};
+std::atomic<float> g_chassis_ahead{0.0f}, g_chassis_slide{0.0f};
+std::atomic<std::uint64_t> g_chassis_ms{0};
+
+bool chassis_fresh() {
+    const std::uint64_t at = g_chassis_ms.load(std::memory_order_relaxed);
+    return at != 0 && now_ms() - at <= 250;
+}
+
+float seconds_since(std::int64_t& last) {
+    LARGE_INTEGER now{}, freq{};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    const float dt = last != 0 && freq.QuadPart > 0
+                         ? static_cast<float>(static_cast<double>(now.QuadPart - last) / static_cast<double>(freq.QuadPart))
+                         : 0.0f;
+    last = now.QuadPart;
+    return dt;
+}
+
+// The vehicle a component of its wheels belongs to. Both functions go through the component themselves, so it is there.
+std::uintptr_t vehicle_of(std::uintptr_t comp) { return ptr_ok(comp) ? rd<std::uintptr_t>(comp, 0x08) & ~std::uintptr_t{15} : 0; }
+
+// Whether it is the player's. Known by where it is; should that not hold in these functions, by its number, which
+// is only looked for while the player's hasn't come by.
+std::atomic<std::uintptr_t> g_chassis_met{0};
+std::atomic<std::uint64_t> g_chassis_met_ms{0};
+bool is_players(std::uintptr_t vehicle) {
+    if (vehicle == 0 || g_stopping.load(std::memory_order_relaxed) || !chassis_fresh()) return false;
+    const std::uint64_t now = now_ms();
+    if (vehicle == g_chassis_vehicle.load(std::memory_order_relaxed) || vehicle == g_chassis_met.load(std::memory_order_relaxed)) {
+        g_chassis_met_ms.store(now, std::memory_order_relaxed);
+        return true;
+    }
+    if (now - g_chassis_met_ms.load(std::memory_order_relaxed) < 1000 || !there(vehicle, 0xa0) ||
+        rd<std::uint32_t>(vehicle, 0x9c) != g_target_ecs.load(std::memory_order_relaxed))
+        return false;
+    g_chassis_met.store(vehicle, std::memory_order_relaxed);
+    g_chassis_met_ms.store(now, std::memory_order_relaxed);
+    return true;
+}
+
+// Its wheels, all looked at; 0 = not all there, or not as many as `least`..8.
+int wheels_of(std::uintptr_t comp, int least, std::array<std::uintptr_t, 8>& out) {
+    if (!there(comp, 0xa0)) return 0;
+    const int count = rd<int>(comp, 0x94);
+    const auto list = rd<std::uintptr_t>(comp, 0x98);
+    if (count < least || count > 8 || !there(list, 8 * static_cast<std::size_t>(count))) return 0;
+    for (int i = 0; i < count; ++i) {
+        out[static_cast<std::size_t>(i)] = rd<std::uintptr_t>(list, 8 * static_cast<std::size_t>(i));
+        if (!there(out[static_cast<std::size_t>(i)], 0x1304)) return 0;
+    }
+    return count;
+}
+
+bool tyre_heat_layout_ok() {
+    static constexpr std::uint8_t kSigPrepare[34] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x78, 0xc5,
+        0x78, 0x29, 0x44, 0x24, 0x60, 0xc5, 0xf8, 0x29, 0x7c, 0x24, 0x50, 0xc5, 0xf8, 0x29, 0x74, 0x24, 0x40,
+    };
+    static constexpr std::uint8_t kSigGripStore[39] = {
+        0xc5, 0xfa, 0x10, 0x87, 0xc4, 0x02, 0x00, 0x00, 0xc5, 0xc2, 0x5c, 0x8f, 0xd8,
+        0x02, 0x00, 0x00, 0x48, 0x89, 0xd9, 0xc4, 0xc1, 0x7a, 0x58, 0x84, 0x24, 0xe0,
+        0x0b, 0x00, 0x00, 0xc4, 0xe3, 0x79, 0x21, 0xc1, 0x10, 0xc5, 0xf8, 0x5f, 0xc6,
+    };
+    static constexpr std::uint8_t kSigGripUse[13] = {
+        0xc5, 0xb2, 0x59, 0x4e, 0x20, 0xc5, 0xfa, 0x59, 0x86, 0x00, 0x01, 0x00, 0x00,
+    };
+    return matches(g_base + game::ecs::kTyrePrepareRva, kSigPrepare, sizeof(kSigPrepare)) &&
+           matches(g_base + 0x51913ebu, kSigGripStore, sizeof(kSigGripStore)) &&
+           matches(g_base + 0x4ea9fa3u, kSigGripUse, sizeof(kSigGripUse));
+}
+
+// A wheel's value as it was left, and the game's own in its place.
+struct Written {
+    std::uintptr_t wheel = 0;
+    float ours = 0.0f, own = 0.0f;
+};
+// The game builds on the grip of the step before, so its own goes back first. The last few cars driven each keep
+// theirs: one just left is put right on its next step, whenever that is. Only a car's own physics touches its slot.
+struct Heated {
+    std::atomic<std::uintptr_t> vehicle{0};
+    std::array<Written, 8> written{};
+};
+std::array<Heated, 4> g_heated;
+std::size_t g_next_heated = 0;
+std::array<TyreHeatModel, 8> g_heat;
+std::uintptr_t g_heat_vehicle = 0;
+std::int64_t g_heat_last = 0;
+
+void cool(Heated& h, std::uintptr_t comp) {
+    std::array<std::uintptr_t, 8> wheels{};
+    const int count = wheels_of(comp, 1, wheels);
+    for (int i = 0; i < count; ++i)
+        for (const Written& w : h.written) {
+            if (w.wheel == 0 || w.wheel != wheels[static_cast<std::size_t>(i)]) continue;
+            auto* const grip = reinterpret_cast<float*>(w.wheel + 0xbe0);
+            if (*grip == w.ours) *grip = w.own;
+        }
+    if (count == 0) return;  // busy: as it is for another step
+    h.written = {};
+    h.vehicle.store(0, std::memory_order_release);
+}
+
+void heat(std::uintptr_t comp, std::uintptr_t vehicle) {
+    for (const Heated& h : g_heated)
+        if (h.vehicle.load(std::memory_order_acquire) == vehicle) return;  // the last step's isn't out yet
+    std::array<std::uintptr_t, 8> wheels{};
+    const int count = wheels_of(comp, 4, wheels);
+    if (count == 0) return;
+    if (g_heat_vehicle != vehicle) {
+        g_heat = {};
+        g_heat_vehicle = vehicle;
+        g_heat_last = 0;
+    }
+    bool driven = false;
+    float speed = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        const std::uintptr_t w = wheels[static_cast<std::size_t>(i)];
+        const float grip = rd<float>(w, 0xbe0);
+        if (rd<std::uintptr_t>(w, 0x1160) != vehicle || !(grip >= 0.0f && grip < 10.0f)) return;
+        driven |= (rd<std::uint32_t>(w, 0x1198) & 0x10u) != 0;
+        speed = std::max(speed, std::fabs(rd<float>(w, 0xb94)));
+    }
+    if (!driven) return;
+    const float dt = seconds_since(g_heat_last);
+    std::array<Written, 8> written{};
+    bool any = false;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
+        const std::uintptr_t w = wheels[i];
+        const float radius = rd<float>(w, 0x1290);
+        TyreHeatInput in;
+        in.rub_mps = std::hypot(rd<float>(w, 0x14) * radius - rd<float>(w, 0xb94), rd<float>(w, 0xb90));
+        in.speed_mps = speed;
+        in.grounded = rd<std::uint32_t>(w, 0xa0) != 0 && radius > 0.1f && radius < 3.0f;
+        const float own = rd<float>(w, 0xbe0), ours = own * g_heat[i].step(in, dt);
+        if (!std::isfinite(ours) || ours == own) continue;
+        written[i] = {w, ours, own};
+        any = true;
+    }
+    if (!any) return;
+    Heated* slot = nullptr;
+    for (Heated& h : g_heated)
+        if (h.vehicle.load(std::memory_order_acquire) == 0) slot = &h;
+    if (slot == nullptr) slot = &g_heated[g_next_heated++ % g_heated.size()];  // of a car long gone
+    slot->written = written;
+    slot->vehicle.store(vehicle, std::memory_order_release);
+    for (const Written& w : written)
+        if (w.wheel != 0) *reinterpret_cast<float*>(w.wheel + 0xbe0) = w.ours;
+}
+
+std::uintptr_t on_tyres(std::uintptr_t step, std::uintptr_t out, std::uintptr_t c, std::uintptr_t d) {
+    const Inside inside;
+    const std::uintptr_t comp = ptr_ok(step) ? rd<std::uintptr_t>(step, 0x10) : 0, vehicle = vehicle_of(comp);
+    if (vehicle != 0)
+        for (Heated& h : g_heated)
+            if (h.vehicle.load(std::memory_order_acquire) == vehicle) cool(h, comp);
+    const std::uintptr_t result = g_tyres(step, out, c, d);
+    if (g_heat_on.load(std::memory_order_relaxed) && is_players(vehicle)) heat(comp, vehicle);
+    return result;
+}
+
+bool rear_steer_layout_ok() {
+    static constexpr std::uint8_t kSigSteerWheels[36] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0x28, 0x01, 0x00,
+        0x00, 0xc5, 0x78, 0x29, 0xbc, 0x24, 0x10, 0x01, 0x00, 0x00, 0xc5, 0x78, 0x29, 0xb4, 0x24, 0x00, 0x01, 0x00,
+    };
+    static constexpr std::uint8_t kSigSetAngle[29] = {
+        0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x60, 0xc5, 0x78, 0x29, 0x4c,
+        0x24, 0x50, 0xc5, 0x78, 0x29, 0x44, 0x24, 0x40, 0xc5, 0xf8, 0x29, 0x7c, 0x24, 0x30,
+    };
+    static constexpr std::uint8_t kSigHeading[25] = {
+        0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x90, 0x00, 0x00, 0x00, 0xc5, 0x78, 0x29,
+        0xa4, 0x24, 0x80, 0x00, 0x00, 0x00, 0xc5, 0x78, 0x29, 0x5c, 0x24, 0x70,
+    };
+    static constexpr std::uint8_t kSigSteerLoop[23] = {
+        0x48, 0x8b, 0x83, 0x98, 0x11, 0x00, 0x00, 0xa8, 0x08, 0x75, 0x24, 0xc5,
+        0xf0, 0x57, 0xc9, 0x48, 0x89, 0xd9, 0xe8, 0x62, 0x04, 0x00, 0x00,
+    };
+    static constexpr std::uint8_t kSigAngleStore[24] = {
+        0xc5, 0xf8, 0x28, 0xc8, 0xc5, 0xf9, 0x7e, 0xc8, 0xc5, 0xfa, 0x11, 0x81,
+        0xc4, 0x12, 0x00, 0x00, 0xc5, 0xfa, 0x11, 0x89, 0xbc, 0x12, 0x00, 0x00,
+    };
+    return matches(g_base + game::ecs::kSteerWheelsRva, kSigSteerWheels, sizeof(kSigSteerWheels)) &&
+           matches(g_base + 0x5136380u, kSigSetAngle, sizeof(kSigSetAngle)) &&
+           matches(g_base + 0x5138250u, kSigHeading, sizeof(kSigHeading)) &&
+           matches(g_base + 0x5135f07u, kSigSteerLoop, sizeof(kSigSteerLoop)) &&
+           matches(g_base + 0x5136691u, kSigAngleStore, sizeof(kSigAngleStore));
+}
+
+RearSteerModel g_rear;
+std::uintptr_t g_rear_vehicle = 0;
+std::int64_t g_rear_last = 0;
+std::array<Written, 4> g_rear_written{};
+
+// How far a wheel's heading turns for its angle.
+float heading_per_angle(std::uintptr_t wheel) {
+    const float k = rd<float>(wheel, 0x1300);
+    return std::isfinite(k) && k > 0.0f ? (0.75f * k + 0.25f) / k : 1.0f;
+}
+
+void steer_rear(std::uintptr_t comp, std::uintptr_t vehicle, const RearSteerCar& car) {
+    if (g_rear_vehicle != vehicle) {
+        g_rear.reset();
+        g_rear_vehicle = vehicle;
+        g_rear_last = 0;
+        g_rear_written = {};
+    }
+    RearSteerInput in;
+    in.enabled = g_rear_on.load(std::memory_order_relaxed);
+    if (!in.enabled && g_rear.angle() == 0.0f) return;
+    std::array<std::uintptr_t, 8> wheels{};
+    std::array<std::uintptr_t, 4> rear{};
+    const int count = wheels_of(comp, 3, wheels);
+    std::size_t rears = 0;
+    int fronts = 0;
+    for (int i = 0; i < count; ++i) {
+        const std::uintptr_t w = wheels[static_cast<std::size_t>(i)];
+        const auto flags = rd<std::uint32_t>(w, 0x1198);
+        const bool steered = (flags & 0x08u) != 0;
+        if ((flags & 0x04u) != 0) {
+            if (steered || rears == rear.size()) return;  // the game turns these itself
+            rear[rears++] = w;
+            in.grounded |= rd<std::uint32_t>(w, 0xa0) != 0;
+        } else if (steered) {
+            in.front_rad += rd<float>(w, 0x12c4) * heading_per_angle(w);
+            ++fronts;
+        }
+    }
+    if (rears == 0 || fronts == 0) return;
+    in.front_rad /= static_cast<float>(fronts);
+    in.speed_mph = g_chassis_ahead.load(std::memory_order_relaxed) * 2.2369363f;
+    in.slide_deg = g_chassis_slide.load(std::memory_order_relaxed);
+    const float angle = g_rear.step(car, in, seconds_since(g_rear_last));
+    for (std::size_t i = 0; i < rears; ++i) {
+        auto* const at = reinterpret_cast<float*>(rear[i] + 0x12bc);
+        Written& last = g_rear_written[i];
+        // Not set anew this time: the game's own is the one from before.
+        const float own = last.wheel == rear[i] && *at == last.ours ? last.own : *at;
+        const float ours = own + angle / heading_per_angle(rear[i]);
+        if (!std::isfinite(ours) || !(std::fabs(own) < 0.5f)) continue;
+        last = {rear[i], ours, own};
+        *at = ours;
+    }
+}
+
+void on_steer(std::uintptr_t comp, float steer, float handbrake_steer, float correction, int mode, const void* speeds) {
+    const Inside inside;
+    g_steer(comp, steer, handbrake_steer, correction, mode, speeds);
+    const std::uintptr_t vehicle = vehicle_of(comp);
+    const RearSteerCar* const car = find_rear_steer_car(g_chassis_model.load(std::memory_order_relaxed));
+    if (car != nullptr && is_players(vehicle)) steer_rear(comp, vehicle, *car);
+}
+
 }  // namespace
 
 void mid_hooks_init(std::uintptr_t image_base) {
@@ -422,6 +733,25 @@ void mid_hooks_want(std::uint32_t hooks) {
     put(kHookTurbo, "turbo sound", turbo_layout_ok(), kTurboSiteRva, g_turbo_hook, on_turbo_spool);
     put(kHookDash, "dashboard", dash_layout_ok(), game::ecs::kDashboardMidRva, g_dash_hook, on_dashboard);
     put(kHookEcho, "exhaust echo", echo_layout_ok(), game::ecs::kExhaustReverbMidRva, g_echo_hook, on_exhaust_event);
+    // Placed switched off: once on, a call may come at once, and then the original must be known.
+    const auto replace = [&](std::uint32_t which, const char* name, bool known, std::uint64_t rva, SafetyHookInline& hook, auto& original,
+                             auto detour) {
+        if ((todo & which) == 0) return;
+        if (known) {
+            auto made = safetyhook::InlineHook::create(reinterpret_cast<void*>(g_base + rva), reinterpret_cast<void*>(detour),
+                                                       safetyhook::InlineHook::StartDisabled);
+            if (made) {
+                hook = std::move(*made);
+                original = hook.original<std::remove_reference_t<decltype(original)>>();
+                if (original == nullptr || !hook.enable()) hook.reset();
+            }
+        }
+        if (hook) MT_INFO("game hook in: %s", name);
+        else MT_WARN("game hook not in: %s (%s); what needs it stays off", name, known ? "couldn't be placed" : "the game's code differs there");
+    };
+    replace(kHookVolume, "exhaust volume", volume_layout_ok(), game::ecs::kAudioVolumesRva, g_volume_hook, g_volumes, &on_volumes);
+    replace(kHookTyres, "tires", tyre_heat_layout_ok(), game::ecs::kTyrePrepareRva, g_tyre_hook, g_tyres, &on_tyres);
+    replace(kHookSteer, "steering", rear_steer_layout_ok(), game::ecs::kSteerWheelsRva, g_steer_hook, g_steer, &on_steer);
     if (put(kHookExhaust, "exhaust sound", mix_layout_ok(), game::ecs::kAudioMixMidRva, g_mix_hook, on_audio_mix))
         g_mix_ready.store(true, std::memory_order_release);
 }
@@ -440,7 +770,32 @@ void mid_hooks_remove() {
     g_dash_hook.reset();
     g_mix_hook.reset();
     g_echo_hook.reset();
+    // The originals run from these, so nobody may be in one still.
+    for (SafetyHookInline* hook : {&g_volume_hook, &g_tyre_hook, &g_steer_hook})
+        if (*hook) (void)hook->disable();
+    if (g_volume_hook || g_tyre_hook || g_steer_hook) {
+        for (int i = 0; i < 500 && g_inside.load(std::memory_order_acquire) != 0; ++i) Sleep(1);
+        Sleep(20);
+    }
+    g_volume_hook.reset();
+    g_tyre_hook.reset();
+    g_steer_hook.reset();
+    g_louder_db.store(0.0f, std::memory_order_relaxed);
+    g_chassis_ms.store(0, std::memory_order_relaxed);
     g_tried = 0;
+}
+
+void mid_hooks_set_louder(float db) { g_louder_db.store(std::isfinite(db) ? std::clamp(db, 0.0f, 8.0f) : 0.0f, std::memory_order_relaxed); }
+
+void mid_hooks_set_chassis(const ChassisCmd& c) {
+    const auto sane = [](float v) { return std::isfinite(v) ? v : 0.0f; };
+    g_heat_on.store(c.tyre_heat, std::memory_order_relaxed);
+    g_rear_on.store(c.rear_steering, std::memory_order_relaxed);
+    g_chassis_model.store(c.model, std::memory_order_relaxed);
+    g_chassis_ahead.store(sane(c.ahead_ms), std::memory_order_relaxed);
+    g_chassis_slide.store(std::fabs(sane(c.slide_deg)), std::memory_order_relaxed);
+    if (g_chassis_vehicle.exchange(c.vehicle, std::memory_order_relaxed) != c.vehicle) g_chassis_met.store(0, std::memory_order_relaxed);
+    g_chassis_ms.store(c.vehicle != 0 ? now_ms() : 0, std::memory_order_relaxed);
 }
 
 void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, std::uintptr_t audio_owner,

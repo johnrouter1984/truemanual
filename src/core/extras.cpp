@@ -95,7 +95,11 @@ constexpr Words kLimiter[] = {"stock", "soft", "hard"}, kLimiterN[] = {"Stock", 
 constexpr Words kBrake[] = {"off", "normal", "strong"}, kBrakeN[] = {"Off", "Normal", "Strong"};
 constexpr Words kLaunch[] = {"off", "classic", "sport", "aggressive"}, kLaunchN[] = {"Off", "Classic", "Sport", "Aggressive"};
 constexpr Words kTrigger[] = {"brake_gas", "handbrake_gas"}, kTriggerN[] = {"Brake", "Handbrake"};
-constexpr Words kHold[] = {"off", "no_upshift", "lock_gear"}, kHoldN[] = {"Off", "No Upshift", "Lock Gear"};
+constexpr Words kHold[] = {"off", "no_upshift", "lock_gear", "redline"},
+                kHoldN[] = {"Off", "No Upshift", "Lock Gear", "To the Redline"};
+constexpr Words kSwitch[] = {"off", "a", "rs"}, kSwitchN[] = {"Off", "A", "Right Stick"};
+constexpr Words kDrift[] = {"off", "light", "balanced", "strong"}, kDriftN[] = {"Off", "Light", "Balanced", "Strong"};
+constexpr Words kFeedback[] = {"off", "subtle", "realistic", "strong"}, kFeedbackN[] = {"Off", "Subtle", "Realistic", "Strong"};
 constexpr Words kDynamics[] = {"off", "subtle", "realistic", "loud"}, kDynamicsN[] = {"Off", "Subtle", "Realistic", "Loud"};
 constexpr Words kAssist[] = {"off", "sport", "full"}, kAssistN[] = {"Off", "Sport", "Full"};
 constexpr Words kTruck[] = {"off", "auto", "always"}, kTruckN[] = {"Off", "Heavy Trucks", "Every Car"};
@@ -113,13 +117,15 @@ constexpr auto kExtras = std::to_array<Extra>({
     flag<&Config::real_auto_mode>(Tab::Driving, "AUTOMATIC", "real_auto_mode", "P / R / N / D",
         "Automatic with a selector: the shift buttons go through P, R, N and D.",
         "As in manual, the brake then only ever brakes and {throttle} drives, in reverse too."),
-    flag<&Config::auto_fast_shifts>(Tab::Driving, {}, "auto_fast_shifts", "Fast Shifts", "Automatic changes gear at once.", kOff),
+    flag<&Config::auto_sport_mode>(Tab::Driving, {}, "auto_sport_mode", "Sport", "P / R / N / D gets an S after D.",
+        "In S it shifts fast, holds each gear to the redline and the exhaust is louder.", [](const Config& c) { return c.real_auto_mode; }),
+    flag<&Config::auto_fast_shifts>(Tab::Driving, {}, "auto_fast_shifts", "Fast Shifts", "Automatic changes gear at once: up near the redline, down when you floor it.", kOff),
     flag<&Config::auto_temp_manual>(Tab::Driving, {}, "auto_temp_manual", "Shift Yourself for a Moment",
         "In automatic a tap of a shift button holds the gear you pick.",
         "It goes back to automatic after 6 seconds, or when you stop. Not with P / R / N / D.",
         [](const Config& c) { return !c.real_auto_mode; }),
     choice<&Config::auto_hold_gear>(Tab::Driving, {}, "auto_hold_gear", "Hold Gear off Throttle",
-        "Automatic doesn't shift up while {throttle} is let go, as into a corner.", "Lock Gear doesn't shift down either, until the revs get low.", kHold, kHoldN),
+        "Automatic doesn't shift up while {throttle} is let go, as into a corner.", "Lock Gear doesn't shift down either. To the Redline holds it on the throttle too.", kHold, kHoldN),
     flag<&Config::auto_brake_lights>(Tab::Driving, {}, "auto_brake_lights", "Brake Lights at a Stop",
         "In automatic the brake lights stay on while the car stands still.", kOff),
     flag<&Config::auto_downshift_first>(Tab::Driving, "MANUAL", "auto_downshift_first", "Back to 1st at a Stop",
@@ -156,11 +162,21 @@ constexpr auto kExtras = std::to_array<Extra>({
         "Sport lets it slide further. For drifting: off.", kAssist, kAssistN),
     flag<&Config::power_slide_protection>(Tab::Driving, {}, "power_slide_protection", "Slide Protection",
         "In a big slide the gear is let go and the power cut, so the car doesn't spin.", kOff),
+    choice<&Config::drift_assist>(Tab::Driving, {}, "drift_assist", "Drift Assist", "Eases the power and the steering before a drift turns into a spin.",
+        "Steering out of the slide is never touched. Steering on a controller only.", kDrift, kDriftN),
+    choice<&Config::trigger_grip_feedback>(Tab::Driving, {}, "trigger_grip_feedback", "Trigger Feedback",
+        "The controller's triggers buzz as the tires spin or the brakes lock.", "Needs a controller with motors in its triggers, like an Xbox one.", kFeedback,
+        kFeedbackN, [](const Config& c) { return uses_pad(c.input); }),
+    flag<&Config::real_world_tunes>(Tab::Driving, "THE CAR", "real_world_tunes", "Real World Tunes",
+        "176 cars get the gearing and the power of the real car each is based on.", "Turned off, the car goes back to the game's own."),
+    flag<&Config::tyre_heat>(Tab::Driving, {}, "tyre_heat", "Tire Heat", "Tires heat up as they slide and lose up to 15% of their grip.", "They cool down again in a while."),
+    flag<&Config::rear_wheel_steering>(Tab::Driving, {}, "rear_wheel_steering", "Rear Wheel Steering", "The rear wheels steer too, in cars whose real ones do.",
+        "Ten cars, a Comet, the Neon, Paragon, Jubilee and Toros among them."),
     choice<&Config::truck_range_splitter>(Tab::Driving, "TRUCKS", "truck_range_splitter", "Range and Splitter",
         "Low range and half gears for heavy trucks, on two keys (see CONTROLS).", "Low range pulls harder and goes slower.", kTruck, kTruckN),
     flag<&Config::jake_brake>(Tab::Driving, {}, "jake_brake", "Jake Brake", "Heavy trucks brake hard and loud on the engine with {throttle} let go.", kOff),
-    flag<&Config::hands_off_mode_switch>(Tab::Driving, "CONTROLS", "hands_off_mode_switch", "Switch with Hands-Off and R3",
-        "Hold Hands-Off and press the right stick to switch manual and automatic.", "Both shift buttons together still do it too.",
+    choice<&Config::hands_off_mode_switch>(Tab::Driving, "CONTROLS", "hands_off_mode_switch", "Switch with Hands-Off",
+        "Hold Hands-Off and press this to switch manual and automatic.", "Both shift buttons together still do it too.", kSwitch, kSwitchN,
         [](const Config& c) { return uses_pad(c.input) && c.hands_off != 0; }),
     flag<&Config::kb_soft_throttle>(Tab::Driving, {}, "kb_soft_throttle", "Soft Throttle Key", "The throttle key gives only part of the throttle.",
         "Press it twice quickly for all of it. Not in the game's own automatic.", [](const Config& c) { return c.keys.throttle != 0; }),
@@ -175,6 +191,8 @@ constexpr auto kExtras = std::to_array<Extra>({
     // ---- EXHAUST ----
     flag<&Config::free_rev_audio>(Tab::Exhaust, "SOUND", "free_rev_audio", "Free Rev Sound",
         "In neutral or with the clutch held, the engine is heard at the revs it has.", kOff),
+    number<&Config::exhaust_volume_boost>(Tab::Exhaust, {}, "exhaust_volume_boost", "Exhaust Volume", "How much louder your exhaust is, and the engine a little.",
+        "Default 0.0 dB, the game's own.", {0.0f, 0.5f, 16, 1.0f, 1, " dB"}),
     choice<&Config::exhaust_dynamics>(Tab::Exhaust, {}, "exhaust_dynamics", "Tunnel Echo",
         "Your exhaust's bangs echo in tunnels, garages and between walls.", kOff, kDynamics, kDynamicsN),
     flag<&Config::exhaust_on_stock>(Tab::Exhaust, {}, "exhaust_on_stock", "On Stock Cars", "Pops, burble and flames on every car.",
@@ -349,6 +367,10 @@ std::optional<bool> read_extra(Config& c, std::string_view key, std::string_view
     std::string v = lower(value);
     if (key == "auto_hold_gear") {  // was on or off once
         if (v == "true" || v == "1" || v == "on" || v == "yes") v = "lock_gear";
+        else if (v == "false" || v == "0" || v == "no") v = "off";
+    }
+    if (key == "hands_off_mode_switch") {  // so was this, for the stick
+        if (v == "true" || v == "1" || v == "on" || v == "yes" || v == "r3") v = "rs";
         else if (v == "false" || v == "0" || v == "no") v = "off";
     }
     switch (e->kind) {

@@ -16,6 +16,9 @@ struct EcsVehicleInfo {
     std::uintptr_t engine = 0;
     std::uintptr_t control = 0;
     std::uintptr_t audio_owner = 0;  // whose its sounds are
+    std::uintptr_t vehicle = 0;      // the vehicle itself
+    std::uintptr_t engine_comp = 0;
+    std::uint32_t model_joaat = 0;   // its model's name, hashed as of old
     bool is_electric = false;
     bool valid = false;
 };
@@ -45,6 +48,17 @@ void ecs_write_pedal(std::uintptr_t control, std::uint64_t action, float value, 
 
 // Sets the speed a combustion engine turns at, in rpm. False when it can't.
 bool ecs_set_engine_rpm(const EcsVehicleInfo& info, float rpm);
+
+// Its gears and torque (real_world_tunes; DriveLab's, MIT). The two caps are the most the engine may give.
+struct EcsTune {
+    float ratios[10]{};
+    std::size_t count = 0;
+    float torque = 0.0f, engine_cap = 0.0f, drive_cap = 0.0f;
+    bool in_first = false;  // in gear 0: reverse, in what has one
+    bool valid = false;
+};
+EcsTune ecs_read_tune(const EcsVehicleInfo& info);
+bool ecs_write_tune(const EcsVehicleInfo& info, const EcsTune& tune);
 
 // Reads coolant/motor temp, ambient outside temp, battery/alternator voltage, and engine load.
 DirectEngineProbe ecs_probe_engine(const EcsVehicleInfo& info);

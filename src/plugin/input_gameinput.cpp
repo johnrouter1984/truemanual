@@ -25,17 +25,26 @@ struct GamepadState {
     float sticks[4];
 };
 static_assert(sizeof(GamepadState) == 28);
+// And its GameInputRumbleParams, 0..1 each.
+struct Rumble {
+    float low, high, left_trigger, right_trigger;
+};
+static_assert(sizeof(Rumble) == 16);
 
 constexpr std::uint32_t kKindGamepad = 0x00040000u;
 constexpr HRESULT kReadingNotFound = static_cast<HRESULT>(0x838A0003u);
 constexpr std::size_t kRelease = 2;             // IUnknown::Release
 constexpr std::size_t kGetCurrentReading = 4;   // IGameInput::GetCurrentReading
 constexpr std::size_t kGetGamepadState = 22;    // IGameInputReading::GetGamepadState
+constexpr std::size_t kGetDevice = 6;           // IGameInputReading::GetDevice
+constexpr std::size_t kSetRumbleState = 10;     // IGameInputDevice::SetRumbleState
 
 using CreateFn = HRESULT(WINAPI*)(void** out);
 using ReleaseFn = ULONG(WINAPI*)(void* self);
 using GetReadingFn = HRESULT(WINAPI*)(void* self, std::uint32_t kind, void* device, void** out);
 using GetStateFn = bool(WINAPI*)(void* reading, GamepadState* out);
+using GetDeviceFn = void(WINAPI*)(void* reading, void** out);
+using RumbleFn = void(WINAPI*)(void* device, const Rumble* rumble);
 
 vise_handle_t g_tick{};
 std::uintptr_t g_base = 0;
@@ -121,6 +130,61 @@ CreateFn find_create() {
     return create_from_imports();
 }
 
+// ---- trigger_grip_feedback: the motors in the triggers, beside the game's own rumble ----
+RumbleFn g_rumble_original = nullptr;
+void* g_rumble_target = nullptr;
+std::atomic<bool> g_rumble_tried{false}, g_buzzing{false};
+std::atomic<std::uint64_t> g_buzz_ms{0};
+AtomicFloat g_low, g_high, g_left, g_right;  // what the game last asked for
+AtomicFloat g_buzz_left, g_buzz_right;
+
+void WINAPI rumble_detour(void* device, const Rumble* rumble) {
+    if (rumble == nullptr) return g_rumble_original(device, rumble);
+    Rumble r = *rumble;
+    g_low.store(r.low);
+    g_high.store(r.high);
+    g_left.store(r.left_trigger);
+    g_right.store(r.right_trigger);
+    if (g_buzzing.load(std::memory_order_relaxed)) {
+        r.left_trigger = std::max(r.left_trigger, g_buzz_left.load());
+        r.right_trigger = std::max(r.right_trigger, g_buzz_right.load());
+    }
+    g_rumble_original(device, &r);
+}
+
+// The device's own rumble call, watched so that neither rumble puts the other out.
+void watch_rumble(void* device, void* fn) {
+    if (g_rumble_tried.exchange(true, std::memory_order_acq_rel)) return;
+    // A runner may answer several calls with one that does nothing: that one isn't only for the rumble.
+    for (std::size_t i = 3; i <= 12; ++i)
+        if (i != kSetRumbleState && method(device, i) == fn) return;
+    if (MH_CreateHook(fn, reinterpret_cast<void*>(&rumble_detour), reinterpret_cast<void**>(&g_rumble_original)) != MH_OK) return;
+    if (MH_EnableHook(fn) == MH_OK) g_rumble_target = fn;
+    else MH_RemoveHook(fn), g_rumble_original = nullptr;
+}
+
+void feel(void* reading, std::uint64_t now) {
+    const SharedState& s = shared();
+    const float left = s.buzz(s.buzz_left, s.pad_lt.load(), now), right = s.buzz(s.buzz_right, s.rt.load(), now);
+    const bool any = left > 0.001f || right > 0.001f, was = g_buzzing.load(std::memory_order_relaxed);
+    if (!any && !was) return;
+    if (any && was && now - g_buzz_ms.load(std::memory_order_relaxed) < 20) return;
+    void* const get = method(reading, kGetDevice);
+    void* device = nullptr;
+    if (get != nullptr) reinterpret_cast<GetDeviceFn>(get)(reading, &device);
+    if (device == nullptr) return;
+    if (void* const fn = method(device, kSetRumbleState)) {
+        watch_rumble(device, fn);
+        g_buzz_left.store(left);
+        g_buzz_right.store(right);
+        g_buzzing.store(any, std::memory_order_relaxed);
+        g_buzz_ms.store(now, std::memory_order_relaxed);
+        const Rumble r{g_low.load(), g_high.load(), std::max(g_left.load(), left), std::max(g_right.load(), right)};
+        (g_rumble_target != nullptr ? g_rumble_original : reinterpret_cast<RumbleFn>(fn))(device, &r);
+    }
+    release(device);
+}
+
 bool WINAPI state_detour(void* reading, GamepadState* out) {
     const bool ok = g_original(reading, out);
     if (!ok || out == nullptr) return ok;
@@ -145,6 +209,11 @@ bool WINAPI state_detour(void* reading, GamepadState* out) {
     s.rt.store(rt);
     s.pad_lt.store(lt);
     s.pad_lt_ms.store(now, std::memory_order_relaxed);
+    if (const float x = out->sticks[0]; std::isfinite(x)) {
+        s.steer_x.store(std::clamp(x, -1.0f, 1.0f));
+        if (const float left = s.steer_share(now); left < 0.995f) out->sticks[0] = x * left;
+    }
+    feel(reading, now);
     const std::uint32_t watched = pad_to_gameinput_buttons(pad_watched());
     const std::uint32_t game = pad_buttons(raw & (pad_watched() | pad_listened()), now);
     out->buttons = (out->buttons & ~watched) | (pad_to_gameinput_buttons(game) & watched);
@@ -231,6 +300,8 @@ void gameinput_shutdown(const vise_host_api_v1* host) {
     // As with SDL3: our code stays loaded, a thread may still be in it.
     if (g_target != nullptr) MH_DisableHook(g_target);
     g_target = nullptr;
+    if (g_rumble_target != nullptr) MH_DisableHook(g_rumble_target);
+    g_buzzing.store(false, std::memory_order_relaxed);
 }
 
 }  // namespace mt::plugin

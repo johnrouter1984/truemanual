@@ -55,7 +55,7 @@ private:
 // not driven before, first if the game has reverse in: only the driver picks reverse.
 // -1: the gear it is in.
 inline std::int32_t starting_gear(const GearboxView& b, std::optional<std::int32_t> left_in) {
-    if (left_in) return *left_in;
+    if (left_in) return *left_in < kNeutral ? b.first : *left_in;  // P and S are the selector's
     return has_reverse_gear(b) && b.engaged == b.reverse ? b.first : -1;
 }
 

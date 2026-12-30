@@ -5,6 +5,7 @@
 #include <MinHook.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 
 #include "core/pad.hpp"
@@ -20,9 +21,11 @@ namespace {
 // SDL_GetGamepadButton returns bool, SDL_GetGamepadAxis Sint16. Both cdecl.
 using GetButtonFn = bool (*)(void* gamepad, int button);
 using GetAxisFn = std::int16_t (*)(void* gamepad, int axis);
+using RumbleTriggersFn = bool (*)(void* gamepad, std::uint16_t left, std::uint16_t right, std::uint32_t ms);
 
 GetButtonFn g_button_original = nullptr;
 GetAxisFn g_axis_original = nullptr;
+RumbleTriggersFn g_rumble_triggers = nullptr;  // null in an old SDL3
 void* g_button_target = nullptr;
 void* g_axis_target = nullptr;
 bool g_hooked = false;
@@ -76,8 +79,36 @@ std::int16_t trigger_value(float share) {
     return static_cast<std::int16_t>(share <= 0.0f ? 0 : share >= 1.0f ? 32767 : share * 32767.0f + 0.5f);
 }
 
+// trigger_grip_feedback: the motors in the triggers of this pad, set anew every 25 ms while there is something to
+// feel and stopped once. They stop by themselves should no more come.
+void feel(void* gamepad, std::uint64_t now) {
+    static std::atomic<bool> on{false};
+    static std::atomic<std::uint64_t> last{0};
+    const SharedState& s = shared();
+    if (g_rumble_triggers == nullptr) return;
+    const float left = s.buzz(s.buzz_left, s.pad_lt.load(), now), right = s.buzz(s.buzz_right, s.rt.load(), now);
+    const bool any = left > 0.001f || right > 0.001f, was = on.load(std::memory_order_relaxed);
+    if (!any && !was) return;
+    if (any && was && now - last.load(std::memory_order_relaxed) < 25) return;
+    const auto motor = [](float share) { return static_cast<std::uint16_t>(std::lround(share * 65535.0f)); };
+    g_rumble_triggers(gamepad, motor(left), motor(right), any ? 120 : 0);
+    on.store(any, std::memory_order_relaxed);
+    last.store(now, std::memory_order_relaxed);
+}
+
+// The left stick, sideways: where the player steers, and drift_assist takes some of it away.
+std::int16_t steering(void* gamepad, std::int16_t v) {
+    const std::uint64_t now = now_ms();
+    if (pad_source().gameinput() || !is_player_pad(gamepad, false, now)) return v;
+    SharedState& s = shared();
+    const float share = static_cast<float>(v) / 32767.0f, left = s.steer_share(now);
+    s.steer_x.store(share < -1.0f ? -1.0f : share);
+    return left < 0.995f ? static_cast<std::int16_t>(std::lround(static_cast<float>(v) * left)) : v;
+}
+
 std::int16_t axis_detour(void* gamepad, int axis) {
     const std::int16_t v = g_axis_original(gamepad, axis);
+    if (axis == 0) return steering(gamepad, v);  // SDL_GAMEPAD_AXIS_LEFTX
     if (axis != kSdlAxisRightTrigger && axis != kSdlAxisLeftTrigger) return v;
     PadSource& source = pad_source();
     if (source.gameinput()) return v;
@@ -94,6 +125,7 @@ std::int16_t axis_detour(void* gamepad, int axis) {
     s.axis_reads.fetch_add(1, std::memory_order_relaxed);
     (right ? s.rt : s.pad_lt).store(trigger_share(v));
     if (!right) s.pad_lt_ms.store(now, std::memory_order_relaxed);
+    if (right) feel(gamepad, now);
     if (!s.lever()) {
         s.creep.store(0.0f);
         s.nudge.store(0.0f);
@@ -116,6 +148,7 @@ InstallResult Sdl3InputSource::install() {
     if (sdl == nullptr) return InstallResult::NotYet;  // the runner has not loaded it yet
     g_button_target = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"));
     g_axis_target = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadAxis"));
+    g_rumble_triggers = reinterpret_cast<RumbleTriggersFn>(reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_RumbleGamepadTriggers")));
     if (g_button_target == nullptr || g_axis_target == nullptr) {
         MT_WARN("input: SDL3.dll has no SDL_GetGamepadButton/Axis");
         return InstallResult::Failed;
