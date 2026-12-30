@@ -48,7 +48,7 @@ public:
         lo_ = lo;
         hi_ = hi;
     }
-    // Out of the car. After everyone knows it: the gearbox may still run, and must not go by the other cars' mode.
+    // Out of the car. After everyone knows it: the gearbox may still run, and must not be taken for one in manual.
     void leave(SharedState& s) {
         told_ = false;
         s.set_electric(false, false);
