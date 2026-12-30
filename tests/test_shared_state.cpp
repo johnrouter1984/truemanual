@@ -59,6 +59,32 @@ TEST_CASE("the switch flips manual and forgets the held gear and pending shifts"
     CHECK_FALSE(s.selecting());
 }
 
+TEST_CASE("a switch during a gearbox step counts, not the gear that step held") {
+    SharedState s;
+    s.set_selector(true);
+    s.set_automatic(true);
+    auto mode = s.mode_now();
+    CHECK(mode.settled);
+    CHECK(mode.selecting);
+    s.adopt_gear = false;
+    s.hold_after_step(mode.toggles, 1);
+    CHECK(s.held == 1);
+    CHECK_FALSE(s.adopt_gear);
+    s.set_manual();
+    s.adopt_gear = false;  // the step had begun on it
+    s.hold_after_step(mode.toggles, 1);
+    CHECK(s.held == -1);
+    CHECK(s.adopt_gear);
+    // In the middle of a switch neither mode is told.
+    {
+        const SharedState::Switching busy(s);
+        CHECK_FALSE(s.mode_now().settled);
+    }
+    mode = s.mode_now();
+    CHECK(mode.settled);
+    CHECK(mode.by_hand);
+}
+
 TEST_CASE("a session starts in the mode picked") {
     SharedState s;
     s.set_selector(true);

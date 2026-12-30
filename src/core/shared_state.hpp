@@ -366,6 +366,7 @@ struct SharedState {
 
     // Event counters for the log (the script tick logs what changed).
     std::atomic<std::uint32_t> toggles{0};
+    std::atomic<std::uint32_t> switching{0};  // switches under way
     std::atomic<std::uint32_t> refused{0};
     std::atomic<std::uint32_t> freed{0};       // cars stuck without drive given it back (StuckDrive)
     std::atomic<std::uint32_t> sides_kept{0};  // direction changes by the game undone (SideKeeper)
@@ -526,11 +527,13 @@ struct SharedState {
 
     // Either starts from the gear in.
     void set_manual() {
+        const Switching busy(*this);
         manual.store(true, std::memory_order_relaxed);
         selector.store(false, std::memory_order_relaxed);
         start_over();
     }
     void set_automatic(bool with_selector) {
+        const Switching busy(*this);
         selector.store(with_selector, std::memory_order_relaxed);
         manual.store(false, std::memory_order_relaxed);
         start_over();
@@ -548,6 +551,36 @@ struct SharedState {
         if (!offered && selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed)) set_automatic(false);
     }
 
+    // A switch takes several stores, on another thread than the gearbox's.
+    struct Switching {
+        explicit Switching(SharedState& state) : s(state) {
+            s.switching.fetch_add(1);
+            s.toggles.fetch_add(1);
+        }
+        ~Switching() { s.switching.fetch_sub(1); }
+        Switching(const Switching&) = delete;
+        Switching& operator=(const Switching&) = delete;
+        SharedState& s;
+    };
+
+    // The mode at the start of a gearbox step, never one in the middle of a switch: a new mode with the gear held in
+    // the one before would shift to that. `settled` false: a switch is still under way, after a short wait.
+    struct ModeNow {
+        std::uint32_t toggles = 0;
+        bool by_hand = false, selecting = false, settled = false;
+    };
+    ModeNow mode_now() const {
+        ModeNow m;
+        for (int i = 0; i < 1000 && !m.settled; ++i) {
+            m.toggles = toggles.load();
+            const bool idle = switching.load() == 0;  // any switch counted in `toggles` is over
+            m.by_hand = by_hand();
+            m.selecting = selecting();
+            m.settled = idle && toggles.load() == m.toggles;
+        }
+        return m;
+    }
+
     void start_over() {
         held.store(-1, std::memory_order_relaxed);
         reverse_held.store(false, std::memory_order_relaxed);
@@ -557,7 +590,14 @@ struct SharedState {
         launch_staged.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
         adopt_gear.store(true, std::memory_order_relaxed);
-        toggles.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    // The gear held after a gearbox step that began when `toggles` was `before`. A switch during it counts.
+    void hold_after_step(std::uint32_t before, std::int32_t gear) {
+        held.store(gear);
+        if (toggles.load() == before) return;
+        held.store(-1, std::memory_order_relaxed);
+        adopt_gear.store(true, std::memory_order_relaxed);
     }
 
     // A different gearbox became the player's: start from its gear in.

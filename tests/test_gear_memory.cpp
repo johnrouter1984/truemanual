@@ -23,7 +23,7 @@ TEST_CASE("a car not driven before never starts in a reverse the driver didn't p
     CHECK(starting_gear(car_in(2), m.recall(7, 70)) == -1);
 }
 
-TEST_CASE("gears are kept by car, and forgotten when cleared") {
+TEST_CASE("gears are kept by car, and forgotten for the one driven in automatic") {
     GearMemory m;
     m.remember(7, 70, 0);
     m.remember(8, 80, 2);
@@ -33,8 +33,12 @@ TEST_CASE("gears are kept by car, and forgotten when cleared") {
     CHECK_FALSE(m.recall(0, 0));
     for (std::uintptr_t i = 100; i < 116; ++i) m.remember(i, 1, 1);
     CHECK_FALSE(m.recall(7, 70));  // the oldest go
-    m.clear();
+    m.forget(115);
     CHECK_FALSE(m.recall(115, 1));
+    CHECK(m.recall(114, 1) == 1);
+    m.remember(200, 1, 3, 5);
+    m.forget(201, 5);  // the same car, its gearbox moved
+    CHECK_FALSE(m.recall(200, 1, 5));
 }
 
 TEST_CASE("another car of the same model at the same address isn't taken for the one that was there") {

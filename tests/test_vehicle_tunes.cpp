@@ -52,6 +52,12 @@ TEST_CASE("eval_tune_torque_mult interpolates curve and clamps reverse push") {
     CHECK(eval_tune_torque_mult(*dom, 0.0f, bike.data(), bike.size(), true) == doctest::Approx(low));
 }
 
+TEST_CASE("TuneMemory has room for every model with a tune") {
+    TuneMemory m;
+    const std::array<float, 5> stock = {-3.0f, 3.2f, 2.1f, 1.4f, 0.9f};
+    for (const auto& t : tunes_data::kTunes) CHECK(m.meet(t.joaat, stock.data(), 5, 400.0f) != nullptr);
+}
+
 TEST_CASE("TuneMemory never takes a tuned car for the game's own") {
     TuneMemory m;
     const std::array<float, 5> bad = {-3.0f, 0.0f, 1.5f, 1.0f, 0.8f}, stock = {-3.0f, 3.2f, 2.1f, 1.4f, 0.9f},

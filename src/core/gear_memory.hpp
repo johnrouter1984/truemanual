@@ -1,5 +1,5 @@
 // The gear each car was left in, so getting back in carries on from it whatever the
-// game has done to the gearbox meanwhile. Forgotten when manual is switched.
+// game has done to the gearbox meanwhile. Forgotten for a car driven in the game's own automatic.
 #pragma once
 
 #include <array>
@@ -39,7 +39,11 @@ public:
         return std::nullopt;
     }
 
-    void clear() { slots_ = {}; }
+    // Driven in the game's own automatic since: there is no gear the driver left it in.
+    void forget(std::uintptr_t gearbox, std::uint64_t car = 0) {
+        for (auto& s : slots_)
+            if (s.gearbox == gearbox || (car != 0 && s.car == car)) s = {};
+    }
 
 private:
     struct Slot {

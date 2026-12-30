@@ -233,7 +233,8 @@ inline float truck_final_drive_multiplier(TruckMode mode, bool is_heavy_truck, b
 // ---- Automatic while armed (auto_switch_weapon_manual) ----------------------
 struct WeaponSwitch {
     bool took = false;     // manual was on, and goes back on once the weapon is away
-    bool refused = false;  // the player switched back to manual with it out: left alone until it is away
+    bool refused = false;  // the player picked manual with it out: left alone until it is away
+    bool out = false, was_manual = false;  // at the last step: a weapon out, and manual on
     std::uint64_t away_ms = 0;
 
     // Whether to flip manual and automatic now. `selecting`: in PRND, where only the player goes.
@@ -242,14 +243,18 @@ struct WeaponSwitch {
             took = false;
             refused = true;
         }
-        if (enabled && armed) {
+        // With one out only the player turns manual on.
+        const bool picked = out && manual && !was_manual;
+        out = enabled && armed;
+        was_manual = manual;
+        if (out) {
             away_ms = 0;
-            if (!manual) return false;
-            if (took) {
+            if (picked) {
                 took = false;
                 refused = true;
             }
-            if (refused) return false;
+            if (!manual || refused) return false;
+            was_manual = false;  // as it is once this is acted on
             return took = true;
         }
         // Not for a moment's answer.

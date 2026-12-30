@@ -482,7 +482,10 @@ void extras_idle() {
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);
     s.engine_direct_ms.store(0, kRelaxed);
-    if (g_weapon.step(false, false, s.manual.load(kRelaxed), now_ms())) flip_for_weapon();
+    if (g_weapon.step(false, false, s.manual.load(kRelaxed), now_ms(), s.selecting())) {
+        flip_for_weapon();
+        s.adopt_gear.store(false, kRelaxed);  // on foot: not the gear the game has in, which may be reverse
+    }
     mid_hooks_set_echo(ExhaustDynamics::Off, 0.0f);
     mid_hooks_set_target(0, 0, 0, 0, false, 0.0f, false, now_ms());
     mid_hooks_set_wheel_brake({});

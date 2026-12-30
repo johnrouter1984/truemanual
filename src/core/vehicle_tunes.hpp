@@ -61,7 +61,7 @@ private:
         bool tuned = false;
     };
     Model* model(std::uint32_t joaat) noexcept;
-    std::array<Model, 64> models_{};
+    std::array<Model, tunes_data::kTunes.size()> models_{};  // room for every model with a tune
     std::size_t size_ = 0;
 };
 
