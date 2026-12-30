@@ -47,7 +47,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     Config c;
     c.start_manual = true;
     c.speed_unit = SpeedUnit::Mph;
-    c.stall_engine = false;
+    c.stall_engine = true;
     c.shift_up = button::kB;
     c.shift_down = button::kX;
     c.prompt_x = 40.0f;
@@ -59,7 +59,7 @@ TEST_CASE("pause menu: reset keeps start in manual, the unit and what has no row
     st.apply_to(out);
     CHECK(out.start_manual);
     CHECK(out.speed_unit == SpeedUnit::Mph);
-    CHECK(out.stall_engine);
+    CHECK_FALSE(out.stall_engine);
     CHECK(out.shift_up == button::kB);
     CHECK(out.prompt_x == doctest::Approx(40.0f));
 }
@@ -71,10 +71,10 @@ TEST_CASE("pause menu: the ini keeps its comments and only what changed is writt
     st.open_with(parse_config(ini).config);
     CHECK(update_ini_from_pause_state(ini, st) == ini);
     st.values.speed_unit = SpeedUnit::Kmh;
-    st.values.stall_engine = false;
+    st.values.stall_engine = true;
     CHECK(update_ini_from_pause_state(ini, st) ==
           "; mine\r\n[ManualTransmission]\r\nkey_up = [\r\nspeed_unit = kmh ; miles\r\nhud_size = 150\r\n"
-          "over_rev_limit = 1.17\r\nstall_engine = false\r\n");
+          "over_rev_limit = 1.17\r\nstall_engine = true\r\n");
     st.values.over_rev_limit = 0.0f;
     const auto back = parse_config(update_ini_from_pause_state(ini, st));
     CHECK(back.warnings.empty());
@@ -256,6 +256,29 @@ TEST_CASE("without a clutch button on the pad the page says what works the clutc
     CHECK(st.notice.empty());
 }
 
+TEST_CASE("the clutch row: off, optional, needed, and back again") {
+    PauseMenuState st;
+    st.open_with(Config{});
+    const auto row = static_cast<std::size_t>(PauseRow::UseClutch);
+    st.select(row);
+    CHECK(st.value_label(row, true) == "Optional");
+    CHECK_FALSE(st.can_clear(row));
+    for (const char* next : {"Needed", "Off", "Optional", "Needed"}) {
+        st.apply({PauseActionKind::Right});
+        CHECK(st.value_label(row, true) == next);
+        PauseMenuState back;
+        back.open_with(parse_config(update_ini_from_pause_state("use_clutch = false\n", st)).config);
+        CHECK(back.value_label(row, true) == next);
+        Config c;
+        st.apply_to(c);
+        CHECK(c.clutch_needed == st.values.clutch_needed);
+        CHECK(c.use_clutch == st.values.use_clutch);
+    }
+    CHECK(st.can_clear(row));
+    st.apply({PauseActionKind::Clear});
+    CHECK(st.value_label(row, true) == "Optional");
+}
+
 TEST_CASE("turning the clutch on or off keeps the keys as the page shows them") {
     for (const char* ini : {"use_clutch = false\nkey_up = -\n", "use_clutch = true\nkey_up = -\n",
                             "use_clutch = false\nshift_up = LB\nhands_off = VIEW\n", "key_down = NUM/\nkey_clutch = =\n"}) {
@@ -265,6 +288,7 @@ TEST_CASE("turning the clutch on or off keeps the keys as the page shows them") 
         st.apply({PauseActionKind::Accept});
         const Config c = parse_config(update_ini_from_pause_state(ini, st)).config;
         CHECK(c.use_clutch == st.values.use_clutch);
+        CHECK(c.clutch_needed == st.values.clutch_needed);
         CHECK(c.keys.up == st.values.keys.up);
         CHECK(c.keys.down == st.values.keys.down);
         CHECK(c.keys.toggle == st.values.keys.toggle);

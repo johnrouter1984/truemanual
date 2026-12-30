@@ -102,7 +102,11 @@ ConfigResult parse_config(std::string_view text) {
         else if (key == "shift_up") set_button(r.config.shift_up, false);
         else if (key == "shift_down") set_button(r.config.shift_down, false);
         else if (key == "clutch") set_button(r.config.clutch, true);
-        else if (key == "use_clutch") set_bool(r.config.use_clutch);
+        else if (key == "use_clutch") {
+            const auto b = parse_bool(value);
+            if (!b && lower(value) != "optional") bad();
+            else r.config.use_clutch = b.value_or(true), r.config.clutch_needed = b.value_or(false);
+        }
         else if (key == "pad_truck_range") set_button(r.config.truck_range, true);
         else if (key == "pad_truck_split") set_button(r.config.truck_split, true);
         else if (key == "hands_off") set_button(r.config.hands_off, true);

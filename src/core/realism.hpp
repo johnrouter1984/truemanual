@@ -118,7 +118,7 @@ struct StallIn {
     float idle_speed = 0.0f;   // m/s at which this gear idles (IdleSpeed), 0 = unknown
     float revs = 0.0f;         // engine speed as a share of idle, 0 = unknown
     bool can_stall = true;     // stall_engine
-    bool needs_clutch = false; // use_clutch: 1st and R stall too, and only the clutch and the throttle start it
+    bool needs_clutch = false; // clutch_required: 1st and R stall too, and only the clutch and the throttle start it
 };
 
 enum class EngineCmd : std::uint8_t { None, KeepOff, Restart };

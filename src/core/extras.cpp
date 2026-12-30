@@ -110,7 +110,7 @@ constexpr Words kWidgetKeys[] = {"shift_light", "pedals", "boost", "fuel", "prev
 constexpr Words kWidgetN[] = {"Shift Light", "Pedals", "Boost", "Fuel", "Next Gear", "Engine", "Drift", "G-Force", "Drag Timers"};
 static_assert(std::size(kWidgetKeys) == kWidgetCount && std::size(kWidgetN) == kWidgetCount);
 
-constexpr Words kOff = "Default: off.";
+constexpr Words kOff = "Default: off.", kOn = "Default: on.";
 
 constexpr auto kExtras = std::to_array<Extra>({
     // ---- DRIVING ----
@@ -127,13 +127,13 @@ constexpr auto kExtras = std::to_array<Extra>({
     choice<&Config::auto_hold_gear>(Tab::Driving, {}, "auto_hold_gear", "Hold Gear off Throttle",
         "Automatic doesn't shift up while {throttle} is let go, as into a corner.", "Lock Gear doesn't shift down either. To the Redline holds it on the throttle too.", kHold, kHoldN),
     flag<&Config::auto_brake_lights>(Tab::Driving, {}, "auto_brake_lights", "Brake Lights at a Stop",
-        "In automatic the brake lights stay on while the car stands still.", kOff),
+        "In automatic the brake lights stay on while the car stands still.", kOn),
     flag<&Config::auto_downshift_first>(Tab::Driving, "MANUAL", "auto_downshift_first", "Back to 1st at a Stop",
         "The car goes into 1st by itself as you come to a stop.", "Off: it stays in the gear you left it in."),
     number<&Config::clutch_bite>(Tab::Driving, {}, "clutch_bite", "Clutch Bite", "How long the clutch slips as you let it out.",
-        "Off: it grips at once. Needs Clutch turned on.", {0.10f, 0.05f, 17, 100.0f, 0, "%", true},
+        "Default 35%. Off: it grips at once. Needs Clutch turned on.", {0.10f, 0.05f, 17, 100.0f, 0, "%", true},
         [](const Config& c) { return clutch_in_use(c); }),
-    flag<&Config::rev_retention>(Tab::Driving, {}, "rev_retention", "Hold Revs Between Gears", "The revs fall slowly while you shift.", kOff),
+    flag<&Config::rev_retention>(Tab::Driving, {}, "rev_retention", "Hold Revs Between Gears", "The revs fall slowly while you shift.", kOn),
     choice<&Config::engine_braking>(Tab::Driving, {}, "engine_braking", "Engine Braking",
         "The engine slows the car more with {throttle} let go, most at high revs.", "In manual and with P / R / N / D.", kBrake, kBrakeN),
     choice<&Config::rev_limiter>(Tab::Driving, {}, "rev_limiter", "Rev Limiter", "Soft holds the revs at the limit. Hard bounces off it.",
@@ -194,8 +194,8 @@ constexpr auto kExtras = std::to_array<Extra>({
     number<&Config::exhaust_volume_boost>(Tab::Exhaust, {}, "exhaust_volume_boost", "Exhaust Volume", "How much louder your exhaust is, and the engine a little.",
         "Default 0.0 dB, the game's own.", {0.0f, 0.5f, 16, 1.0f, 1, " dB"}),
     choice<&Config::exhaust_dynamics>(Tab::Exhaust, {}, "exhaust_dynamics", "Tunnel Echo",
-        "Your exhaust's bangs echo in tunnels, garages and between walls.", kOff, kDynamics, kDynamicsN),
-    flag<&Config::exhaust_on_stock>(Tab::Exhaust, {}, "exhaust_on_stock", "On Stock Cars", "Pops, burble and flames on every car.",
+        "Your exhaust's bangs echo in tunnels, garages and between walls.", "Default: realistic.", kDynamics, kDynamicsN),
+    flag<&Config::exhaust_on_stock>(Tab::Exhaust, {}, "exhaust_on_stock", "On Stock Cars", "Pops, burble, flames and smoke on every car.",
         "Off: only on cars with an engine upgrade."),
     flag<&Config::exhaust_pops>(Tab::Exhaust, "POPS", "exhaust_pops", "Pops and Bangs", "The exhaust bangs on shifts at high revs and off the limiter.", kOff),
     number<&Config::exhaust_pop_min>(Tab::Exhaust, {}, "exhaust_pop_min", "Fewest Pops", "The least number of pops per shift.", "Default 1.",

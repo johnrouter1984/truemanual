@@ -248,13 +248,13 @@ Match match_rpm(std::uintptr_t key, float speed, std::uint64_t now) {
     return out ? Match::No : Match::Unknown;
 }
 
-// The clutch works by a button (clutch_in_use) and isn't pressed, nor was a moment ago (a tap
+// A shift needs the clutch (clutch_required), and it isn't pressed, nor was a moment ago (a tap
 // of the shift button shifts as it is let go). With the engine off any gear goes in.
 bool clutch_missing(const Config& c, std::uint64_t now) {
     static std::atomic<std::uint64_t> pressed{0};
     SharedState& s = shared();
     if (s.clutch.load(kRelaxed)) pressed.store(now, kRelaxed);
-    return clutch_in_use(c) && !s.armed.load(kRelaxed) && !recent(pressed.load(kRelaxed), now, 300) && !s.engine_off.load(kRelaxed);
+    return clutch_required(c) && !s.armed.load(kRelaxed) && !recent(pressed.load(kRelaxed), now, 300) && !s.engine_off.load(kRelaxed);
 }
 
 // The revs a shift lands at with the clutch in, up to date. Busy just now: none known.

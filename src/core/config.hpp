@@ -53,6 +53,7 @@ struct Config {
     std::uint32_t shift_down = button::kB;
     std::uint32_t clutch = button::kLB;     // VICTORY_MANUAL_CLUTCH; 0 = none; only with use_clutch
     bool use_clutch = true;                 // false: no clutch at all (clutch and key_clutch do nothing)
+    bool clutch_needed = false;             // use_clutch = true, not optional: no shift without it. Never without use_clutch
     // With the clutch button held (truck_range_splitter): low / high range and the splitter; 0 = none.
     std::uint32_t truck_range = button::kUp;
     std::uint32_t truck_split = button::kRight;
@@ -75,7 +76,7 @@ struct Config {
     bool engine_damage = true;              // manual: redlining and bad downshifts wear the engine
     float engine_damage_scale = 1.0f;       // how much, 0.1 to 5
     float grind_volume = 70.0f;             // the noise of a shift without the clutch, 0 to 100
-    bool stall_engine = true;               // manual: too slow for the gear in stalls the engine
+    bool stall_engine = false;              // manual: too slow for the gear in stalls the engine
     bool idle_creep = true;                 // manual: the car rolls off by itself in 1st, 2nd and R
     float creep_strength = 1.0f;            // how strongly, 0.2 to 2
     bool shift_throttle_cut = true;         // manual: the throttle shuts for a moment on an upshift
@@ -85,19 +86,19 @@ struct Config {
     bool warn_outdated_vise = true;         // and for a newer VISE
     bool log = false;                       // VICTORY_MANUAL_LOG=1
 
-    // The optional features, all off as they come. What each does: core/extras.cpp.
-    bool real_auto_mode = false;
+    // The optional features, most off as they come. What each does: core/extras.cpp.
+    bool real_auto_mode = true;
     bool auto_sport_mode = false;
     bool auto_fast_shifts = false;
     bool auto_temp_manual = false;
     HoldGear auto_hold_gear = HoldGear::Off;
-    bool auto_brake_lights = false;
-    bool auto_downshift_first = false;
-    float clutch_bite = 0.0f;               // 0 = off, else 0.10 to 0.90
-    bool rev_retention = false;
+    bool auto_brake_lights = true;
+    bool auto_downshift_first = true;
+    float clutch_bite = 0.35f;              // 0 = off, else 0.10 to 0.90
+    bool rev_retention = true;
     EngineBrakeMode engine_braking = EngineBrakeMode::Off;
     RevLimiterMode rev_limiter = RevLimiterMode::Stock;
-    bool auto_clutch_when_armed = false;
+    bool auto_clutch_when_armed = true;
     bool auto_switch_weapon_manual = false;
     bool skip_scooters = false;
     LaunchMode launch_control = LaunchMode::Off;
@@ -122,8 +123,8 @@ struct Config {
     float plane_throttle_preset = 0.50f;
     bool free_rev_audio = false;
     float exhaust_volume_boost = 0.0f;      // dB, up to 8
-    ExhaustDynamics exhaust_dynamics = ExhaustDynamics::Off;
-    bool exhaust_on_stock = true;           // false: pops, burble and flames only in cars with an engine upgrade
+    ExhaustDynamics exhaust_dynamics = ExhaustDynamics::Realistic;
+    bool exhaust_on_stock = false;          // false: pops, burble, flames and smoke only in cars with an engine upgrade
     bool exhaust_pops = false;
     float exhaust_pop_min = 1.0f, exhaust_pop_max = 2.0f;
     float exhaust_pop_interval_ms = 110.0f;
@@ -168,6 +169,9 @@ struct Config {
 inline bool clutch_in_use(const Config& c) {
     return c.use_clutch && ((uses_pad(c.input) && c.clutch != 0) || (uses_keys(c.input) && c.keys.clutch != 0));
 }
+
+// Whether the gears and the engine start only with it.
+inline bool clutch_required(const Config& c) { return c.clutch_needed && clutch_in_use(c); }
 
 struct ConfigResult {
     Config config;

@@ -3,22 +3,28 @@
 # True Manual Transmission (VISE plugin):
 A drop-in manual gearbox for GTA VI
 
- **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control), with many features taken from [0xAuro/NativeTransmission](https://github.com/0xAuro/NativeTransmission). (I recommend trying that mod aswell, you will probably find that it is better) this mod changes the way you shift to be more like a sim, it has a much stricter clutch (shifts fail if you do not use it, and a gear grinding sound plays), LT is always brake, and you need to shift into reverse and then use it with RT. added a neutral gear and an ACC style gauge. has an in game settings menu and full keyboard support
+ **This is a fork** of [MonolithBI/Eq-Transmission-control](https://github.com/MonolithBI/Eq-Transmission-control), with many features taken from [0xAuro/NativeTransmission](https://github.com/0xAuro/NativeTransmission). (I recommend trying that mod aswell, you will probably find that it is better) this mod changes the way you shift to be more like a sim, it has an optional much stricter clutch (shifts fail if you do not use it, and a gear grinding sound plays), LT is always brake, and you need to shift into reverse and then use it with RT. added a neutral gear and an ACC style gauge. has an in game settings menu and full keyboard support
 
 ## Features
 
 on by default:
-- clutch on LB, your engine can stall, and it takes damage from bad shifts
+- clutch on LB, but you dont need it to shift. it slips a bit as you let it out
+- your engine takes damage from bad shifts
+- revs fall slower while you shift
 - the car creeps when idling in gear
-- the car stays in whatever gear it was left in
+- goes back to 1st when you stop. turn it off if you want the car to stay in whatever gear it was left in
+- P R N D mode for automatic
+- brake lights stay on when you are stopped in automatic
+- the clutch button is the games again while you have a gun out
 - brake holds the car while you are on the gas, so you can do burnouts and donuts
 
 off by default, turn them on in the settings menu or in the .ini:
-- P R N D mode for automatic, with an S for sport if you want it
+- needing the clutch to shift, and stalling
+- S for sport in P R N D
 - launch control, line lock, traction control and stability control
-- clutch bite point, slower falling revs, soft or hard rev limiter, stronger engine braking
+- soft or hard rev limiter, stronger engine braking
 - low range and split gears for trucks, and jake brake
-- exhaust pops, burble, flames and smoke, and they can echo in tunnels
+- exhaust pops, burble, flames and smoke, only on cars with an engine upgrade unless you turn on every car. they echo in tunnels
 - louder exhaust
 - drift assist, and the controller triggers buzz when your tires slip or the brakes lock
 - real world tunes, 176 cars get the gearing and power of the real car they are based on
@@ -40,11 +46,16 @@ off by default, turn them on in the settings menu or in the .ini:
 | truck splitter | hold the clutch and press d-pad right | K |
 | park (P R N D only) | shift down past R | P |
 
-it starts in automatic, so switch to manual first. in reverse RT or W drives and LT or S brakes. to start a stalled car hold the clutch and the gas. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
+it starts in automatic, so switch to manual first. in reverse RT or W drives and LT or S brakes. to start a stalled car press the gas in 1st, N or R, or hold the clutch and the gas if you have the clutch set to needed. you can change all of these in the settings menu, its in the pause menu under VISE Plugins
 
 ### How to use the optional stuff
 
-these are all off by default, turn them on first in the DRIVING tab of the settings menu
+most of these are off by default, turn them on first in the DRIVING tab of the settings menu
+
+**needing the clutch**
+- set Clutch to Needed in the CONTROLS tab. then you have to hold LB (or -) to shift, or the gears grind and it wont go in
+- turn on Stalling in the SETTINGS tab too for the full thing, then you also have to hold it when you stop
+- Optional means it works but you can shift without it, Off gives LB back to the game
 
 **truck range and splitter** (Range and Splitter)
 - works in manual. pick "Heavy Trucks" for only big trucks or "Every Car" for everything
@@ -67,6 +78,7 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 - hold the brake and the gas while stopped or going slow. the front wheels lock and the back ones spin
 
 **P R N D**
+- on by default. turn it off if you want the games normal automatic back
 - this is for automatic, not manual. shift down goes D, N, R, P and shift up goes back
 - you have to be almost stopped to go into R or P
 - P holds the car with the handbrake
@@ -77,9 +89,10 @@ these are all off by default, turn them on first in the DRIVING tab of the setti
 - it holds every gear to the redline, shifts fast and the exhaust gets louder. the gear on the gauge turns orange while its in S
 
 **shift yourself for a moment**
-- also for automatic. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
+- also for automatic, with P R N D off. tap a shift button and it holds that gear for 6 seconds, then goes back to automatic
 
 **clutch bite**
+- on by default at 35%
 - let the clutch out and it grips slowly instead of all at once. higher % is a longer slip
 
 **drift assist**

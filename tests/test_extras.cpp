@@ -33,10 +33,18 @@ TEST_CASE("extras: the table is whole") {
     }
 }
 
-TEST_CASE("extras: an old ini, or none, has them all off") {
+TEST_CASE("extras: how they come, in an old ini too") {
     const Config c = parse_config("hud = true\n").config;
-    CHECK_FALSE(c.real_auto_mode);
-    CHECK(c.clutch_bite == 0.0f);
+    CHECK(c.real_auto_mode);
+    CHECK(c.auto_downshift_first);
+    CHECK(c.clutch_bite == doctest::Approx(0.35f));
+    CHECK(c.rev_retention);
+    CHECK(c.auto_brake_lights);
+    CHECK(c.auto_clutch_when_armed);
+    CHECK(c.exhaust_dynamics == ExhaustDynamics::Realistic);
+    CHECK_FALSE(c.exhaust_on_stock);
+    CHECK_FALSE(c.auto_sport_mode);
+    CHECK_FALSE(c.auto_fast_shifts);
     CHECK(c.rev_limiter == RevLimiterMode::Stock);
     CHECK(c.launch_control == LaunchMode::Off);
     CHECK_FALSE(c.exhaust_pops);

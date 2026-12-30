@@ -68,6 +68,13 @@ const Slider* slider_of(PauseRow row) {
     }
 }
 
+// The clutch: 0 off, 1 optional, 2 needed.
+int clutch_index(const Config& c) { return !c.use_clutch ? 0 : c.clutch_needed ? 2 : 1; }
+void set_clutch(Config& c, int index) {
+    c.use_clutch = index > 0;
+    c.clutch_needed = index == 2;
+}
+
 bool Config::* toggle_of(PauseRow row) {
     switch (row) {
         case PauseRow::StartManual: return &Config::start_manual;
@@ -80,7 +87,6 @@ bool Config::* toggle_of(PauseRow row) {
         case PauseRow::Gauge: return &Config::hud;
         case PauseRow::CheckUpdates: return &Config::check_updates;
         case PauseRow::PauseMenuEntry: return &Config::pause_menu;
-        case PauseRow::UseClutch: return &Config::use_clutch;
         default: return nullptr;
     }
 }
@@ -189,6 +195,9 @@ bool reset_row(Config& c, std::size_t i, bool try_only) {
     } else if (row == PauseRow::Input) {
         changed = c.input != kFresh.input;
         next.input = kFresh.input;
+    } else if (row == PauseRow::UseClutch) {
+        changed = clutch_index(c) != clutch_index(kFresh);
+        set_clutch(next, clutch_index(kFresh));
     }
     if (changed && !try_only) c = next;
     return changed;
@@ -212,7 +221,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
     }
     const bool slider = slider_of(row) != nullptr, toggle = toggle_of(row) != nullptr;
     const auto meta = [&](std::string_view label, std::string_view title, std::string_view a, std::string_view b) {
-        return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit || row == PauseRow::Input,
+        return PauseRowMeta{label, title, a, b, slider, toggle, row == PauseRow::SpeedUnit || row == PauseRow::Input || row == PauseRow::UseClutch,
                             pad_of(row) != nullptr, key_of(row) != nullptr};
     };
     switch (row) {
@@ -245,7 +254,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
                         "Default 1.0x. Adjust with {dpad_lr}.");
         case PauseRow::StallEngine:
             return meta("Stalling", "STALLING", "Going too slow for the gear you are in stalls the engine.",
-                        "To start it: 1st, N or R and {throttle}. With Clutch on: the clutch and {throttle}.");
+                        "To start it: 1st, N or R and {throttle}. With Clutch on Needed: the clutch and {throttle}.");
         case PauseRow::Gauge:
             return meta("Gauge", "GAUGE", "Show the gear, speed and rev line while you drive.", "");
         case PauseRow::HudSize:
@@ -272,8 +281,8 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Shift With", "SHIFT WITH", "Whether the controller, the keyboard or both shift gears.",
                         "Choose with {dpad_lr}. What isn't in use is greyed out below.");
         case PauseRow::UseClutch:
-            return meta("Clutch", "CLUTCH", "Like a real manual: hold it to shift, to stop in gear and to start the engine.",
-                        "Shifting without it fails and wears the engine. Off: the car works it for you.");
+            return meta("Clutch", "CLUTCH", "Optional: it works when you hold it, but you can shift without it.",
+                        "Needed: like a real manual, no shift goes in without it. Off: the button does its normal job.");
         case PauseRow::ResetControls:
             return meta("Reset Controls", "RESET CONTROLS", "Puts every button and key here back to how it came.", "");
         case PauseRow::PadUp:
@@ -288,7 +297,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Hands-Off (Hold)", "HANDS-OFF", "While you hold it, every button does its normal job in the game.",
                         "");
         case PauseRow::PadClutch:
-            return meta("Clutch (Hold)", "CLUTCH BUTTON", "Hold it to shift, to stop and to start the engine.", "Needs Clutch turned on above.");
+            return meta("Clutch (Hold)", "CLUTCH BUTTON", "Hold it to shift and to stop, and to start the engine.", "Needs Clutch turned on above.");
         case PauseRow::PadRange:
             return meta("Truck Range", "TRUCK RANGE", "Hold the clutch and press this to switch between low and high range.",
                         "Needs Clutch on and Range and Splitter, under DRIVING.");
@@ -301,7 +310,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
             return meta("Manual / Automatic", "MANUAL / AUTOMATIC", "Press in a car to switch between the two.", "");
         case PauseRow::KeyGauge: return meta("Show / Hide Gauge", "SHOW / HIDE GAUGE", "Press in a car.", "");
         case PauseRow::KeyClutch:
-            return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it to shift, to stop and to start the engine.", "Needs Clutch turned on above.");
+            return meta("Clutch (Hold)", "CLUTCH KEY", "Hold it to shift and to stop, and to start the engine.", "Needs Clutch turned on above.");
         case PauseRow::KeyThrottle:
             return meta("Throttle", "THROTTLE KEY", "The key you drive with. In reverse it backs the car up.",
                         "Set it to the key the game uses. This doesn't change the game's own key.");
@@ -360,6 +369,7 @@ void PauseMenuState::apply_to(Config& c) const {
     }
     c.speed_unit = values.speed_unit;
     c.input = values.input;
+    set_clutch(c, clutch_index(values));
     copy_extras(values, c);
 }
 
@@ -429,7 +439,7 @@ void PauseMenuState::apply(PauseAction action) {
                 for (const PauseRow r : kPadRows) fresh.*pad_of(r) = values.*pad_of(r);
                 fresh.keys = values.keys;
                 fresh.input = values.input;
-                fresh.use_clutch = values.use_clutch;
+                set_clutch(fresh, clutch_index(values));
                 copy_extras(values, fresh);  // their tabs have resets of their own
                 PauseMenuState d;
                 d.values = fresh;
@@ -440,7 +450,7 @@ void PauseMenuState::apply(PauseAction action) {
                 for (const PauseRow r : kPadRows) values.*pad_of(r) = fresh.*pad_of(r);
                 values.keys = fresh.keys;
                 values.input = fresh.input;
-                values.use_clutch = fresh.use_clutch;
+                set_clutch(values, clutch_index(fresh));
                 dirty = true;
             } else if (pad_of(row) != nullptr || key_of(row) != nullptr) {
                 capturing = true;
@@ -479,6 +489,8 @@ void PauseMenuState::apply(PauseAction action) {
     } else if (row == PauseRow::Input) {
         const auto [index, count] = selector_position(selected);
         values.input = kInputs[(index - 1 + count + static_cast<std::size_t>(dir + 1) - 1) % count];
+    } else if (row == PauseRow::UseClutch) {
+        set_clutch(values, (clutch_index(values) + dir + 3) % 3);
     } else {
         return;
     }
@@ -626,6 +638,7 @@ std::pair<std::size_t, std::size_t> PauseMenuState::selector_position(std::size_
         const auto at = std::find(std::begin(kInputs), std::end(kInputs), values.input);
         return {static_cast<std::size_t>(at - std::begin(kInputs)) + 1u, std::size(kInputs)};
     }
+    if (static_cast<PauseRow>(i) == PauseRow::UseClutch) return {static_cast<std::size_t>(clutch_index(values)) + 1u, 3u};
     if (static_cast<PauseRow>(i) != PauseRow::SpeedUnit) return {1u, 1u};
     return {values.speed_unit == SpeedUnit::Mph ? 1u : 2u, 2u};
 }
@@ -645,6 +658,7 @@ std::string PauseMenuState::value_label(std::size_t i, bool is_gamepad) const {
         case PauseRow::HudX: return fixed(values.hud_x, 1) + "%";
         case PauseRow::HudY: return fixed(values.hud_y, 1) + "%";
         case PauseRow::SpeedUnit: return values.speed_unit == SpeedUnit::Mph ? "MPH" : "KM/H";
+        case PauseRow::UseClutch: return !values.use_clutch ? "Off" : values.clutch_needed ? "Needed" : "Optional";
         case PauseRow::Input:
             return values.input == InputMode::Auto ? "Both" : values.input == InputMode::Gamepad ? "Controller" : "Keyboard";
         default: return is_gamepad ? "Press A" : "Enter / Click";
@@ -689,7 +703,7 @@ std::string updated_ini(std::string_view ini, const PauseMenuState& st, bool eve
     flag("check_updates", &Config::check_updates);
     flag("warn_outdated_vise", &Config::warn_outdated_vise);
     flag("pause_menu", &Config::pause_menu);
-    flag("use_clutch", &Config::use_clutch);
+    if (clutch_index(c) != clutch_index(old)) entries.push_back({"use_clutch", !c.use_clutch ? "false" : c.clutch_needed ? "true" : "optional"});
     if (c.input != old.input)
         entries.push_back({"input", c.input == InputMode::Auto ? "auto" : c.input == InputMode::Gamepad ? "gamepad" : "keyboard"});
     for (const Extra& e : extras())

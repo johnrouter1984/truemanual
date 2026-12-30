@@ -12,6 +12,7 @@ TEST_CASE("empty text gives the Manual-6 defaults") {
     CHECK(r.config.shift_up == button::kX);
     CHECK(r.config.shift_down == button::kB);
     CHECK(r.config.use_clutch);
+    CHECK_FALSE(r.config.clutch_needed);
     CHECK(r.config.grind_volume == 70.0f);
     CHECK(r.config.clutch == button::kLB);  // kept for when it is turned on
     CHECK(r.config.hands_off == button::kDown);
@@ -166,7 +167,21 @@ TEST_CASE("neutral_gear: on by default, off on request") {
     CHECK_FALSE(parse_config("neutral_gear = off\n").config.neutral_gear);
 }
 
-TEST_CASE("use_clutch: on by default; the clutch button and key are LB and -") {
+TEST_CASE("use_clutch: optional by default, true needs it, false has none") {
+    for (const char* text : {"", "use_clutch = optional\n", "use_clutch = true\nuse_clutch = Optional\n"}) {
+        const auto r = parse_config(text);
+        CHECK(r.warnings.empty());
+        CHECK(clutch_in_use(r.config));
+        CHECK_FALSE(clutch_required(r.config));
+    }
+    CHECK(clutch_required(parse_config("use_clutch = true\n").config));
+    CHECK_FALSE(clutch_required(parse_config("use_clutch = true\nclutch = off\nkey_clutch = off\n").config));
+    CHECK_FALSE(clutch_required(parse_config("use_clutch = true\nuse_clutch = false\n").config));
+    CHECK_FALSE(clutch_in_use(parse_config("use_clutch = false\n").config));
+    CHECK(parse_config("use_clutch = maybe\n").warnings.size() == 1);
+}
+
+TEST_CASE("use_clutch: the clutch button and key are LB and -") {
     const auto on = parse_config("use_clutch = true\n");
     CHECK(on.warnings.empty());
     CHECK(on.config.clutch == button::kLB);
