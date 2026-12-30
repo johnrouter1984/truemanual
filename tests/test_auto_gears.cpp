@@ -145,6 +145,13 @@ TEST_CASE("truck ranges: always from the game's own final drive, and back to it"
     f.apply(0x2000, 4.0f, 1.55f);
     CHECK(f.apply(0x2000, 3.0f, 1.0f) == doctest::Approx(3.0f));
     CHECK(f.apply(0x3000, 0.0f, 1.55f) == 0.0f);
+    // Trucks that went while in low range don't keep the next ones out of it.
+    for (std::uintptr_t truck = 0x10000; truck < 0x20000; truck += 0x1000) {
+        const float in_low = f.apply(truck, 4.0f, 1.55f);
+        CHECK(in_low == doctest::Approx(6.2f));
+        CHECK(f.apply(truck, in_low, 1.55f) == doctest::Approx(6.2f));
+    }
+    CHECK(f.apply(0x1F000, 6.2f, 1.0f) == doctest::Approx(4.0f));
 }
 
 TEST_CASE("a slipping clutch gives back only what it took") {

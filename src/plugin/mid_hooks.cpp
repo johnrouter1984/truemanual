@@ -287,10 +287,12 @@ void on_dashboard(SafetyHookContext& ctx) {
     const float oil = fields[14];
     const float volts = fields[17];
     if (!g_dash_lock.test_and_set(std::memory_order_acquire)) {
-        if (std::isfinite(oil) && oil > -50.0f && oil < 260.0f) g_dash.oil_temp_c = oil;
-        if (std::isfinite(volts) && volts > 1.0f && volts < 60.0f) g_dash.voltage = volts;
-        g_dash.valid = true;
-        g_dash_ms = now_ms();
+        if (g_target_ecs.load(std::memory_order_relaxed) == id) {
+            if (std::isfinite(oil) && oil > -50.0f && oil < 260.0f) g_dash.oil_temp_c = oil;
+            if (std::isfinite(volts) && volts > 1.0f && volts < 60.0f) g_dash.voltage = volts;
+            g_dash.valid = true;
+            g_dash_ms = now_ms();
+        }
         g_dash_lock.clear(std::memory_order_release);
     }
 }
@@ -804,7 +806,13 @@ void mid_hooks_set_chassis(const ChassisCmd& c) {
 void mid_hooks_set_target(std::uint32_t ecs_id, std::uintptr_t gearbox, std::uintptr_t engine, std::uintptr_t audio_owner,
                           bool free_rev_active,
                           float free_rev_pitch, bool launch_spool_active, std::uint64_t /*now_ms*/) {
-    g_target_ecs.store(ecs_id, std::memory_order_relaxed);
+    if (g_target_ecs.exchange(ecs_id, std::memory_order_relaxed) != ecs_id) {
+        // Another car: the last one's readings aren't its own.
+        while (g_dash_lock.test_and_set(std::memory_order_acquire)) YieldProcessor();
+        g_dash = {};
+        g_dash_ms = 0;
+        g_dash_lock.clear(std::memory_order_release);
+    }
     g_target_box.store(gearbox, std::memory_order_relaxed);
     g_target_engine.store(engine, std::memory_order_relaxed);
     g_target_audio.store(audio_owner, std::memory_order_relaxed);

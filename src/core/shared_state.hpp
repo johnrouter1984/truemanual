@@ -370,6 +370,7 @@ struct SharedState {
 
     // Event counters for the log (the script tick logs what changed).
     std::atomic<std::uint32_t> toggles{0};
+    std::atomic<bool> adopt_after{true};      // what the last switch made of adopt_gear
     std::atomic<std::uint32_t> switching{0};  // switches under way
     std::atomic<std::uint32_t> refused{0};
     std::atomic<std::uint32_t> freed{0};       // cars stuck without drive given it back (StuckDrive)
@@ -551,8 +552,7 @@ struct SharedState {
         if (one_speed.load(std::memory_order_relaxed) == on) return;
         const Switching busy(*this);
         one_speed.store(on, std::memory_order_relaxed);
-        start_over();
-        adopt_gear.store(same_car, std::memory_order_relaxed);
+        start_over(same_car);
     }
 
     // What the session starts in; PRND only if the switch goes to it. Not a switch: nothing to forget yet.
@@ -597,7 +597,8 @@ struct SharedState {
         return m;
     }
 
-    void start_over() {
+    // `keep_gear`: from the gear the car is in now, else from the one it was left in.
+    void start_over(bool keep_gear = true) {
         held.store(-1, std::memory_order_relaxed);
         reverse_held.store(false, std::memory_order_relaxed);
         neutral_held.store(false, std::memory_order_relaxed);
@@ -605,7 +606,8 @@ struct SharedState {
         sport.store(false, std::memory_order_relaxed);
         launch_staged.store(false, std::memory_order_relaxed);
         pending.store(0, std::memory_order_relaxed);
-        adopt_gear.store(true, std::memory_order_relaxed);
+        adopt_after.store(keep_gear, std::memory_order_relaxed);
+        adopt_gear.store(keep_gear, std::memory_order_relaxed);
     }
 
     // The gear held after a gearbox step that began when `toggles` was `before`. A switch during it counts.
@@ -613,7 +615,7 @@ struct SharedState {
         held.store(gear);
         if (toggles.load() == before) return;
         held.store(-1, std::memory_order_relaxed);
-        adopt_gear.store(true, std::memory_order_relaxed);
+        adopt_gear.store(adopt_after.load(std::memory_order_relaxed), std::memory_order_relaxed);
     }
 
     // A different gearbox became the player's: start from its gear in.

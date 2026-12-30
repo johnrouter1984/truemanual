@@ -279,7 +279,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
                         "To get it back once off: pause_menu = true in the ini.");
         case PauseRow::ResetDefaults:
             return meta("Reset to Defaults", "RESET TO DEFAULTS", "Puts the settings above back to how they came.",
-                        "Start in Manual, Speed Unit and the controls stay as you have them.");
+                        "Starting Mode, Speed Unit and the controls stay as you have them.");
         case PauseRow::Input:
             return meta("Shift With", "SHIFT WITH", "Whether the controller, the keyboard or both shift gears.",
                         "Choose with {dpad_lr}. What isn't in use is greyed out below.");
@@ -370,6 +370,7 @@ void PauseMenuState::apply_to(Config& c) const {
         if (const auto b = pad_of(row)) c.*b = values.*b;
         if (const auto k = key_of(row)) c.keys.*k = values.keys.*k;
     }
+    c.start_mode = values.start_mode;
     c.speed_unit = values.speed_unit;
     c.input = values.input;
     set_clutch(c, clutch_index(values));
@@ -586,7 +587,7 @@ bool PauseMenuState::in_use(std::size_t i) const {
     const auto row = static_cast<PauseRow>(i);
     if (const Extra* e = extra_of(i)) return e->used == nullptr || e->used(values);
     if (row == PauseRow::KeyRange || row == PauseRow::KeySplit) return values.truck_range_splitter != TruckMode::Off;
-    if (row == PauseRow::KeyPark) return values.real_auto_mode;
+    if (row == PauseRow::KeyPark) return values.real_auto_mode && uses_keys(values.input);
     if (row == PauseRow::PadRange || row == PauseRow::PadSplit)
         return values.truck_range_splitter != TruckMode::Off && uses_pad(values.input) && values.use_clutch && values.clutch != 0;
     if ((row == PauseRow::PadClutch || row == PauseRow::KeyClutch) && !values.use_clutch) return false;

@@ -138,7 +138,8 @@ public:
             return own;
         }
         if (s == nullptr) s = find(0);
-        if (s == nullptr) return now;  // full: leave it be
+        // Full of cars that are gone (one that is still there gives its place back): the oldest place goes.
+        if (s == nullptr) s = &slots_[next_++ % slots_.size()];
         *s = {gearbox, own, own * times};
         return s->written;
     }
@@ -159,6 +160,7 @@ private:
         return nullptr;
     }
     std::array<Slot, 4> slots_{};
+    std::size_t next_ = 0;
 };
 
 }  // namespace mt

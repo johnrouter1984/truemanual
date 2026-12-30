@@ -64,6 +64,19 @@ TEST_CASE("pause menu: reset keeps the starting mode, the unit and what has no r
     CHECK(out.prompt_x == doctest::Approx(40.0f));
 }
 
+TEST_CASE("pause menu: the starting mode picked is still there when the page is opened again") {
+    Config live;
+    PauseMenuState st;
+    st.open_with(live);
+    at(st, PauseRow::StartMode);
+    st.apply({PauseActionKind::Left});
+    CHECK(st.values.start_mode == StartMode::Manual);
+    st.apply_to(live);
+    st.close();
+    st.open_with(live);
+    CHECK(label(st, PauseRow::StartMode) == "Manual");
+}
+
 TEST_CASE("pause menu: the ini keeps its comments and only what changed is written") {
     const std::string ini =
         "; mine\r\n[ManualTransmission]\r\nkey_up = [\r\nspeed_unit = mph ; miles\r\nhud_size = 150\r\nover_rev_limit = 1.17\r\n";
@@ -135,6 +148,7 @@ TEST_CASE("pause menu: shift with both, the controller or the keyboard") {
     st.apply({PauseActionKind::Right});
     CHECK(st.values.input == InputMode::Gamepad);
     CHECK_FALSE(st.in_use(static_cast<std::size_t>(PauseRow::KeyUp)));
+    CHECK_FALSE(st.in_use(static_cast<std::size_t>(PauseRow::KeyPark)));
     st.apply({PauseActionKind::Right});
     CHECK(st.values.input == InputMode::Keyboard);
     CHECK_FALSE(st.in_use(static_cast<std::size_t>(PauseRow::PadUp)));

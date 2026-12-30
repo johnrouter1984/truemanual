@@ -75,6 +75,14 @@ TEST_CASE("a switch during a gearbox step counts, not the gear that step held") 
     s.hold_after_step(mode.toggles, 1);
     CHECK(s.held == -1);
     CHECK(s.adopt_gear);
+    // An electric car found out during a step starts in the gear it was left in, not in the one in.
+    for (const bool same_car : {false, true}) {
+        mode = s.mode_now();
+        s.set_electric(!s.one_speed, same_car);
+        s.hold_after_step(mode.toggles, 1);
+        CHECK(s.held == -1);
+        CHECK(s.adopt_gear == same_car);
+    }
     // In the middle of a switch neither mode is told.
     {
         const SharedState::Switching busy(s);
