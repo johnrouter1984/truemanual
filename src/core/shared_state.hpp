@@ -206,7 +206,9 @@ struct SharedState {
     std::atomic<bool> selector_offered{false};  // the switch goes through it too (real_auto_mode)
     std::atomic<bool> electric{false};     // the player's car has no engine to wear
     std::atomic<bool> one_speed{false};    // and is driven as a real one (realistic_electric): PRND or the game's automatic
-    std::atomic<bool> one_speed_auto{false};  // which of the two. `manual` and `selector` stay as they are for the other cars
+    // Which of the two, once the switch was pressed in one; it lasts. Until then the other cars' mode, with PRND for manual.
+    enum class ElectricMode : std::uint8_t { AsOthers, Automatic, Selector };
+    std::atomic<ElectricMode> electric_mode{ElectricMode::AsOthers};
     std::atomic<bool> scooter{false};      // the player rides one, and those stay automatic (skip_scooters)
     std::atomic<bool> armed{false};        // a weapon is out, so the clutch button is the game's (auto_clutch_when_armed)
     // Manual, the selector, and either: the driver picks reverse and LT only brakes.
@@ -214,8 +216,12 @@ struct SharedState {
         return manual.load(std::memory_order_relaxed) && !scooter.load(std::memory_order_relaxed) && !one_speed.load(std::memory_order_relaxed);
     }
     bool selecting() const {
-        if (one_speed.load(std::memory_order_relaxed))
-            return !one_speed_auto.load(std::memory_order_relaxed) && !scooter.load(std::memory_order_relaxed);
+        if (one_speed.load(std::memory_order_relaxed)) {
+            const ElectricMode own = electric_mode.load(std::memory_order_relaxed);
+            return !scooter.load(std::memory_order_relaxed) &&
+                   (own == ElectricMode::AsOthers ? manual.load(std::memory_order_relaxed) || selector.load(std::memory_order_relaxed)
+                                                  : own == ElectricMode::Selector);
+        }
         return selector.load(std::memory_order_relaxed) && !manual.load(std::memory_order_relaxed) &&
                !scooter.load(std::memory_order_relaxed);
     }
@@ -526,11 +532,11 @@ struct SharedState {
     }
 
     // The switch was pressed: the game's automatic, PRND if it is offered, manual, and around again.
-    // In an electric car only the first two.
+    // In an electric car only the first two, and the other cars' mode stays.
     void toggle() {
         if (one_speed.load(std::memory_order_relaxed)) {
             const Switching busy(*this);
-            one_speed_auto.store(!one_speed_auto.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            electric_mode.store(selecting() ? ElectricMode::Automatic : ElectricMode::Selector, std::memory_order_relaxed);
             start_over();
         } else if (manual.load(std::memory_order_relaxed)) set_automatic(false);
         else if (selector_offered.load(std::memory_order_relaxed) && !selector.load(std::memory_order_relaxed)) set_automatic(true);
@@ -551,12 +557,11 @@ struct SharedState {
         start_over();
     }
 
-    // The player's car is an electric one now, or no longer: into PRND, or back to the other cars' mode. `same_car`: it
+    // The player's car is an electric one now, or no longer: to its mode, or back to the other cars'. `same_car`: it
     // is the setting that changed, so from the gear in; else from the one the car was left in.
     void set_electric(bool on, bool same_car) {
         if (one_speed.load(std::memory_order_relaxed) == on) return;
         const Switching busy(*this);
-        one_speed_auto.store(false, std::memory_order_relaxed);
         one_speed.store(on, std::memory_order_relaxed);
         start_over();
         adopt_gear.store(same_car, std::memory_order_relaxed);
@@ -572,7 +577,8 @@ struct SharedState {
     void set_selector(bool offered) {
         selector_offered.store(offered, std::memory_order_relaxed);
         if (offered || !selector.load(std::memory_order_relaxed) || manual.load(std::memory_order_relaxed)) return;
-        if (one_speed.load(std::memory_order_relaxed)) selector.store(false, std::memory_order_relaxed);  // for the next car
+        if (one_speed.load(std::memory_order_relaxed) && electric_mode.load(std::memory_order_relaxed) != ElectricMode::AsOthers)
+            selector.store(false, std::memory_order_relaxed);  // for the other cars
         else set_automatic(false);
     }
 

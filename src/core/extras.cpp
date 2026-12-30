@@ -172,7 +172,7 @@ constexpr auto kExtras = std::to_array<Extra>({
     flag<&Config::rear_wheel_steering>(Tab::Driving, {}, "rear_wheel_steering", "Rear Wheel Steering", "The rear wheels steer too, in cars whose real ones do.",
         "Ten cars, a Comet, the Neon, Paragon, Jubilee and Toros among them."),
     flag<&Config::realistic_electric>(Tab::Driving, {}, "realistic_electric", "Realistic Electric Cars",
-        "Electric cars go into PRND when you get in, and have no manual. No idle creep, clutch or stalling.", "The switch goes between PRND and automatic. Off: they drive like any other car."),
+        "Electric cars have no manual: with manual on they use PRND. No idle creep, clutch or stalling.", "They keep the mode you switch them to. Off: they drive like any other car."),
     number<&Config::regen_strength>(Tab::Driving, {}, "regen_strength", "Regen Braking", "How hard an electric car slows down with {throttle} let go.",
         "Default 50%. Only electric cars have it, in PRND.", {0.05f, 0.05f, 20, 100.0f, 0, "%", true}, [](const Config& c) { return c.realistic_electric; }),
     choice<&Config::truck_range_splitter>(Tab::Driving, "TRUCKS", "truck_range_splitter", "Range and Splitter",

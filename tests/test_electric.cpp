@@ -9,33 +9,58 @@
 
 using namespace mt;
 
-TEST_CASE("electric: PRND as one gets in, and the switch only to the game's automatic and back") {
+TEST_CASE("electric: the other cars' mode, with PRND for manual") {
+    for (const bool offered : {true, false}) {
+        SharedState s;
+        s.set_selector(offered);
+        const auto visit = [&](bool selecting) {
+            const bool by_hand = s.by_hand(), others = s.selecting();
+            s.set_electric(true, false);
+            CHECK(s.selecting() == selecting);
+            CHECK(s.mode_now().selecting == selecting);
+            CHECK_FALSE(s.by_hand());
+            s.set_electric(false, false);
+            CHECK(s.by_hand() == by_hand);
+            CHECK(s.selecting() == others);
+        };
+        for (int i = 0; i < 3; ++i) visit(false);
+        s.set_manual();
+        for (int i = 0; i < 3; ++i) visit(true);
+        s.set_automatic(false);
+        visit(false);
+        if (offered) s.toggle(), visit(true);
+    }
+}
+
+TEST_CASE("electric: the switch goes between PRND and the game's automatic, and they keep the one picked") {
     for (const StartMode others : {StartMode::Automatic, StartMode::Selector, StartMode::Manual}) {
-        for (const bool offered : {true, false}) {
-            CAPTURE(static_cast<int>(others));
-            CAPTURE(offered);
-            SharedState s;
-            s.set_selector(offered);
-            s.start_in(others);
-            const bool by_hand = s.by_hand(), selecting = s.selecting();
-            for (int visit = 0; visit < 3; ++visit) {
-                s.set_electric(true, false);
-                for (int i = 0; i < 4; ++i) {
-                    CHECK(s.selecting());
-                    CHECK(s.mode_now().selecting);
-                    CHECK_FALSE(s.by_hand());
-                    s.held = 0;
-                    s.toggle();
-                    CHECK_FALSE(s.lever());
-                    CHECK(s.held == -1);
-                    s.toggle();
-                }
-                if (visit == 1) s.toggle();  // got out in the game's automatic: still PRND the next time
-                s.set_electric(false, false);
-                CHECK(s.by_hand() == by_hand);
-                CHECK(s.selecting() == selecting);
+        SharedState s;
+        s.set_selector(true);
+        s.start_in(others);
+        const bool by_hand = s.by_hand(), selecting = s.selecting();
+        s.set_electric(true, false);
+        bool prnd = others != StartMode::Automatic;
+        for (int visit = 0; visit < 5; ++visit) {
+            for (int press = 0; press <= visit; ++press) {
+                CHECK(s.selecting() == prnd);
+                CHECK_FALSE(s.by_hand());
+                s.held = 0;
+                s.toggle();
+                prnd = !prnd;
+                CHECK(s.selecting() == prnd);
+                CHECK(s.held == -1);
             }
+            s.set_electric(false, false);
+            CHECK(s.by_hand() == by_hand);
+            CHECK(s.selecting() == selecting);
+            s.set_electric(true, false);
+            CHECK(s.selecting() == prnd);
         }
+        // Whatever the other cars are switched to since.
+        s.set_electric(false, false);
+        s.toggle();
+        s.set_electric(true, false);
+        CHECK(s.selecting() == prnd);
     }
 }
 
@@ -56,15 +81,26 @@ TEST_CASE("electric: from the gear the car was left in, or the one in as the set
     CHECK(s.held == -1);
     CHECK(s.adopt_gear);
     CHECK(s.by_hand());
-    // PRND turned off in the settings meanwhile is for the other cars.
+    // PRND turned off in the settings meanwhile is for the other cars, if it was picked in this one.
     s.set_automatic(true);
     s.set_electric(true, false);
+    s.toggle();
+    s.toggle();
     s.held = kNeutral;
     s.set_selector(false);
     CHECK(s.selecting());
     CHECK(s.held == kNeutral);
     s.set_electric(false, false);
     CHECK_FALSE(s.lever());
+    s.electric_mode = SharedState::ElectricMode::AsOthers;
+    s.set_selector(true);
+    s.set_automatic(true);
+    s.set_electric(true, false);
+    CHECK(s.selecting());
+    s.set_selector(false);
+    CHECK_FALSE(s.lever());
+    s.set_electric(false, false);
+    s.set_manual();
     // An electric scooter, with skip_scooters.
     s.set_electric(true, false);
     s.scooter = true;
