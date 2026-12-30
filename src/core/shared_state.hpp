@@ -204,6 +204,7 @@ struct SharedState {
     std::atomic<bool> manual{false};
     std::atomic<bool> selector{false};     // automatic with P, R, N, D rather than the game's own
     std::atomic<bool> selector_offered{false};  // the switch goes through it too (real_auto_mode)
+    std::atomic<bool> electric{false};     // the player's car has no engine to wear
     std::atomic<bool> scooter{false};      // the player rides one, and those stay automatic (skip_scooters)
     std::atomic<bool> armed{false};        // a weapon is out, so the clutch button is the game's (auto_clutch_when_armed)
     // Manual, the selector, and either: the driver picks reverse and LT only brakes.

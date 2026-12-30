@@ -379,7 +379,7 @@ void wear_engine(const Handle& car, bool driving, float dt) {
     SharedState& s = shared();
     const std::uint32_t shifts = s.shift_wear.exchange(0, std::memory_order_relaxed);
     const Config& c = config();
-    if (!driving || !c.engine_damage) {
+    if (!driving || !c.engine_damage || s.electric.load(std::memory_order_relaxed)) {
         g_redline.reset();
         g_wear = 0.0f;
         return;

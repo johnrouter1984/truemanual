@@ -358,7 +358,8 @@ void extras_drive(const ExtrasCar& car, float dt) {
     const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off ||
                            c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle ||
                            c.drift_assist != DriftAssistLevel::Off;
-    if (needs_ecs && now - g_car.ecs_ms >= 1000) {
+    // Engine wear only has to know whether it is electric.
+    if ((needs_ecs || c.engine_damage) && now - g_car.ecs_ms >= 1000) {
         g_car.ecs_ms = now;
         const EcsVehicleInfo looked = ecs_inspect_vehicle(car.lo, car.hi);
         // One that fails keeps the last to go by; nothing is written to that one.
@@ -367,6 +368,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
         // The one the gearbox update runs for is certain.
         if (const std::uint64_t own = s.player.load(kRelaxed); own != 0 && driving) g_car.ecs.gearbox = own;
     }
+    s.electric.store(g_car.ecs.is_electric, kRelaxed);
     const EcsVehicleInfo ecs = needs_ecs ? g_car.ecs : EcsVehicleInfo{};
     if ((c.hud_boost_gauge || !c.exhaust_on_stock) && (g_car.mods_ms == 0 || now - g_car.mods_ms >= 2000)) {
         g_car.mods_ms = now;
@@ -477,7 +479,7 @@ void extras_idle() {
     g_idle = true;
     untune();
     SharedState& s = shared();
-    for (auto* flag : {&s.heavy_truck, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
+    for (auto* flag : {&s.heavy_truck, &s.electric, &s.scooter, &s.armed, &s.yield_gear, &s.telemetry.tcs, &s.telemetry.esc, &s.telemetry.line_lock,
                        &s.telemetry.jake, &s.telemetry.drift_assist, &s.telemetry.turbo, &s.telemetry.fuel_known, &s.telemetry.sensors})
         flag->store(false, kRelaxed);
     s.assist_ms.store(0, kRelaxed);

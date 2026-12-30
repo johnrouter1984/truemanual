@@ -251,7 +251,7 @@ PauseRowMeta pause_row_meta(PauseRow row) {
                         "Only tells you about it: nothing is downloaded.");
         case PauseRow::EngineDamage:
             return meta("Engine Wear", "ENGINE WEAR", "Long redlining, bad downshifts and forcing reverse wear the engine.",
-                        "Never below 10% health: it won't blow up.");
+                        "Never below 10% health: it won't blow up. Not in electric cars.");
         case PauseRow::EngineDamageScale:
             return meta("Engine Wear Scale", "ENGINE WEAR SCALE", "How fast the engine wears, with Engine Wear on.",
                         "Default 1.0x. Adjust with {dpad_lr}.");
