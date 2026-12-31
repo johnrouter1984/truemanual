@@ -93,6 +93,8 @@ void DragTimerState::update(float speed_ms, float raw_rt, float raw_lt, float dt
         t_60_mark = 0.0f;
         t_qmile = 0.0f;
         qmile_trap_ms = 0.0f;
+    } else if (armed && speed_ms > 3.0f) {
+        armed = false;  // rolled away: a run from here is no 0-60
     }
 
     if (running) {

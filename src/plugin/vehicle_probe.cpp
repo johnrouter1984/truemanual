@@ -174,12 +174,17 @@ Kind kind_of(const Handle& car) {
     const auto road = any({native::kIsThisModelACar, native::kIsThisModelABike, native::kIsThisModelAQuadbike});
     if (!road) return Kind::Unknown;
     Kind kind = *road ? Kind::Car : Kind::Unknown;
-    if (!*road)
-        if (const auto other = any({native::kIsThisModelABoat, native::kIsThisModelAHeli, native::kIsThisModelAJetski,
-                                    native::kIsThisModelAPlane, native::kIsThisModelATrain, native::kIsThisModelABicycle});
-            other && *other)
-            kind = Kind::Other;
-    g_plane_model = kind == Kind::Other && any({native::kIsThisModelAPlane}).value_or(false);
+    bool plane = false;
+    if (!*road) {
+        const auto flies = any({native::kIsThisModelAPlane});
+        const auto other = any({native::kIsThisModelABoat, native::kIsThisModelAHeli, native::kIsThisModelAJetski,
+                                native::kIsThisModelATrain, native::kIsThisModelABicycle});
+        plane = flies.value_or(false);
+        if (plane || other.value_or(false)) kind = Kind::Other;
+        g_plane_model = plane;
+        if (!flies || !other) return kind;  // asked again
+    }
+    g_plane_model = plane;
     model = asked;
     answer = kind;
     if (config().log)
@@ -660,6 +665,7 @@ InVehicle probe(float dt, bool& held) {
     const Handle& moving = known && !(car == Handle{}) ? car : ped;
     read_speed(moving.lo, moving.hi);
     if (!seated) {
+        ride_along(Handle{});
         // On foot, only on the way in: the car named may be the last one, and LT aims.
         bool getting_into = false;
         if (on_foot && !ask_about_ped(native::kIsPedGettingIntoAVehicle, lo, hi, getting_into)) getting_into = false;

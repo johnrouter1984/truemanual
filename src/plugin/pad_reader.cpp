@@ -35,7 +35,7 @@ std::atomic_flag g_busy = ATOMIC_FLAG_INIT;
 
 ShiftContext shift_context(bool driving, std::uint64_t now) {
     const SharedState& s = shared();
-    if (s.in_plane.load(kRelaxed)) return {true, false, true, false, s.buttons_taken(now), false, false};
+    if (s.in_plane.load(kRelaxed)) return {true, false, true, false, s.buttons_taken(now), false, false, true};
     const bool shifts = s.lever() || (car_config().auto_temp_manual && !s.manual.load(kRelaxed));
     return {driving, s.in_car(now), shifts, s.gauge_ready.load(kRelaxed), s.buttons_taken(now),
             s.by_hand() && !s.armed.load(kRelaxed), s.by_hand() && s.has_truck_range(car_config())};
@@ -57,8 +57,9 @@ void pad_reader_setup() {
     const std::uint32_t gauge = pad ? c.gauge_toggle : 0;
     const bool gauge_elsewhere = !pad && c.keys.gauge != 0;
     const bool trucks = clutch != 0 && c.truck_range_splitter != TruckMode::Off;
-    // The game's in-car wheels and menus: open while LB or DPAD LEFT is held.
-    const std::uint32_t menus = pad ? (button::kLB | button::kLeft) & ~(up | down | clutch | c.hands_off | gauge) : 0;
+    // The game's in-car wheels and menus: open while LB or DPAD LEFT is held. Also with LB for the clutch:
+    // it is that only while driving by hand.
+    const std::uint32_t menus = pad ? (button::kLB | button::kLeft) & ~(up | down | c.hands_off | gauge) : 0;
     const std::uint32_t mode = !pad || c.hands_off == 0 || c.hands_off_mode_switch == HandsOffSwitch::Off ? 0
                                : (c.hands_off_mode_switch == HandsOffSwitch::A ? button::kA : button::kRS) & ~(c.hands_off | gauge);
     const ShiftKeys keys{up, down, clutch, c.hands_off, gauge, gauge_elsewhere, menus,

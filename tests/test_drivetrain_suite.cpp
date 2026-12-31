@@ -411,6 +411,21 @@ TEST_CASE("60-0 counts from 60 mph, and only while braking") {
     CHECK(coast.last_brake_m == 0.0f);
 }
 
+TEST_CASE("A 0-60 is timed from a standstill only") {
+    DragTimerState d;
+    d.update(0.0f, 0.0f, 0.0f, 0.1f);
+    for (float v = 0.5f; v < 15.0f; v += 0.5f) d.update(v, 0.2f, 0.0f, 0.1f);  // away gently
+    CHECK_FALSE(d.armed);
+    for (float v = 15.0f; v < 40.0f; v += 1.0f) d.update(v, 1.0f, 0.0f, 0.1f);
+    CHECK_FALSE(d.running);
+    CHECK(d.t_0_60 == 0.0f);
+    // Creeping when the throttle goes down still counts.
+    d.update(0.0f, 0.0f, 0.0f, 0.1f);
+    d.update(1.5f, 0.0f, 0.0f, 0.1f);
+    for (float v = 1.5f; v < 40.0f; v += 1.0f) d.update(v, 1.0f, 0.0f, 0.1f);
+    CHECK(d.t_0_60 > 2.0f);
+}
+
 TEST_CASE("Lift-off is seen however many readings the trigger takes to come up") {
     const auto lifts = [](std::initializer_list<float> readings, std::uint64_t each_ms) {
         ExhaustController ex;

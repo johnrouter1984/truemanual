@@ -38,7 +38,8 @@ struct ShiftKeys {
     std::uint32_t gauge = 0;      // with hands-off held, in a car: show/hide the gauge (0 = none)
     bool gauge_elsewhere = false; // a key shows/hides the gauge (input = keyboard): the view still shows
                                   // the prompt, but no pad button is taken for it
-    std::uint32_t menus = 0;      // while any is held, the shift and clutch buttons are the game's
+    std::uint32_t menus = 0;      // while any is held, the shift and clutch buttons are the game's. One that is
+                                  // also `clutch` counts only where the clutch button is the game's
     std::array<std::uint32_t, 2> trucks{};  // a truck's range and splitter, with the clutch button held (0 = none)
     std::uint32_t mode = 0;  // with hands-off held, while driving: the manual / automatic switch (0 = none)
     bool operator==(const ShiftKeys&) const = default;
@@ -52,6 +53,7 @@ struct ShiftContext {
     bool menu = false;     // the phone or a menu is open: no shifting, its buttons are its own
     bool clutch = true;    // the clutch button works the clutch (with `manual`); else it is the game's
     bool trucks = false;   // this car has a truck's range and splitter
+    bool flying = false;   // at a plane's controls: LB is its rudder and opens nothing
 };
 
 // The trucks' buttons in one reading.
@@ -82,6 +84,9 @@ public:
     ShiftOutput update(std::uint32_t buttons, std::uint64_t now_ms, const ShiftContext& ctx);
 
 private:
+    // Whether a button that opens a wheel or menu is held.
+    bool opens_menu(std::uint32_t buttons, const ShiftContext& ctx) const;
+
     enum class Key : std::uint8_t {
         Up,
         Deciding,  // just pressed: held back while it may still become the switch

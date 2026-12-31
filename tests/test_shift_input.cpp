@@ -293,9 +293,36 @@ TEST_CASE("while a button that holds a wheel open is down, nothing shifts") {
     CHECK(step(s, 0, 250, kManual).shift == -1);
 }
 
+TEST_CASE("the clutch button opens the game's wheel wherever it isn't the clutch's") {
+    ShiftKeys keys{kB, kX, kLB};
+    keys.menus = kLB | kLeft;
+    ShiftInput s(keys);
+    // By hand it is the clutch: shifts go in, and the game gets neither.
+    CHECK(step(s, kLB, 0, kManual) == Out{0, 0, false});
+    CHECK(s.update(kLB, 10, kManual).clutch);
+    CHECK(step(s, kLB | kB, 20, kManual) == Out{0, 0, false});
+    CHECK(step(s, kLB, 60, kManual) == Out{0, 1, false});
+    step(s, 0, 100, kManual);
+    // PRND, armed or an electric car: the wheel is open, and what is pressed in it is the game's.
+    ShiftContext prnd = kManual;
+    prnd.clutch = false;
+    CHECK(step(s, kLB | kB, 200, prnd) == Out{kLB | kB, 0, false});
+    CHECK(step(s, kLB, 260, prnd) == Out{kLB, 0, false});
+    CHECK(step(s, kLB | kB, 300, kAuto) == Out{kLB | kB, 0, false});
+    CHECK(step(s, 0, 360, kAuto) == Out{0, 0, false});
+    step(s, kB, 400, prnd);
+    CHECK(step(s, 0, 450, prnd).shift == 1);
+    // In a plane it is the rudder.
+    ShiftContext plane = prnd;
+    plane.in_car = false;
+    plane.flying = true;
+    step(s, kLB | kB, 500, plane);
+    CHECK(step(s, kLB, 550, plane) == Out{kLB, 1, false});
+}
+
 TEST_CASE("trucks: range and splitter only with the clutch held, and nobody else gets the press") {
     ShiftKeys keys{kB, kX, kLB, kDown};
-    keys.menus = kLeft;
+    keys.menus = kLB | kLeft;
     keys.trucks = {kUp, kRight};
     ShiftInput s(keys);
     ShiftContext c;

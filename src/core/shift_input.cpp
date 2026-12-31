@@ -1,8 +1,17 @@
 #include "core/shift_input.hpp"
 
+#include "core/pad.hpp"
+
 namespace mt {
 
 using namespace shift_timing;
+
+bool ShiftInput::opens_menu(std::uint32_t buttons, const ShiftContext& ctx) const {
+    std::uint32_t menus = keys_.menus;
+    if (ctx.manual && ctx.clutch && ctx.in_car) menus &= ~keys_.clutch;
+    if (ctx.flying) menus &= ~button::kLB;
+    return (buttons & menus) != 0;
+}
 
 TruckButtons ShiftInput::take_trucks(std::uint32_t buttons, const ShiftContext& ctx) {
     TruckButtons out;
@@ -11,7 +20,7 @@ TruckButtons ShiftInput::take_trucks(std::uint32_t buttons, const ShiftContext& 
     trucks_were_ = buttons & all;
     trucks_ours_ &= buttons;
     const bool clutch = (buttons & keys_.clutch) != 0 && ctx.trucks && ctx.driving && ctx.in_car && ctx.manual && ctx.clutch;
-    const bool elsewhere = ctx.menu || (buttons & (keys_.hands_off | (keys_.menus & ~all))) != 0;
+    const bool elsewhere = ctx.menu || (buttons & keys_.hands_off) != 0 || opens_menu(buttons & ~all, ctx);
     if (clutch && !elsewhere) {
         trucks_ours_ |= pressed;
         out.range = (pressed & keys_.trucks[0]) != 0;
@@ -28,7 +37,7 @@ ShiftOutput ShiftInput::update(std::uint32_t buttons, std::uint64_t now, const S
 
     const bool hands_off = keys_.hands_off != 0 && (buttons & keys_.hands_off) != 0;
 
-    const bool in_menu = ctx.menu || (buttons & keys_.menus) != 0;
+    const bool in_menu = ctx.menu || opens_menu(buttons, ctx);
 
     if (!ctx.driving || hands_off || in_menu) {
         for (std::size_t i = 0; i < 2; ++i) {
