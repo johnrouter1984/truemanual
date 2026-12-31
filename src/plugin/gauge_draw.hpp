@@ -31,6 +31,7 @@ struct GaugeReading {
 struct GaugeFont {
     std::uint32_t id = 0;
     const FontMetrics* metrics = nullptr;  // null: not known, estimated
+    std::string_view file{};               // its bytes: drawn from them where VISE has not loaded it
 };
 struct GaugeFonts {
     const ViseUiBridge* bridge = nullptr;

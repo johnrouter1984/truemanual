@@ -23,6 +23,7 @@
 #include "plugin/host_log.hpp"
 #include "plugin/hud.hpp"
 #include "plugin/native_settings.hpp"
+#include "plugin/overlay.hpp"
 #include "plugin/pad_reader.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/settings_page.hpp"
@@ -47,7 +48,6 @@ bool g_overlay_draw = false;
 bool g_has_pause_cap = false;
 
 vise_handle_t g_pause_entry{};
-vise_handle_t g_hud{};
 vise_handle_t g_key{};
 vise_handle_t g_tick{};
 
@@ -888,10 +888,7 @@ void pause_menu_install(const vise_host_api_v1* host, bool overlay_draw, const s
     g_open.store(false, std::memory_order_release);
     g_visible.store(false, std::memory_order_release);
 
-    if (host->register_hud(host->ctx, &draw_pause_page, nullptr, &g_hud) != VISE_OK) {
-        g_hud = {};
-        return;
-    }
+    if (!overlay_add(&draw_pause_page)) return;
     if (host->register_key != nullptr) {
         if (host->register_key(host->ctx, &on_key, nullptr, &g_key) != VISE_OK) g_key = {};
     }
@@ -914,12 +911,11 @@ void pause_menu_shutdown(const vise_host_api_v1* host) {
         if (vise_handle_valid(g_key) && host->unregister_key) host->unregister_key(host->ctx, g_key);
         if (vise_handle_valid(g_pause_entry) && host->unregister_pause_entry)
             host->unregister_pause_entry(host->ctx, g_pause_entry);
-        if (vise_handle_valid(g_hud) && host->unregister_hud) host->unregister_hud(host->ctx, g_hud);
+        overlay_remove(&draw_pause_page);
     }
     g_tick = {};
     g_key = {};
     g_pause_entry = {};
-    g_hud = {};
     g_host = nullptr;
     g_has_pause_cap = false;
 }

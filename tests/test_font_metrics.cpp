@@ -1,6 +1,10 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -88,9 +92,52 @@ TEST_CASE("the gauge's own fonts have every character it shows") {
     REQUIRE(speed.has_value());
     REQUIRE(unit.has_value());
     for (int g = -2; g <= 21; ++g) has(*gear, gear_label(g));
+    has(*gear, "D");  // an electric car's
     has(*speed, "0123456789");
     has(*unit, "01mphkm/h");  // 0 and 1: what the text is measured by
     // The digits of the speed are all as wide, so it doesn't twitch as they change.
     for (char c = '1'; c <= '9'; ++c)
         CHECK(speed->glyphs[static_cast<unsigned char>(c)].advance == speed->glyphs['0'].advance);
+}
+
+TEST_CASE("a glyph's picture covers what its outline does") {
+    const auto text = [](const auto& a) { return std::string_view(reinterpret_cast<const char*>(a), sizeof(a)); };
+    const auto area = [](const std::vector<GlyphPart>& parts) {
+        double sum = 0;
+        for (const GlyphPart& p : parts) sum += static_cast<double>(p.w * p.h) * static_cast<double>(p.alpha);
+        return sum;
+    };
+    for (const std::string_view file : {text(plugin::kGearFont), text(plugin::kSpeedFont), text(plugin::kUnitFont)}) {
+        const auto m = read_font_metrics(file);
+        REQUIRE(m.has_value());
+        for (int c = 33; c < 127; ++c) {
+            const GlyphInk& ink = m->glyphs[static_cast<std::size_t>(c)];
+            const auto parts = draw_glyph(file, static_cast<char>(c), 170.0f);
+            CAPTURE(c);
+            CHECK(parts.empty() == !ink.known);
+            if (parts.empty()) continue;
+            CHECK(parts.size() < 700);
+            int left = 9999, right = -9999, top = 9999, bottom = -9999;
+            std::vector<int> seen(static_cast<std::size_t>(300 * 300), 0);
+            for (const GlyphPart& p : parts) {
+                left = std::min(left, p.x), right = std::max(right, p.x + p.w);
+                top = std::min(top, p.y), bottom = std::max(bottom, p.y + p.h);
+                CHECK((p.alpha > 0.0f && p.alpha <= 1.0f));
+                for (int y = p.y; y < p.y + p.h; ++y)
+                    for (int x = p.x; x < p.x + p.w; ++x) ++seen[static_cast<std::size_t>((y + 50) * 300 + x + 50)];
+            }
+            CHECK(*std::max_element(seen.begin(), seen.end()) == 1);  // no pixel twice
+            CHECK(std::abs(static_cast<float>(left) - ink.left * 170.0f) <= 1.1f);
+            CHECK(std::abs(static_cast<float>(right) - ink.right * 170.0f) <= 1.1f);
+            CHECK(std::abs(static_cast<float>(top) - ink.top * 170.0f) <= 1.1f);
+            CHECK(std::abs(static_cast<float>(bottom) - ink.bottom * 170.0f) <= 1.1f);
+            // Twice as big: four times the area.
+            CHECK(area(draw_glyph(file, static_cast<char>(c), 340.0f)) == doctest::Approx(4.0 * area(parts)).epsilon(0.02));
+        }
+        for (std::size_t n = 0; n < file.size(); ++n) (void)draw_glyph(file.substr(0, n), '8', 40.0f);
+        CHECK(draw_glyph(file, '8', 0.0f).empty());
+        CHECK(draw_glyph(file, '8', std::numeric_limits<float>::quiet_NaN()).empty());
+    }
+    // One with an outline that names points it doesn't have.
+    CHECK(draw_glyph(tiny_font(), '0', 40.0f).empty());
 }

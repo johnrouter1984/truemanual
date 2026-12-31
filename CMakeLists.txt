@@ -137,6 +137,7 @@ if(WIN32)
         src/plugin/menu_watch.cpp
         src/plugin/mid_hooks.cpp
         src/plugin/native_settings.cpp
+        src/plugin/overlay.cpp
         src/plugin/pad_reader.cpp
         src/plugin/pause_menu.cpp
         src/plugin/plugin_state.cpp

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@
 #include "plugin/input_sdl3.hpp"
 #include "plugin/memory.hpp"
 #include "plugin/menu_watch.hpp"
+#include "plugin/overlay.hpp"
 #include "plugin/pad_reader.hpp"
 #include "plugin/pause_menu.hpp"
 #include "plugin/plugin_state.hpp"
@@ -172,11 +174,12 @@ bool check_target_image() {
     }
     plugin::vehicle_probe_install(g_host, static_cast<std::uintptr_t>(info.base_address));
     plugin::menu_watch_install(g_host);
+    plugin::overlay_install(g_host, overlay_draw, std::filesystem::path(ini_path()).parent_path().wstring());
     plugin::hud_install(g_host, overlay_draw, ini_path());
     plugin::game_atlas_install(g_host);
     plugin::game_prompt_install(g_host);
     plugin::pause_menu_install(g_host, overlay_draw, ini_path());
-    plugin::update_check_install(g_host, overlay_draw, ini_path());
+    plugin::update_check_install(g_host, ini_path());
     plugin::keyboard_install(g_host);
     plugin::drive_keys_install();
     plugin::pad_reader_setup();
@@ -280,6 +283,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     mt::plugin::game_prompt_shutdown(host);
     mt::plugin::game_atlas_shutdown(host);
     mt::plugin::hud_shutdown(host);
+    mt::plugin::overlay_shutdown();
     mt::plugin::menu_watch_shutdown(host);
     mt::plugin::vehicle_probe_shutdown(host);
     mt::plugin::gearbox_shutdown(host);

@@ -10,7 +10,7 @@
 
 namespace mt::plugin {
 
-void update_check_install(const vise_host_api_v1* host, bool overlay_draw, const std::wstring& ini);
+void update_check_install(const vise_host_api_v1* host, const std::wstring& ini);
 void update_check_shutdown(const vise_host_api_v1* host);
 
 }  // namespace mt::plugin

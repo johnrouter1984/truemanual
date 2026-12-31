@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <tuple>
+#include <vector>
 
 #include "plugin/vise_util.hpp"
 
@@ -65,12 +68,27 @@ struct Painter {
     }
 };
 
+// The pictures of glyphs the gauge draws itself (overlay thread only).
+const std::vector<GlyphPart>& glyph_parts(std::string_view file, char c, float line_px) {
+    static std::map<std::tuple<const char*, char, int>, std::vector<GlyphPart>> made;
+    const int px = static_cast<int>(std::lround(std::clamp(line_px, 1.0f, 1024.0f)));
+    const auto key = std::make_tuple(file.data(), c, px);
+    if (const auto it = made.find(key); it != made.end()) return it->second;
+    if (made.size() >= 128) made.clear();  // the gauge's size was changed many times
+    return made[key] = draw_glyph(file, c, static_cast<float>(px));
+}
+
 // One of the fonts, in use for as long as this lives.
 class Pen {
 public:
     Pen(const Painter& p, const GaugeFont& f) : p_(p) {
         pushed_ = p.bridge != nullptr && f.id != 0 && p.bridge->push_font(p.bridge->ctx, f.id) != 0;
-        metrics_ = pushed_ ? f.metrics : nullptr;
+        if (!pushed_ && f.metrics != nullptr) file_ = f.file;
+        metrics_ = pushed_ || !file_.empty() ? f.metrics : nullptr;
+        if (!file_.empty()) {
+            font_line_ = 1.0f;  // not VISE's font: nothing to ask
+            return;
+        }
         float w = 0.0f;
         p.d->measure_text(p.d->ctx, sv("0"), 1.0f, &w, &font_line_);
         if (!(font_line_ > 0.0f) || !std::isfinite(font_line_)) font_line_ = 0.0f;
@@ -101,12 +119,27 @@ public:
         const float tx = std::round(p_.x(u)) + 0.01f;
         const float ty = std::round(p_.y(v) - ink('1').bottom * px) + 0.01f;
         const float o = std::max(1.0f, std::round(0.006f * p_.unit));
+        if (!file_.empty()) {
+            own_text(s, tx + o, ty + o, px, {kShade.r, kShade.g, kShade.b, kShade.a * c.a});
+            own_text(s, tx, ty, px, c);
+            return;
+        }
         p_.d->draw_text(p_.d->ctx, tx + o, ty + o, sv(s), scale, kShade.r, kShade.g, kShade.b, kShade.a * c.a,
                         VISE_TEXT_ALIGN_LEFT);
         p_.d->draw_text(p_.d->ctx, tx, ty, sv(s), scale, c.r, c.g, c.b, c.a, VISE_TEXT_ALIGN_LEFT);
     }
 
 private:
+    void own_text(std::string_view s, float x, float y, float px, Rgba c) const {
+        x = std::floor(x), y = std::floor(y);
+        for (const char ch : s) {
+            const float at = std::round(x);
+            for (const GlyphPart& g : glyph_parts(file_, ch, px))
+                p_.d->draw_rect(p_.d->ctx, at + static_cast<float>(g.x), y + static_cast<float>(g.y), static_cast<float>(g.w),
+                                static_cast<float>(g.h), c.r, c.g, c.b, c.a * g.alpha, 0.0f);
+            x += ink(ch).advance * px;
+        }
+    }
     // A glyph's ink; without the font's own numbers, a guess from its advance.
     GlyphInk ink(char c) const {
         const auto i = static_cast<unsigned char>(c);
@@ -119,6 +152,7 @@ private:
 
     const Painter& p_;
     const FontMetrics* metrics_ = nullptr;
+    std::string_view file_{};  // not empty: drawn by own_text
     float font_line_ = 0.0f;
     bool pushed_ = false;
 };

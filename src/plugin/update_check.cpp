@@ -17,6 +17,7 @@
 
 #include "core/version.hpp"
 #include "plugin/host_log.hpp"
+#include "plugin/overlay.hpp"
 #include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
 
@@ -29,7 +30,6 @@ constexpr wchar_t kPath[] = L"/repos/johnrouter1984/truemanual/releases?per_page
 constexpr std::size_t kMostBytes = 1024 * 1024;
 constexpr float kShowSec = 15.0f, kFadeSec = 0.4f;
 
-vise_handle_t g_hud{};
 vise_handle_t g_tick{};
 std::thread* g_thread = nullptr;  // a pointer: if the game just exits, nothing destroys a running thread
 std::atomic<bool> g_stop{false}, g_found{false}, g_logged{false};
@@ -186,12 +186,12 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
 
 }  // namespace
 
-void update_check_install(const vise_host_api_v1* host, bool overlay_draw, const std::wstring& ini) {
+void update_check_install(const vise_host_api_v1* host, const std::wstring& ini) {
     const bool mod = config().check_updates, vise = config().warn_outdated_vise;
     if ((!mod && !vise) || g_thread != nullptr) return;
     g_plugins = std::filesystem::path(ini).parent_path().wstring();
     if (host->register_tick(host->ctx, &tick, nullptr, &g_tick) != VISE_OK) g_tick = {};
-    if (overlay_draw && host->register_hud != nullptr && host->register_hud(host->ctx, &draw, nullptr, &g_hud) != VISE_OK) g_hud = {};
+    overlay_add(&draw);
     g_stop.store(false);
     g_thread = new std::thread(check, mod, vise);
 }
@@ -204,9 +204,8 @@ void update_check_shutdown(const vise_host_api_v1* host) {
         g_thread = nullptr;
     }
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
-    if (vise_handle_valid(g_hud) && host->unregister_hud != nullptr) host->unregister_hud(host->ctx, g_hud);
+    overlay_remove(&draw);
     g_tick = {};
-    g_hud = {};
     g_found.store(false);
     g_cards.clear();
 }
