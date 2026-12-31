@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cwctype>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 #include "plugin/host_log.hpp"
@@ -20,7 +21,9 @@ using Wav = std::vector<std::uint8_t>;
 constexpr std::array<const wchar_t*, kGrindKinds> kNames = {L"light", L"normal", L"hard", L"reverse"};
 constexpr std::size_t kMostBytes = 4 * 1024 * 1024, kMostFiles = 64;
 
-std::array<std::vector<Wav>, kGrindKinds> g_recorded;
+// The built-in ones stay where they are in this .asi: Windows reads them from it when they are first played.
+std::array<std::vector<std::span<const std::uint8_t>>, kGrindKinds> g_recorded;
+std::vector<Wav> g_from_files;  // those in the folder, which g_recorded points into
 std::array<std::size_t, kGrindKinds> g_last{};
 // Two in turn: the last one may still be playing from its memory.
 std::array<Wav, 2> g_wavs;
@@ -41,8 +44,7 @@ std::size_t load_built_in(std::size_t k) {
         const HGLOBAL loaded = LoadResource(self, at);
         const auto* bytes = loaded != nullptr ? static_cast<const std::uint8_t*>(LockResource(loaded)) : nullptr;
         if (bytes == nullptr) break;
-        Wav wav(bytes, bytes + SizeofResource(self, at));
-        if (find_samples(wav)) g_recorded[k].push_back(std::move(wav));
+        if (const std::span wav(bytes, SizeofResource(self, at)); find_samples(wav)) g_recorded[k].push_back(wav);
     }
     return g_recorded[k].size();
 }
@@ -51,6 +53,7 @@ std::size_t load_built_in(std::size_t k) {
 void load_grinds(const std::wstring& folder) {
     namespace fs = std::filesystem;
     for (auto& r : g_recorded) r.clear();
+    g_from_files.clear();
     std::error_code ec;
     std::size_t files = 0;
     for (fs::directory_iterator it(fs::path(folder), ec), end; !ec && it != end && files < kMostFiles; it.increment(ec)) {
@@ -64,7 +67,7 @@ void load_grinds(const std::wstring& folder) {
             const auto text = read_text_file(it->path().wstring());
             Wav wav = text ? Wav(text->begin(), text->end()) : Wav{};
             if (find_samples(wav)) {
-                g_recorded[k].push_back(std::move(wav));
+                g_recorded[k].push_back(g_from_files.emplace_back(std::move(wav)));  // its bytes don't move
                 ++files;
             } else {
                 MT_WARN("sounds: %ls isn't a 16-bit PCM .wav; left out", name.c_str());

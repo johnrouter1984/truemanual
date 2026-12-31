@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace mt {
@@ -48,7 +49,7 @@ struct Samples {
     std::size_t at = 0, bytes = 0;
 };
 // Where a .wav file has its samples; nothing if it isn't whole 16-bit PCM.
-inline std::optional<Samples> find_samples(const std::vector<std::uint8_t>& w) {
+inline std::optional<Samples> find_samples(std::span<const std::uint8_t> w) {
     const auto word = [&w](std::size_t at, std::size_t bytes) {
         std::uint32_t v = 0;
         for (std::size_t b = 0; b < bytes; ++b) v |= static_cast<std::uint32_t>(w[at + b]) << (8 * b);

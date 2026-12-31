@@ -13,6 +13,7 @@
 #include "core/shared_state.hpp"
 #include "plugin/host_log.hpp"
 #include "plugin/plugin_state.hpp"
+#include "plugin/vehicle_probe.hpp"
 #include "plugin/vise_util.hpp"
 
 namespace mt::plugin {
@@ -38,13 +39,12 @@ bool phone_home() {
 
 // The game's word on whether the player has the phone out, calls included.
 bool phone_out() {
-    vise_native_ctx_v1 p{};
-    if (!call_native(g_host, game::native::kPlayerPedId, p) || p.return_count < 2) return false;
-    if (p.returns[0] == 0 && p.returns[1] == 0) return false;
+    std::uint64_t lo = 0, hi = 0;
+    if (!player_ped(g_host, lo, hi)) return false;
     vise_native_ctx_v1 c{};
     c.arg_count = 3;
-    c.args[0] = p.returns[0];
-    c.args[1] = p.returns[1];
+    c.args[0] = lo;
+    c.args[1] = hi;
     return call_native(g_host, game::native::kIsPedRunningMobilePhoneTask, c) && c.return_count >= 1 &&
            (c.returns[0] & 0xFF) != 0;
 }
@@ -52,14 +52,13 @@ bool phone_out() {
 // What the game says of the phone, for PhoneSignal. A call that fails: 0.
 PhoneSignal::Values phone_values(bool out) {
     PhoneSignal::Values v{out ? 1 : 0, 0, 0};
-    vise_native_ctx_v1 p{};
-    if (!call_native(g_host, game::native::kPlayerPedId, p) || p.return_count < 2) return v;
-    if (p.returns[0] == 0 && p.returns[1] == 0) return v;
+    std::uint64_t lo = 0, hi = 0;
+    if (!player_ped(g_host, lo, hi)) return v;
     const auto ask = [&](std::uint64_t hash, std::uint32_t mask) {
         vise_native_ctx_v1 c{};
         c.arg_count = 2;
-        c.args[0] = p.returns[0];
-        c.args[1] = p.returns[1];
+        c.args[0] = lo;
+        c.args[1] = hi;
         if (!call_native(g_host, hash, c) || c.return_count < 1) return std::int32_t{0};
         return static_cast<std::int32_t>(static_cast<std::uint32_t>(c.returns[0]) & mask);
     };

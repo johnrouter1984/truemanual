@@ -20,7 +20,7 @@ std::int64_t qpc_frequency() {
     QueryPerformanceFrequency(&f);
     return f.QuadPart;
 }
-const std::int64_t g_frequency = qpc_frequency();
+const std::int64_t g_per_ms = qpc_frequency() / 1000;
 }  // namespace
 
 SharedState& shared() { return g_shared; }
@@ -38,7 +38,7 @@ void set_config(const Config& c) {
 std::uint64_t now_ms() {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
-    return static_cast<std::uint64_t>(t.QuadPart / (g_frequency / 1000));
+    return static_cast<std::uint64_t>(t.QuadPart / g_per_ms);
 }
 
 std::optional<std::string> read_text_file(const std::wstring& path) {

@@ -14,4 +14,7 @@ namespace mt::plugin {
 void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_base);
 void vehicle_probe_shutdown(const vise_host_api_v1* host);
 
+// The player's ped, as two cells. False when the game doesn't say. Script thread only.
+bool player_ped(const vise_host_api_v1* host, std::uint64_t& lo, std::uint64_t& hi);
+
 }  // namespace mt::plugin

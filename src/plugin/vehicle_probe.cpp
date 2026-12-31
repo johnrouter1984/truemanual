@@ -142,14 +142,23 @@ void hold_still(const Handle& car, float forward, float dt) {
 enum class Kind { Unknown, Car, Other };
 bool g_plane_model = false;  // the last one kind_of looked at
 Kind kind_of(const Handle& car) {
-    static std::uint64_t model = 0;
+    static std::uint64_t model = 0, asked_ms = 0;
     static Kind answer = Kind::Unknown;
+    // Asked several times a tick, and a car stays what it is.
+    static Handle last;
+    const std::uint64_t now = now_ms();
+    if (last == car && !(car == Handle{}) && now - asked_ms < 1000) return answer;
+    last = {};
+    const auto known = [&] {
+        if (answer != Kind::Unknown) last = car, asked_ms = now;
+        return answer;
+    };
     vise_native_ctx_v1 c{};
     c.arg_count = 2;
     c.args[0] = car.lo;
     c.args[1] = car.hi;
     if (!call(native::kGetEntityModel, c) || c.return_count < 1 || c.returns[0] == 0) return Kind::Unknown;
-    if (c.returns[0] == model) return answer;
+    if (c.returns[0] == model) return known();
     const std::uint64_t asked = c.returns[0];
     // Whether it is any of these; nothing when a call fails (asked again next time).
     const auto any = [asked](std::initializer_list<std::uint64_t> kinds) -> std::optional<bool> {
@@ -176,7 +185,7 @@ Kind kind_of(const Handle& car) {
     if (config().log)
         MT_INFO("vehicle model %llx: %s", static_cast<unsigned long long>(asked),
                 kind == Kind::Car ? "car or bike" : kind == Kind::Other ? "boat, aircraft or bicycle" : "other");
-    return kind;
+    return known();
 }
 bool has_pedals(const Handle& car) { return kind_of(car) == Kind::Car; }
 
@@ -209,11 +218,13 @@ void read_engine(const Handle& car) {
 std::uintptr_t g_base = 0;  // the game's image; 0: the vehicle lookup isn't the function we know
 
 struct ReadMemory {
+    std::uint64_t now = now_ms();
     template <typename T>
     std::optional<T> operator()(std::uint64_t at) const {
-        const auto* p = reinterpret_cast<const T*>(static_cast<std::uintptr_t>(at));
-        if (at % alignof(T) != 0 || !readable(p, sizeof(T))) return std::nullopt;
-        return *p;
+        static SeenMemory seen;  // the game's tables, and what it just gave us: the same ones every tick
+        const auto p = static_cast<std::uintptr_t>(at);
+        if (at % alignof(T) != 0 || !seen.there(p, sizeof(T), now)) return std::nullopt;
+        return *reinterpret_cast<const T*>(p);
     }
 };
 
@@ -577,12 +588,10 @@ bool may_log() {
 
 // Whether the player is in a shop with the car (ShopWatch). A call that fails counts as no.
 bool in_shop() {
-    vise_native_ctx_v1 ped{}, in{};
+    vise_native_ctx_v1 in{};
     bool indoors = false;
-    if (call(native::kPlayerPedId, ped) && ped.return_count >= 2 && (ped.returns[0] != 0 || ped.returns[1] != 0)) {
+    if (player_ped(g_host, in.args[0], in.args[1])) {
         in.arg_count = 2;
-        in.args[0] = ped.returns[0];
-        in.args[1] = ped.returns[1];
         const bool asked = call(native::kGetInteriorFromEntity, in) && in.return_count >= 1;
         const auto interior = static_cast<std::int32_t>(static_cast<std::uint32_t>(in.returns[0]));
         indoors = asked && interior != 0 && interior != -1;
@@ -638,10 +647,8 @@ void hold_plane(const Handle& plane) {
 }
 
 InVehicle probe(float dt, bool& held) {
-    vise_native_ctx_v1 c{};
-    if (!call(native::kPlayerPedId, c) || c.return_count < 2) return InVehicle::Unknown;
-    const std::uint64_t lo = c.returns[0], hi = c.returns[1];
-    if (lo == 0 && hi == 0) return InVehicle::Unknown;
+    std::uint64_t lo = 0, hi = 0;
+    if (!player_ped(g_host, lo, hi)) return InVehicle::Unknown;
     bool sitting = false, on_foot = false;
     if (!ask_about_ped(native::kIsPedSittingInAnyVehicle, lo, hi, sitting) ||
         !ask_about_ped(native::kIsPedOnFoot, lo, hi, on_foot))
@@ -760,6 +767,23 @@ void VISE_CALL tick(void* /*user*/, double dt) {
 }
 
 }  // namespace
+
+bool player_ped(const vise_host_api_v1* host, std::uint64_t& lo, std::uint64_t& hi) {
+    // Asked several times in one tick: the game once.
+    static Handle last;
+    static std::uint64_t asked_ms = 0;
+    const std::uint64_t now = now_ms();
+    if (last == Handle{} || now - asked_ms > 3) {
+        last = {};
+        vise_native_ctx_v1 c{};
+        if (!call_native(host, native::kPlayerPedId, c) || c.return_count < 2) return false;
+        last = {c.returns[0], c.returns[1]};
+        asked_ms = now;
+    }
+    lo = last.lo;
+    hi = last.hi;
+    return !(last == Handle{});
+}
 
 void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_base) {
     if (vise_handle_valid(g_tick)) return;

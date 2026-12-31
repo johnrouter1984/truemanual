@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 
 #include "core/keyboard.hpp"
@@ -83,11 +84,15 @@ void VISE_CALL tick(void* /*user*/, double /*dt*/) {
 // Whether the foreground window is one of this process's (the game's): keys
 // pressed in another window are not ours.
 bool game_has_focus() {
-    HWND fg = GetForegroundWindow();
-    if (fg == nullptr) return false;
+    // Asked several times in one tick: Windows once.
+    static std::atomic<std::uint64_t> last{0};  // when, times two, and the answer
+    const std::uint64_t now = now_ms();
+    if (const std::uint64_t l = last.load(std::memory_order_relaxed); l != 0 && now - (l >> 1) <= 3) return (l & 1) != 0;
     DWORD pid = 0;
-    GetWindowThreadProcessId(fg, &pid);
-    return pid == GetCurrentProcessId();
+    if (const HWND fg = GetForegroundWindow(); fg != nullptr) GetWindowThreadProcessId(fg, &pid);
+    const bool ours = pid == GetCurrentProcessId();
+    last.store(now << 1 | (ours ? 1u : 0u), std::memory_order_relaxed);
+    return ours;
 }
 
 void keyboard_install(const vise_host_api_v1* host) {

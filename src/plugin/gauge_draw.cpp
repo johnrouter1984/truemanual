@@ -59,7 +59,9 @@ struct Painter {
     // A thin mark across the line.
     void tick(float deg, Rgba c, float thickness) const {
         const float from = kRadius - kBand * 0.5f, to = kRadius + kBand * 0.5f;
-        d->draw_line(d->ctx, px(deg, from), py(deg, from), px(deg, to), py(deg, to), c.r, c.g, c.b, c.a, thickness);
+        const float across = std::sin(deg * kPi / 180.0f), up = std::cos(deg * kPi / 180.0f);
+        d->draw_line(d->ctx, x(0.5f + across * from), y(0.5f - up * from), x(0.5f + across * to), y(0.5f - up * to), c.r, c.g, c.b, c.a,
+                     thickness);
     }
 };
 

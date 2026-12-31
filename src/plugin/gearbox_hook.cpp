@@ -154,23 +154,23 @@ std::uint64_t car_of(std::uintptr_t key, std::uint64_t now) {
 }
 
 // The gear the car was left in. False: busy just now.
-bool recall_gear(void* gearbox, std::uintptr_t key, std::optional<std::int32_t>& gear) {
+bool recall_gear(void* gearbox, std::uintptr_t key, std::optional<std::int32_t>& gear, std::uint64_t now) {
     if (g_memory_busy.test_and_set(std::memory_order_acquire)) return false;
-    gear = g_memory.recall(key, field<std::uintptr_t>(gearbox, gb::kHandling), car_of(key, now_ms()));
+    gear = g_memory.recall(key, field<std::uintptr_t>(gearbox, gb::kHandling), car_of(key, now));
     g_memory_busy.clear(std::memory_order_release);
     return true;
 }
 
 // Taking over a car, nothing held yet: the gear it was left in, never a reverse the game put in.
-void start_in(void* gearbox, std::uintptr_t key, const GearboxView& b) {
+void start_in(void* gearbox, std::uintptr_t key, const GearboxView& b, std::uint64_t now) {
     SharedState& s = shared();
     if (s.adopt_gear.exchange(false, kRelaxed)) return;
-    if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in)) s.held.store(starting_gear(b, left_in), kRelaxed);
+    if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in, now)) s.held.store(starting_gear(b, left_in), kRelaxed);
 }
 
-void remember_gear(void* gearbox, std::uintptr_t key, std::int32_t gear) {
+void remember_gear(void* gearbox, std::uintptr_t key, std::int32_t gear, std::uint64_t now) {
     if (g_memory_busy.test_and_set(std::memory_order_acquire)) return;
-    g_memory.remember(key, field<std::uintptr_t>(gearbox, gb::kHandling), gear, car_of(key, now_ms()));
+    g_memory.remember(key, field<std::uintptr_t>(gearbox, gb::kHandling), gear, car_of(key, now));
     g_memory_busy.clear(std::memory_order_release);
 }
 
@@ -466,13 +466,13 @@ void automatic(void* gearbox, std::uintptr_t key, GearboxView b, std::span<const
         // The place the car was left in; never a reverse the game put in.
         if (held == -1 && !s.adopt_gear.exchange(false, kRelaxed)) {
             held = b.first;
-            if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in)) held = left_in.value_or(b.first);
+            if (std::optional<std::int32_t> left_in; recall_gear(gearbox, key, left_in, now)) held = left_in.value_or(b.first);
         }
         GearChoice g = select_prnd(b, held, pending, road < game::kReverseMaxSpeed, c.auto_sport_mode);
         if (s.park_presses.exchange(0, kRelaxed) % 2 != 0) g = toggle_park(b, g.gear, road < game::kReverseMaxSpeed);
         if (g.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(g.refused), kRelaxed);
         s.hold_after_step(mode.toggles, g.gear);
-        remember_gear(gearbox, key, g.gear);
+        remember_gear(gearbox, key, g.gear, now);
         reverse = has_reverse_gear(b) && g.gear == b.reverse;
         parked = g.gear == kPark;
         sport = g.gear == kSport;
@@ -694,7 +694,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     s.brief_gear.store(0, kRelaxed);
     const bool yields = s.yield_gear.load(kRelaxed) && recent(s.assist_ms.load(kRelaxed), now, 300) &&
                         s.held.load(kRelaxed) >= b.first && !s.neutral_held.load(kRelaxed);
-    if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b);
+    if (reverse_gear && s.held.load(kRelaxed) == -1) start_in(gearbox, key, b, now);
     // The gear held so far, before any new shift.
     if (const std::int32_t held = s.held.load(kRelaxed); reverse_gear && held != -1) {
         keep_side(gearbox, key, held == b.reverse, yields ? -1 : limits_for(b, held, true).highest);
@@ -741,7 +741,7 @@ void detour(void* gearbox, float throttle, float idle, float top, float speed, s
     }
     if (c.refused > 0) s.refused.fetch_add(static_cast<std::uint32_t>(c.refused), kRelaxed);
     s.hold_after_step(mode.toggles, c.gear);
-    if (reverse_gear) remember_gear(gearbox, key, c.gear);
+    if (reverse_gear) remember_gear(gearbox, key, c.gear, now);
     s.reverse_held.store(reverse_gear && has_reverse_gear(b) && c.gear == b.reverse, kRelaxed);
     const GearLimits limits = yields && c.gear >= b.first ? forward_limits(b) : limits_for(b, c.gear, reverse_gear);
     read_load(gearbox, key, b, ratio_span, e, now);

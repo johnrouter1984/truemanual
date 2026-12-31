@@ -168,7 +168,9 @@ InstallResult Sdl3InputSource::install() {
         MH_RemoveHook(g_axis_target);
         return InstallResult::Failed;
     }
-    if ((st = MH_EnableHook(g_button_target)) != MH_OK || (st = MH_EnableHook(g_axis_target)) != MH_OK) {
+    // Both at once: each time MinHook stops every thread, and looking for them all takes longer than the rest of the start.
+    if ((st = MH_QueueEnableHook(g_button_target)) != MH_OK || (st = MH_QueueEnableHook(g_axis_target)) != MH_OK ||
+        (st = MH_ApplyQueued()) != MH_OK) {
         MT_WARN("input: SDL3 hook not enabled (%s)", MH_StatusToString(st));
         MH_RemoveHook(g_button_target);
         MH_RemoveHook(g_axis_target);

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "core/grind_sound.hpp"
@@ -36,8 +37,8 @@ inline std::optional<SoundPlace> place_from(const Vec3& camera, const Vec3& rota
     return p;
 }
 
-// A 16-bit .wav `w` as heard from there, in stereo. `volume` 0..1.
-inline std::vector<std::uint8_t> place_sound(const std::vector<std::uint8_t>& w, const SoundPlace& p, float volume) {
+// A 16-bit .wav `w` as heard from there, in stereo. `volume` 0..1. Made while the game waits for it, so it has to be quick.
+inline std::vector<std::uint8_t> place_sound(std::span<const std::uint8_t> w, const SoundPlace& p, float volume) {
     const auto s = find_samples(w);
     if (!s) return {};
     // find_samples has seen a whole "fmt " chunk.
@@ -64,8 +65,10 @@ inline std::vector<std::uint8_t> place_sound(const std::vector<std::uint8_t>& w,
     const float behind = away > 0.1f ? std::clamp(-p.front / away, 0.0f, 1.0f) : 0.0f;
     const float dull = (inside ? 1700.0f : 3600.0f / (1.0f + away / 14.0f)) * (1.0f - 0.25f * behind);
 
-    // One channel, through metal and air.
-    std::vector<float> dry(count, 0.0f);
+    // One channel, through metal and air. Silence before it, so an echo may look back past its start.
+    const std::size_t before = samples(100.0f);
+    std::vector<float> heard(before + count, 0.0f);
+    float* const dry = heard.data() + before;
     const float k = 1.0f - std::exp(-2.0f * 3.14159265f * dull / hz), low_cut = std::exp(-2.0f * 3.14159265f * 90.0f / hz);
     float a = 0.0f, b = 0.0f, last = 0.0f, high = 0.0f;
     for (std::size_t i = 0; i < in; ++i) {
@@ -109,22 +112,29 @@ inline std::vector<std::uint8_t> place_sound(const std::vector<std::uint8_t>& w,
     put(40, static_cast<std::uint32_t>(4 * count), 4);
 
     for (std::size_t c = 0; c < 2; ++c) {
-        const auto then = [&dry](std::size_t i, std::size_t back) { return i >= back ? dry[i - back] : 0.0f; };
-        std::array<std::size_t, 6> back{};
-        for (std::size_t e = 0; e < back.size(); ++e) back[e] = samples(kEchoes[c][e].ms);
+        std::array<const float*, 6> then{};
+        for (std::size_t e = 0; e < then.size(); ++e) then[e] = dry - samples(kEchoes[c][e].ms);
+        const float* const direct = dry - late[c];
         // What is left of it dies away in a quarter of a second.
         std::vector<float> tail(samples(c == 0 ? 47.3f : 51.1f), 0.0f);
         float soft = 0.0f;
-        for (std::size_t i = 0; i < count; ++i) {
-            float echoes = kEchoes[c][0].gain * then(i, back[0]) * ear[c] * 1.4f, far_off = 0.0f;
-            for (std::size_t e = 1; e < back.size(); ++e) far_off += kEchoes[c][e].gain * then(i, back[e]);
-            float& t = tail[i % tail.size()];
+        const float fade = 0.05f * hz;
+        for (std::size_t i = 0, turn_at = 0; i < count; ++i) {
+            float echoes = kEchoes[c][0].gain * then[0][i] * ear[c] * 1.4f, far_off = 0.0f;
+            for (std::size_t e = 1; e < then.size(); ++e) far_off += kEchoes[c][e].gain * then[e][i];
+            float& t = tail[turn_at];
+            if (++turn_at == tail.size()) turn_at = 0;
             soft += 0.25f * (t - soft);
             t = 0.5f * soft + 0.5f * far_off;
             echoes += far_off + 0.5f * soft;
-            float v = gain * (ear[c] * then(i, late[c]) + around * echoes);
-            v *= std::min(1.0f, static_cast<float>(count - i) / (0.05f * hz));
-            put(kWavHeader + 4 * i + 2 * c, static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lround(32767.0f * std::clamp(v, -1.0f, 1.0f)))), 2);
+            float v = gain * (ear[c] * direct[i] + around * echoes);
+            if (const float left = static_cast<float>(count - i); left < fade) v *= left / fade;
+            // To the nearest, as std::lround, which takes several times as long.
+            const double whole = static_cast<double>(32767.0f * std::clamp(v, -1.0f, 1.0f));
+            const auto bits = static_cast<std::uint16_t>(static_cast<std::int16_t>(whole + (whole < 0.0 ? -0.5 : 0.5)));
+            std::uint8_t* const at = &out[kWavHeader + 4 * i + 2 * c];
+            at[0] = static_cast<std::uint8_t>(bits);
+            at[1] = static_cast<std::uint8_t>(bits >> 8);
         }
     }
     return out;

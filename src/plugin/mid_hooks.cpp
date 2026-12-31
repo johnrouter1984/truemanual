@@ -107,25 +107,10 @@ bool matches(std::uintptr_t at, const void* bytes, std::size_t len) {
 // every physics step. One thread at a time; busy: false.
 bool there(std::uintptr_t p, std::size_t len) {
     if (!ptr_ok(p)) return false;
-    struct Seen {
-        std::uintptr_t at = 0;
-        std::size_t len = 0;
-        std::uint64_t ms = 0;
-    };
-    static std::array<Seen, 96> seen;
-    static std::size_t next = 0;
+    static SeenMemory seen;
     static std::atomic_flag busy = ATOMIC_FLAG_INIT;
     if (busy.test_and_set(std::memory_order_acquire)) return false;
-    const std::uint64_t now = now_ms();
-    Seen* at = nullptr;
-    for (Seen& s : seen)
-        if (s.at == p) at = &s;
-    bool ok = at != nullptr && at->len >= len && now - at->ms < 1000;
-    if (!ok && readable(reinterpret_cast<const void*>(p), len)) {
-        if (at == nullptr) at = &seen[next++ % seen.size()];
-        *at = {p, len, now};
-        ok = true;
-    }
+    const bool ok = seen.there(p, len, now_ms());
     busy.clear(std::memory_order_release);
     return ok;
 }
@@ -738,24 +723,40 @@ void mid_hooks_want(std::uint32_t hooks) {
     put(kHookDash, "dashboard", dash_layout_ok(), game::ecs::kDashboardMidRva, g_dash_hook, on_dashboard);
     put(kHookEcho, "exhaust echo", echo_layout_ok(), game::ecs::kExhaustReverbMidRva, g_echo_hook, on_exhaust_event);
     // With MinHook: it holds every thread while it writes, and moves one that is just at the function's start.
+    // That stops the game for a moment, so all of them are written at once.
+    struct Waiting {
+        const char* name = nullptr;
+        void* target = nullptr;
+        void** hook = nullptr;
+    };
+    std::array<Waiting, 3> waiting{};
+    std::size_t waits = 0;
+    const auto said = [](const char* name, const char* why) {
+        if (why == nullptr) MT_INFO("game hook in: %s", name);
+        else MT_WARN("game hook not in: %s (%s); what needs it stays off", name, why);
+    };
     const auto replace = [&](std::uint32_t which, const char* name, bool known, std::uint64_t rva, void*& hook, auto& original, auto detour) {
         if ((todo & which) == 0) return;
-        const char* why = "the game's code differs there";
-        if (known) {
-            void* const target = reinterpret_cast<void*>(g_base + rva);
-            MH_STATUS st = MH_Initialize();
-            if (st == MH_OK || st == MH_ERROR_ALREADY_INITIALIZED)
-                st = MH_CreateHook(target, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&original));
-            if (st == MH_OK && (st = MH_EnableHook(target)) != MH_OK) MH_RemoveHook(target);
-            if (st == MH_OK) hook = target;
-            else why = MH_StatusToString(st);
-        }
-        if (hook != nullptr) MT_INFO("game hook in: %s", name);
-        else MT_WARN("game hook not in: %s (%s); what needs it stays off", name, why);
+        if (!known) return said(name, "the game's code differs there");
+        void* const target = reinterpret_cast<void*>(g_base + rva);
+        MH_STATUS st = MH_Initialize();
+        if (st == MH_OK || st == MH_ERROR_ALREADY_INITIALIZED)
+            st = MH_CreateHook(target, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&original));
+        if (st == MH_OK && (st = MH_QueueEnableHook(target)) != MH_OK) MH_RemoveHook(target);
+        if (st == MH_OK) waiting[waits++] = {name, target, &hook};
+        else said(name, MH_StatusToString(st));
     };
     replace(kHookVolume, "exhaust volume", volume_layout_ok(), game::ecs::kAudioVolumesRva, g_volume_hook, g_volumes, &on_volumes);
     replace(kHookTyres, "tires", tyre_heat_layout_ok(), game::ecs::kTyrePrepareRva, g_tyre_hook, g_tyres, &on_tyres);
     replace(kHookSteer, "steering", rear_steer_layout_ok(), game::ecs::kSteerWheelsRva, g_steer_hook, g_steer, &on_steer);
+    if (waits > 0) {
+        const MH_STATUS st = MH_ApplyQueued();
+        for (std::size_t i = 0; i < waits; ++i) {
+            if (st == MH_OK) *waiting[i].hook = waiting[i].target;
+            else MH_RemoveHook(waiting[i].target);
+            said(waiting[i].name, st == MH_OK ? nullptr : MH_StatusToString(st));
+        }
+    }
     if (put(kHookExhaust, "exhaust sound", mix_layout_ok(), game::ecs::kAudioMixMidRva, g_mix_hook, on_audio_mix))
         g_mix_ready.store(true, std::memory_order_release);
 }
