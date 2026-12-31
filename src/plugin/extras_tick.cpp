@@ -385,7 +385,7 @@ void extras_drive(const ExtrasCar& car, float dt) {
     }
 
     const std::uint32_t hooks = hooks_for(c);
-    mid_hooks_want(hooks);
+    if (!s.screen_hidden.load(kRelaxed)) mid_hooks_want(hooks);  // not behind a fade or a cutscene, where the game may still be loading
     const bool needs_ecs = hooks != 0 || c.hud_boost_gauge || c.engine_braking != EngineBrakeMode::Off || c.exhaust_smoke != ExhaustSmokeMode::Off ||
                            c.launch_control != LaunchMode::Off || c.rev_limiter != RevLimiterMode::Stock || c.kb_soft_throttle ||
                            c.drift_assist != DriftAssistLevel::Off || c.power_slide_protection;

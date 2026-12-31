@@ -189,7 +189,8 @@ bool check_target_image() {
 // Installs the first input path that works (startup step 7). Until one does,
 // the plugin never shifts: the hook sees input_ready false.
 void try_inputs() {
-    if (g_input_settled) return;
+    // Putting the hooks in stops every thread for a moment: not while the game is loading.
+    if (g_input_settled || !plugin::shared().game_loaded_once.load(std::memory_order_relaxed)) return;
     for (plugin::InputSource* in : g_inputs) {
         switch (in->install()) {
         case plugin::InstallResult::Installed: {

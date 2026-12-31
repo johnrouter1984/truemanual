@@ -56,6 +56,34 @@ private:
     std::uint64_t since_ = 0;
 };
 
+// Whether the game has loaded: no loading screen, and the picture not faded out, for a while. Until then the mod
+// leaves the game alone. Later loading screens stop it again. One thread.
+class GameLoaded {
+public:
+    bool update(bool loading, bool faded, std::uint64_t now_ms) {
+        if (loading) {
+            loaded_ = false;
+            clear_since_ = lit_since_ = 0;
+            return false;
+        }
+        if (loaded_) return true;
+        if (clear_since_ == 0) clear_since_ = now_ms;
+        if (faded) lit_since_ = 0;
+        else if (lit_since_ == 0) lit_since_ = now_ms;
+        const bool lit = lit_since_ != 0 && now_ms - lit_since_ >= (once_ ? kAgainMs : kFirstMs);
+        // The fade alone doesn't keep it waiting for ever.
+        loaded_ = lit || now_ms - clear_since_ >= kFadedMs;
+        once_ = once_ || loaded_;
+        return loaded_;
+    }
+
+    static constexpr std::uint64_t kFirstMs = 1500, kAgainMs = 500, kFadedMs = 20000;
+
+private:
+    bool loaded_ = false, once_ = false;
+    std::uint64_t clear_since_ = 0, lit_since_ = 0;
+};
+
 // Whether something stamped `at` (0: never) happened less than `within` ms ago. Another
 // thread may have stamped it just after `now` was taken: that counts as now.
 inline bool recent(std::uint64_t at, std::uint64_t now, std::uint64_t within) {
@@ -352,6 +380,8 @@ struct SharedState {
     std::atomic<std::int8_t> rolling{0};       // which way the car rolls (rolling_from)
     std::atomic<std::uint64_t> rolling_ms{0};  // when that was last read successfully
     std::atomic<bool> brake_hold{false};       // the plugin holds the car still for the brake (hold_brake)
+    // GameLoaded, as the script tick sees it: now, and whether it ever was. True where there is no script tick to ask.
+    std::atomic<bool> game_loaded{true}, game_loaded_once{true};
     std::atomic<bool> screen_hidden{false};  // a loading screen, a cutscene, a shop, or the screen is faded out
 
     // When the phone, the pause menu or a VISE menu was last seen open; 0 = closed (menu_watch).

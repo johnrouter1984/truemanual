@@ -94,6 +94,7 @@ void say(bool& last, bool now, const char* what) {
 }
 
 void VISE_CALL tick(void* /*user*/, double /*dt*/) {
+    if (!shared().game_loaded.load(std::memory_order_relaxed)) return shared().menu_open_ms.store(0, std::memory_order_relaxed);
     const std::uint64_t now = now_ms();
     const bool out = phone_out(), call = on_call();
     // An older VISE can't see the home screen: then the phone being out is all there is.

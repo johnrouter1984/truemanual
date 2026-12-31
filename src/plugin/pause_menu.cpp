@@ -681,6 +681,7 @@ void VISE_CALL on_key(void* /*user*/, uint32_t vk_code, int32_t down, uint32_t m
 }
 
 void VISE_CALL draw_pause_page(void* /*user*/, const vise_draw_api_v1* d) {
+    if (!shared().game_loaded_once.load(std::memory_order_relaxed)) return;
     if (d != nullptr && d->viewport_width >= 640.0f && d->viewport_height >= 360.0f && std::isfinite(d->viewport_width) &&
         std::isfinite(d->viewport_height)) {
         std::lock_guard<std::mutex> lock(g_mu);

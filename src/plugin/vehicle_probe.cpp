@@ -34,6 +34,8 @@ bool g_natives_live = false;
 InVehicle g_last = InVehicle::Unknown;
 SeatWatch g_seat;
 Steady g_hidden;
+GameLoaded g_loaded;
+std::uint64_t g_waits_since = 0;  // for the natives
 bool g_last_hidden = false;
 bool g_covered = false;  // a loading screen, a cutscene or faded out: hidden, but not for a shop
 
@@ -223,13 +225,12 @@ void read_engine(const Handle& car) {
 std::uintptr_t g_base = 0;  // the game's image; 0: the vehicle lookup isn't the function we know
 
 struct ReadMemory {
-    std::uint64_t now = now_ms();
     template <typename T>
     std::optional<T> operator()(std::uint64_t at) const {
-        static SeenMemory seen;  // the game's tables, and what it just gave us: the same ones every tick
-        const auto p = static_cast<std::uintptr_t>(at);
-        if (at % alignof(T) != 0 || !seen.there(p, sizeof(T), now)) return std::nullopt;
-        return *reinterpret_cast<const T*>(p);
+        // Asked every time: a car may go at any moment, and the game's memory with it.
+        const auto* p = reinterpret_cast<const T*>(static_cast<std::uintptr_t>(at));
+        if (at % alignof(T) != 0 || !readable(p, sizeof(T))) return std::nullopt;
+        return *p;
     }
 };
 
@@ -615,7 +616,7 @@ bool in_shop() {
 
 // Whether the game shows a loading screen, plays a cutscene or has faded the screen
 // out. A call that fails counts as not hidden.
-bool screen_hidden() {
+bool screen_hidden(bool& up) {
     bool loading = false, faded = false, cutscene = false;
     const bool l = ask_flag(native::kGetIsLoadingScreenActive, loading);
     const bool f = ask_flag(native::kIsScreenFadedOut, faded);
@@ -631,6 +632,7 @@ bool screen_hidden() {
     if (which != last && may_log())
         MT_INFO("loading screen: %d, faded out: %d, cutscene: %d", which & 1, which >> 1 & 1, which >> 2 & 1);
     last = which;
+    up = g_loaded.update((which & 1) != 0, (which & 2) != 0, now_ms());
     return which != 0;
 }
 
@@ -729,16 +731,33 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     if (!g_natives_live) {
         // The script thread hook may come up after init: wait for it.
         int32_t live = 0;
-        if (g_host->query_capability(g_host->ctx, sv("natives"), &live) != VISE_OK || !live)
+        if (g_host->query_capability(g_host->ctx, sv("natives"), &live) != VISE_OK || !live) {
+            // They never come: then it is done without them, by the throttle.
+            if (g_waits_since == 0) g_waits_since = now_ms();
+            SharedState& s = shared();
+            if (now_ms() - g_waits_since >= 60000 && !s.game_loaded.load(std::memory_order_relaxed)) {
+                MT_WARN("vehicle probe: no natives; finding the car from the throttle alone");
+                s.in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
+                s.screen_hidden.store(false, std::memory_order_relaxed);
+                s.game_loaded.store(true, std::memory_order_relaxed);
+                s.game_loaded_once.store(true, std::memory_order_relaxed);
+            }
             return;
+        }
         g_natives_live = true;
         MT_INFO("vehicle probe: natives live");
     }
     shared().script_ms.store(now_ms(), std::memory_order_relaxed);
-    const bool shop = in_shop();
-    shared().shop_ms.store(shop ? now_ms() : 0, std::memory_order_relaxed);
     // Not for a moment's answer: real ones last.
-    g_covered = g_hidden.update(screen_hidden(), now_ms(), 200);
+    bool loaded = false;
+    g_covered = g_hidden.update(screen_hidden(loaded), now_ms(), 200) || !loaded;
+    if (loaded != shared().game_loaded.load(std::memory_order_relaxed)) {
+        MT_INFO(loaded ? "the game has loaded: the mod starts" : "the game is loading: the mod waits");
+        shared().game_loaded.store(loaded, std::memory_order_relaxed);
+        if (loaded) shared().game_loaded_once.store(true, std::memory_order_relaxed);
+    }
+    const bool shop = loaded && in_shop();
+    shared().shop_ms.store(shop ? now_ms() : 0, std::memory_order_relaxed);
     const bool hidden = g_covered || shop;
     shared().screen_hidden.store(hidden, std::memory_order_relaxed);
     if (hidden != g_last_hidden) {
@@ -747,7 +766,9 @@ void VISE_CALL tick(void* /*user*/, double dt) {
     }
     bool held = false;
     g_drove = g_flew = false;
-    const InVehicle now = g_seat.update(probe(static_cast<float>(dt), held), now_ms());
+    // While it loads nothing is asked about the player or a car: neither may be there yet.
+    if (!loaded) g_seat = {};
+    const InVehicle now = loaded ? g_seat.update(probe(static_cast<float>(dt), held), now_ms()) : InVehicle::No;
     shared().in_plane.store(g_flew, std::memory_order_relaxed);
     if (!held) let_go();
     if (!g_drove) hold_handbrake({});
@@ -804,6 +825,8 @@ void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_ba
     }
     g_host = host;
     g_natives_live = false;
+    g_waits_since = 0;
+    g_loaded = {};
     g_last = InVehicle::Unknown;
     if (const vise_status_t st = host->register_tick(host->ctx, &tick, nullptr, &g_tick); st != VISE_OK) {
         MT_WARN("vehicle probe: register_tick failed (%s); finding the car from the throttle alone",
@@ -815,6 +838,10 @@ void vehicle_probe_install(const vise_host_api_v1* host, std::uintptr_t image_ba
     // Hidden until the probe can ask the game (the game loads before its scripts run).
     shared().screen_hidden.store(true, std::memory_order_relaxed);
     g_last_hidden = true;
+    shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::No), std::memory_order_relaxed);
+    shared().game_loaded.store(false, std::memory_order_relaxed);
+    shared().game_loaded_once.store(false, std::memory_order_relaxed);
+    MT_INFO("the mod waits until the game has loaded");
 }
 
 void vehicle_probe_shutdown(const vise_host_api_v1* host) {
@@ -845,6 +872,8 @@ void vehicle_probe_shutdown(const vise_host_api_v1* host) {
     shared().other_vehicle.store(false, std::memory_order_relaxed);
     shared().in_vehicle.store(static_cast<std::int8_t>(InVehicle::Unknown), std::memory_order_relaxed);
     shared().screen_hidden.store(false, std::memory_order_relaxed);
+    shared().game_loaded.store(true, std::memory_order_relaxed);
+    shared().game_loaded_once.store(true, std::memory_order_relaxed);
     shared().shop_ms.store(0, std::memory_order_relaxed);
 }
 

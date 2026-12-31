@@ -566,7 +566,8 @@ void automatic(void* gearbox, std::uintptr_t key, GearboxView b, std::span<const
 void detour(void* gearbox, float throttle, float idle, float top, float speed, std::uint8_t a6, float a7, float a8,
             float a9, float a10, float a11, float a12, float a13, float a14) {
     const auto key = reinterpret_cast<std::uintptr_t>(gearbox);
-    if (!pointer_ok(key)) {
+    // Before the game has loaded for the first time there is nothing of ours in any car.
+    if (!pointer_ok(key) || !shared().game_loaded_once.load(kRelaxed)) {
         g_original(gearbox, throttle, idle, top, speed, a6, a7, a8, a9, a10, a11, a12, a13, a14);
         return;
     }

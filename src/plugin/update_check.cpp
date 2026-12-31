@@ -152,7 +152,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
         g_over = true;
         return;
     }
-    if (s.screen_hidden.load(std::memory_order_relaxed) || s.menu_open(now) || s.paused(now) || s.vehicle() == InVehicle::Unknown) return;
+    if (!s.game_loaded.load(std::memory_order_relaxed) || s.screen_hidden.load(std::memory_order_relaxed) || s.menu_open(now) || s.paused(now) || s.vehicle() == InVehicle::Unknown) return;
     if (g_first_shown == 0) g_first_shown = now;
     const float a = std::clamp(std::min(shown, kShowSec - shown) / kFadeSec, 0.0f, 1.0f);
     if (a <= 0.0f) return;

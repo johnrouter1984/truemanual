@@ -22,6 +22,29 @@ TEST_CASE("the gauge shows while driving, not over a loading screen or a fade-ou
     CHECK_FALSE(gauge_shown(false, true));
 }
 
+TEST_CASE("the mod waits until the game has loaded, and again at every loading screen") {
+    GameLoaded g;
+    CHECK_FALSE(g.update(true, true, 1000));
+    CHECK_FALSE(g.update(false, true, 5000));  // the loading screen gone, still black
+    CHECK_FALSE(g.update(false, false, 6000));
+    CHECK_FALSE(g.update(false, true, 7000));  // black once more: from the start
+    CHECK_FALSE(g.update(false, false, 7100));
+    CHECK_FALSE(g.update(false, false, 7100 + GameLoaded::kFirstMs - 1));
+    CHECK(g.update(false, false, 7100 + GameLoaded::kFirstMs));
+    CHECK(g.update(false, true, 9000));  // a fade while playing is no loading
+    CHECK_FALSE(g.update(true, false, 20000));
+    CHECK_FALSE(g.update(false, false, 21000));
+    CHECK(g.update(false, false, 21000 + GameLoaded::kAgainMs));
+}
+
+TEST_CASE("a picture that says it is faded for ever doesn't keep the mod waiting") {
+    GameLoaded g;
+    CHECK_FALSE(g.update(true, true, 1000));
+    CHECK_FALSE(g.update(false, true, 2000));
+    CHECK_FALSE(g.update(false, true, 2000 + GameLoaded::kFadedMs - 1));
+    CHECK(g.update(false, true, 2000 + GameLoaded::kFadedMs));
+}
+
 TEST_CASE("driving needs a recent player gearbox and no 'on foot' from the game") {
     CHECK(is_driving(InVehicle::Yes, 0x1000, 1000, 1100));
     CHECK(is_driving(InVehicle::Unknown, 0x1000, 1000, 1100));  // no probe: throttle-only, as Manual-6

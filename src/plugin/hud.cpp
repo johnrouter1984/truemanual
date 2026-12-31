@@ -110,6 +110,7 @@ void VISE_CALL draw(void* /*user*/, const vise_draw_api_v1* d) {
     g_last_frame = now;
 
     const SharedState& s = shared();
+    if (!s.game_loaded_once.load(kRelaxed)) return;
     const bool hidden = s.screen_hidden.load(kRelaxed);
 
     // Only while driving: the player's gearbox stops updating when the game

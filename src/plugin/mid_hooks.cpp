@@ -707,6 +707,7 @@ void mid_hooks_want(std::uint32_t hooks) {
     const std::uint32_t todo = hooks & ~g_tried;
     if (g_base == 0 || todo == 0) return;
     g_tried |= todo;
+    MT_INFO("game hooks: placing 0x%x", static_cast<unsigned>(todo));  // the last line in the log if that never ends
     const auto put = [&](std::uint32_t which, const char* name, bool known, std::uint64_t rva, SafetyHookMid& hook,
                          safetyhook::MidHookFn fn) {
         if ((todo & which) == 0) return false;
@@ -759,6 +760,7 @@ void mid_hooks_want(std::uint32_t hooks) {
     }
     if (put(kHookExhaust, "exhaust sound", mix_layout_ok(), game::ecs::kAudioMixMidRva, g_mix_hook, on_audio_mix))
         g_mix_ready.store(true, std::memory_order_release);
+    MT_INFO("game hooks: done");
 }
 
 void mid_hooks_remove() {

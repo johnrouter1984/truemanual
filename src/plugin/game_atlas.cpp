@@ -8,6 +8,7 @@
 #include <vise/game_ui.hpp>
 
 #include "plugin/host_log.hpp"
+#include "plugin/plugin_state.hpp"
 #include "plugin/vise_util.hpp"
 
 namespace mt::plugin {
@@ -54,6 +55,7 @@ const GameAtlas* copy(const vise_gameui_atlas& a) {
 
 void VISE_CALL tick(void* /*user*/, double dt) {
     if (g_atlas.load(std::memory_order_relaxed) != nullptr || g_never.load(std::memory_order_relaxed)) return;
+    if (!shared().game_loaded.load(std::memory_order_relaxed)) return;  // it makes a picture of its own for the game
     g_wait -= dt;
     if (g_wait > 0.0) return;
     g_wait = 1.0;
